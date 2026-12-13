@@ -1,0 +1,3 @@
+# files that run inside the Linux container keep LF on Windows checkouts
+desk/** text eol=lf
+Containerfile text eol=lf
