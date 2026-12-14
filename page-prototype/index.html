@@ -1,0 +1,683 @@
+<!doctype html>
+<!--
+  PROTOTYPE (ticket-208, throwaway): three variants of the TIM Desk base page, switchable via ?variant=A|B|C
+  and the floating bar at the bottom. Everything is fake: no container, no VPN, no proxy. State lives in memory.
+  Open the file in the browser (double-click). #/confirm/<id> simulates the click on the Windows toast.
+-->
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TIM Desk (prototipo)</title>
+<style>
+:root {
+  --bg: #0a0d18; --bg-elev: #131a2d; --bg-card: #111729; --bg-hover: #1a2240;
+  --fg: #e8ebf7; --fg-dim: #8f97b8; --fg-faint: #5d6587; --fg-strong: #fff;
+  --accent: #7b8cff; --accent-strong: #5f70f5; --accent-soft: rgba(123,140,255,.12); --accent-border: rgba(123,140,255,.25);
+  --ok: #3fd69d; --ok-soft: rgba(63,214,157,.12); --danger: #ff6b81; --danger-soft: rgba(255,107,129,.08);
+  --warn: #ffb454; --warn-soft: rgba(255,180,84,.1); --border: #222a47; --border-strong: #2e3760; --code-bg: #080b15;
+  --radius: 12px; --radius-sm: 8px; --shadow: 0 10px 30px -12px rgba(0,0,0,.6);
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", "Cascadia Mono", ui-monospace, Consolas, monospace;
+}
+[data-theme="light"] {
+  --bg: #f3f5fa; --bg-elev: #eef1f8; --bg-card: #fff; --bg-hover: #e5e9f5;
+  --fg: #1a2034; --fg-dim: #586180; --fg-faint: #8b93ad; --fg-strong: #0d1222;
+  --accent: #4e5ee6; --accent-strong: #3c4bd1; --accent-soft: rgba(78,94,230,.1); --accent-border: rgba(78,94,230,.28);
+  --ok: #0f9a6b; --ok-soft: rgba(15,154,107,.12); --danger: #d2334e; --danger-soft: rgba(210,51,78,.07);
+  --warn: #b8700a; --warn-soft: rgba(184,112,10,.1); --border: #dde2ee; --border-strong: #c6cde0; --code-bg: #f6f7fb;
+  --shadow: 0 8px 24px -14px rgba(20,30,70,.25);
+}
+* { box-sizing: border-box; }
+html { color-scheme: dark; } [data-theme="light"] { color-scheme: light; }
+body { margin: 0; font: 14px/1.45 var(--font); color: var(--fg); padding-bottom: 90px;
+  background: radial-gradient(1200px 600px at 10% -10%, rgba(123,140,255,.10), transparent 60%),
+              radial-gradient(900px 500px at 100% 0%, rgba(63,214,157,.06), transparent 60%), var(--bg);
+  background-attachment: fixed; }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+button { font: inherit; font-size: 13px; background: var(--bg-elev); color: var(--fg); border: 1px solid var(--border);
+  padding: 7px 14px; border-radius: var(--radius-sm); cursor: pointer; }
+button:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--border-strong); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
+button.primary:hover:not(:disabled) { background: var(--accent); }
+button.yes { background: var(--ok); border-color: var(--ok); color: #04150e; font-weight: 600; }
+button.no { background: transparent; border-color: var(--danger); color: var(--danger); font-weight: 600; }
+button.ghost { background: transparent; border-color: transparent; color: var(--fg-dim); }
+button.ghost:hover { color: var(--fg); }
+button.big { padding: 12px 26px; font-size: 15px; }
+input { font: inherit; background: var(--code-bg); color: var(--fg); border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm); padding: 8px 10px; width: 100%; }
+input:focus { outline: 2px solid var(--accent-border); border-color: var(--accent); }
+input.otp { font-family: var(--mono); letter-spacing: .35em; font-size: 18px; text-align: center; max-width: 180px; }
+label { display: block; font-size: 12px; color: var(--fg-dim); margin: 10px 0 4px; }
+a { color: var(--accent); }
+.card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.dim { color: var(--fg-dim); } .faint { color: var(--fg-faint); } .small { font-size: 12px; }
+.row { display: flex; align-items: center; gap: 10px; } .grow { flex: 1; min-width: 0; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.err { color: var(--danger); font-size: 12.5px; margin-top: 8px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; background: var(--fg-faint); }
+.dot.up { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.dot.connecting, .dot.need { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); animation: pulse 1s infinite; }
+.dot.down { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+@keyframes pulse { 50% { opacity: .35; } }
+.v { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.v.allow, .v.approved { background: var(--ok-soft); color: var(--ok); }
+.v.deny, .v.refused { background: var(--danger-soft); color: var(--danger); }
+.v.confirm { background: var(--warn-soft); color: var(--warn); }
+.v.expired { background: var(--bg-hover); color: var(--fg-dim); }
+.bar { height: 4px; background: var(--bg-hover); border-radius: 4px; overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--warn); transition: width .25s linear; }
+.flash { animation: flash 1.2s 2; } @keyframes flash { 50% { box-shadow: 0 0 0 4px var(--accent); } }
+.notice { background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-sm); padding: 8px 12px; }
+.tech { font-family: var(--mono); font-size: 12px; color: var(--fg-dim); word-break: break-all; }
+pre.details { background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px;
+  font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; margin: 8px 0 0; color: var(--fg-dim); }
+.brand { font-weight: 700; font-size: 16px; letter-spacing: .02em; } .brand b { color: var(--accent); }
+
+/* ---- A: cruscotto ---- */
+.A-top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 18px; padding: 12px 24px;
+  background: color-mix(in srgb, var(--bg) 80%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+.A-lights { display: flex; gap: 6px; flex: 1; flex-wrap: wrap; }
+.A-light { display: flex; align-items: center; gap: 7px; padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px; font-size: 12.5px; background: var(--bg-card); }
+.A-main { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; padding: 20px 24px; }
+.A-main h2, .A-log h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--fg-dim); margin: 0 0 12px; font-weight: 600; }
+.A-pend { padding: 14px 16px; border: 1px solid var(--warn); border-radius: var(--radius); background: var(--warn-soft); margin-bottom: 12px; }
+.A-pend .phrase { font-size: 15.5px; font-weight: 600; color: var(--fg-strong); margin-bottom: 4px; }
+.A-log { margin: 0 24px 20px; padding: 16px; }
+.A-log table { width: 100%; border-collapse: collapse; font-size: 12.5px; table-layout: fixed; }
+.A-log td, .A-log th { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.A-log th { color: var(--fg-faint); font-weight: 500; }
+.chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; }
+.chip.on { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+
+/* ---- B: percorso ---- */
+.B-wrap { max-width: 720px; margin: 0 auto; padding: 28px 20px 300px; }
+.B-take { position: sticky; top: 0; z-index: 6; background: var(--bg-card); border-bottom: 3px solid var(--warn); box-shadow: 0 20px 40px -20px rgba(0,0,0,.7); }
+.B-take-in { max-width: 720px; margin: 0 auto; padding: 18px 20px; }
+.B-take .phrase { font-size: 19px; font-weight: 600; color: var(--fg-strong); margin: 6px 0; }
+.B-chain { position: relative; margin-top: 22px; }
+.B-node { position: relative; padding: 0 0 22px 38px; }
+.B-node::before { content: ""; position: absolute; left: 11px; top: 22px; bottom: 0; width: 2px; background: var(--border); }
+.B-node:last-child::before { display: none; }
+.B-node .ring { position: absolute; left: 0; top: 2px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--bg-elev); border: 1px solid var(--border-strong); }
+.B-node.active .B-box { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.B-box { padding: 12px 14px; }
+.B-title { font-weight: 600; font-size: 15px; }
+.B-drawer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; background: var(--code-bg); border-top: 1px solid var(--border-strong); }
+.B-drawer-head { display: flex; align-items: center; gap: 10px; padding: 6px 16px; cursor: pointer; font-size: 12.5px; }
+.B-drawer-body { height: 230px; overflow: auto; padding: 4px 16px 60px; font: 12px/1.6 var(--mono); }
+.B-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- C: registro al centro ---- */
+.C-shell { display: grid; grid-template-columns: 84px minmax(0, 1fr); min-height: 100vh; }
+.C-rail { position: sticky; top: 0; height: 100vh; border-right: 1px solid var(--border); background: var(--bg-card); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 0; }
+.C-rail button { width: 70px; padding: 8px 0; display: flex; flex-direction: column; align-items: center; gap: 6px; background: transparent; border-color: transparent; font-size: 11px; color: var(--fg-dim); }
+.C-rail button.sel { background: var(--accent-soft); border-color: var(--accent-border); color: var(--fg); }
+.C-rail .dot { width: 14px; height: 14px; }
+.C-feed { max-width: 900px; width: 100%; margin: 0 auto; padding: 0 20px; }
+.C-pinned { position: sticky; top: 0; z-index: 4; padding: 10px 0; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); }
+.C-pin { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.C-pin button { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); font-size: 12px; padding: 4px 10px; }
+.C-item { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 5px 0; font-size: 13px; }
+.C-item .t { font-family: var(--mono); font-size: 12px; color: var(--fg-faint); padding-top: 2px; }
+.C-sys { color: var(--fg-dim); font-style: italic; }
+.C-ask { padding: 14px 16px; border: 1px solid var(--warn); background: var(--warn-soft); border-radius: var(--radius); }
+.C-ask .phrase { font-size: 15.5px; font-weight: 600; color: var(--fg-strong); }
+.C-sheet { position: fixed; top: 0; bottom: 0; left: 84px; width: 380px; z-index: 8; padding: 20px; border-radius: 0; border-left: 0; box-shadow: 30px 0 60px -20px rgba(0,0,0,.6); overflow: auto; }
+
+/* ---- D: sezioni ---- */
+.D-shell { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 100vh; }
+.D-nav { position: sticky; top: 0; height: 100vh; border-right: 1px solid var(--border); background: var(--bg-card); padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; }
+.D-nav .brand { padding: 0 10px 14px; }
+.D-nav a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-sm); color: var(--fg-dim); text-decoration: none; cursor: pointer; }
+.D-nav a:hover { background: var(--bg-hover); color: var(--fg); }
+.D-nav a.sel { background: var(--accent-soft); color: var(--fg); }
+.D-nav .badge { margin-left: auto; font-size: 11px; font-weight: 700; background: var(--warn); color: #1c1200; border-radius: 999px; padding: 0 7px; }
+.D-nav .soon { margin-left: auto; font-size: 10.5px; color: var(--fg-faint); }
+.D-lights { margin-top: auto; border-top: 1px solid var(--border); padding: 10px; display: grid; gap: 6px; font-size: 12px; }
+.D-main { min-width: 0; }
+.D-asks { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(8px); padding: 12px 24px 0; }
+.D-ask { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 10px 14px; border: 1px solid var(--warn); background: var(--warn-soft); border-radius: var(--radius); margin-bottom: 8px; }
+.D-ask .phrase { font-weight: 600; color: var(--fg-strong); }
+.D-page { padding: 16px 24px; }
+.D-page h1 { font-size: 20px; margin: 4px 0 14px; }
+.D-tools { position: sticky; z-index: 4; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 0 10px; background: var(--bg); }
+.D-tools input[type=search] { flex: 1; min-width: 240px; width: auto; }
+.D-tools input[type=time] { width: 120px; }
+.D-layer { display: grid; grid-template-columns: 22px 170px minmax(0, 1fr); gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.D-layer:last-child { border-bottom: 0; }
+mark { background: var(--warn-soft); color: var(--warn); border-radius: 3px; }
+
+/* ---- floating prototype bar (not part of the design) ---- */
+#proto { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 100; display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px; border-radius: 999px; background: #fef08a; color: #1c1917; box-shadow: 0 10px 30px rgba(0,0,0,.5); font: 12.5px var(--font); }
+#proto button { background: #fff; color: #1c1917; border: 1px solid #d6d3d1; padding: 4px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
+#proto button.on { background: #1c1917; color: #fef08a; }
+#proto .lbl { font-weight: 700; min-width: 150px; text-align: center; }
+#proto .sep { width: 1px; height: 20px; background: #a8a29e; margin: 0 4px; }
+#state { position: fixed; right: 14px; bottom: 64px; width: 440px; max-height: 60vh; overflow: auto; z-index: 99; background: #1c1917; color: #fef08a;
+  font: 11.5px/1.45 var(--mono); padding: 12px; border-radius: 10px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="proto"></div>
+<pre id="state" hidden></pre>
+<script>
+// ===================== fake Desk (shared by all variants) =====================
+const LAYERS = [
+  ["container", "Container"], ["vpn1", "1° livello"], ["ivanti", "2° livello"], ["gcloud", "gcloud"], ["proxy", "Proxy"],
+];
+const KIB = "https://kibana-apigee-cbe-coll.telecomitalia.local";
+const SAMPLES = [
+  { w: 30, verdict: "allow", method: "POST", url: KIB + "/api/console/proxy?method=POST&path=logs-wf-*/_search", reason: "Elasticsearch read POST logs-wf-*/_search" },
+  { w: 20, verdict: "allow", method: "GET", url: "https://wf-invoice-tim-bu-be-evo.micros-coll.gcloud.telecomitalia.local/v2/invoices?line=3351234567", reason: "evo Wonderful: wf-invoice-tim-bu-be-evo" },
+  { w: 10, verdict: "allow", method: "POST", url: "https://apitestbusiness.tim.it/auth/oauth/v2/token", reason: "evo Wonderful: apitestbusiness.tim.it" },
+  { w: 8, verdict: "allow", method: "GET", url: KIB + "/api/status", reason: "Kibana read" },
+  { w: 5, verdict: "deny", method: "GET", url: "https://www.google.com/search?q=wf-invoice", reason: "host www.google.com is not an evo Wonderful service" },
+  { w: 4, verdict: "deny", method: "GET", url: "https://keycloak-bu-evo.micros-coll.gcloud.telecomitalia.local/auth/admin/realms/TIM/users", reason: "path /auth/admin/realms/TIM/users not allowed on keycloak-bu-evo" },
+  { w: 4, verdict: "confirm", method: "DELETE", url: KIB + "/api/saved_objects/dashboard/7c1e2f90-wf-invoice-errori",
+    phrase: "Cancellare la dashboard «wf-invoice errori» su Kibana di evo", reason: "scrittura Kibana: DELETE /api/saved_objects/dashboard/…",
+    body: null },
+  { w: 3, verdict: "confirm", method: "POST", url: KIB + "/api/console/proxy?method=POST&path=wf-traffic-2026.12.13/_delete_by_query",
+    phrase: "Cancellare documenti dall'indice wf-traffic-2026.12.13 su Elasticsearch di evo", reason: "scrittura Elasticsearch: POST wf-traffic-2026.12.13/_delete_by_query",
+    body: '{ "query": { "term": { "transaction.id": "8f3c1a7e-…" } } }' },
+  { w: 3, verdict: "confirm", method: "GET", url: "https://apibusiness.tim.it/cbe/wf/invoice/v2/invoices?line=3351234567",
+    phrase: "Leggere le fatture di una linea su PRODUZIONE (green)", reason: "GREEN / PRODUZIONE (apibusiness.tim.it)", body: null },
+];
+const VLABEL = { allow: "passata", deny: "bloccata", confirm: "in attesa", approved: "confermata", refused: "rifiutata", expired: "scaduta" };
+const T0 = Date.now();
+let vt = T0, speed = 1, seq = 0, timers = [];
+const S = {
+  layers: {
+    container: { st: "up", since: T0 - 4 * 60e3 }, vpn1: { st: "off" }, ivanti: { st: "off" },
+    gcloud: { st: "off" }, proxy: { st: "up", since: T0 - 4 * 60e3 },
+  },
+  step: null, err: null, pwSaved: true, changePw: false, gcloudAccount: null,
+  form: { otp1: "", pw: "", otp2: "", code: "" },
+  pending: [], log: [], sys: [], agentOn: true, nextAgentAt: 0,
+  ui: { open: {}, filter: "all", drawer: true, sheet: null, focus: null, focusMiss: null },
+};
+const at = (ms, fn) => timers.push({ at: vt + ms, fn });
+const hhmmss = t => new Date(t).toTimeString().slice(0, 8);
+const dur = ms => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s % 60} s`; };
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const sys = msg => S.sys.push({ id: ++seq, at: vt, msg });
+function setLayer(k, st, extra = {}) { S.layers[k] = { st, since: st === "up" ? vt : undefined, ...extra }; }
+function nextStep() {
+  for (const k of ["vpn1", "ivanti", "gcloud"]) if (S.layers[k].st !== "up") return k;
+  return null;
+}
+const A = {
+  connect() { S.err = null; S.step = nextStep(); S.ui.sheet = S.step; render(); },
+  submitVpn1() {
+    if (!/^\d{6}$/.test(S.form.otp1)) { S.err = "L'OTP PingID è di 6 cifre."; return render(); }
+    S.err = null; S.form.otp1 = ""; setLayer("vpn1", "connecting"); sys("1° livello: collegamento a INVPNv2.telecomitalia.it…"); render();
+    at(1500, () => { setLayer("vpn1", "up"); sys("1° livello su (strongSwan, AES256)"); S.step = "ivanti"; S.ui.sheet = S.ui.sheet && "ivanti"; S.nextAgentAt = vt + 2500; });
+  },
+  submitIvanti() {
+    const needPw = !S.pwSaved || S.changePw;
+    if (needPw && !S.form.pw) { S.err = "Scrivi la password del 2° livello."; return render(); }
+    if (!/^\d{6}$/.test(S.form.otp2)) { S.err = "L'OTP PingID è di 6 cifre."; return render(); }
+    const wrong = needPw && S.form.pw.toLowerCase() === "sbagliata";
+    S.err = null; S.form.otp2 = ""; setLayer("ivanti", "connecting"); sys("2° livello: collegamento a 10.32.159.236 (Ivanti)…"); render();
+    at(2000, () => {
+      if (wrong || (!needPw && S.forceReject)) {
+        S.forceReject = false; S.pwSaved = false; S.changePw = true; S.form.pw = "";
+        setLayer("ivanti", "need", { why: "password rifiutata" });
+        S.err = "Il 2° livello ha rifiutato la password salvata: riscrivila (e un nuovo OTP)."; sys("2° livello: password rifiutata");
+        return;
+      }
+      if (needPw) { S.pwSaved = true; S.changePw = false; S.form.pw = ""; }
+      setLayer("ivanti", "up"); sys("2° livello su (Ivanti con openconnect, sessione ~15 h)"); S.step = "gcloud"; S.ui.sheet = S.ui.sheet && "gcloud";
+    });
+  },
+  submitGcloud() {
+    if (S.form.code.trim().length < 6) { S.err = "Incolla il codice che Google mostra dopo il login."; return render(); }
+    S.err = null; S.form.code = ""; setLayer("gcloud", "connecting"); render();
+    at(1200, () => { setLayer("gcloud", "up"); S.gcloudAccount = "matricola@telecomitalia.it"; sys("gcloud: login fatto, token valido 1 h, rinnovo automatico"); S.step = null; S.ui.sheet = null; });
+  },
+  skip() { S.step = null; S.err = null; S.ui.sheet = null; render(); },
+  disconnect() {
+    for (const k of ["vpn1", "ivanti", "gcloud"]) setLayer(k, "off");
+    S.gcloudAccount = null; S.step = null; S.err = null;
+    for (const p of [...S.pending]) resolve(p.id, "refused", "Desk scollegato");
+    sys("Scollegato: 2° e 1° livello chiusi"); render();
+  },
+  answer(id, yes) { resolve(id, yes ? "approved" : "refused"); render(); },
+  toggle(id) { S.ui.open[id] = !S.ui.open[id]; render(); },
+};
+function resolve(id, verdict, why) {
+  const p = S.pending.find(x => x.id === id); if (!p) return;
+  S.pending = S.pending.filter(x => x.id !== id);
+  const e = S.log.find(x => x.id === id);
+  e.verdict = verdict; e.resolvedAt = vt; if (why) e.reason += ` (${why})`;
+  if (verdict === "approved") { e.status = 200; e.ms = 300 + Math.floor(Math.random() * 400); }
+  else e.status = 403;
+}
+function agentRequest(forceConfirm) {
+  let pool = forceConfirm ? SAMPLES.filter(s => s.verdict === "confirm") : SAMPLES;
+  let r = Math.random() * pool.reduce((a, s) => a + s.w, 0), s = pool[0];
+  for (const x of pool) { r -= x.w; if (r <= 0) { s = x; break; } }
+  const u = new URL(s.url), id = ++seq;
+  const e = { id, at: vt, lane: "agente", method: s.method, url: s.url, host: u.hostname, path: u.pathname + u.search,
+    verdict: s.verdict, reason: s.reason, phrase: s.phrase, body: s.body };
+  if (s.verdict === "allow") { e.status = 200; e.ms = 80 + Math.floor(Math.random() * 900); }
+  if (s.verdict === "deny") e.status = 403;
+  S.log.push(e);
+  if (s.verdict === "confirm") S.pending.push({ id, expiresAt: vt + 120e3 });
+  if (S.log.length > 300) S.log.shift();
+}
+function details(e) {
+  return [`${e.method} ${e.url}`, `Authorization: ${e.host.startsWith("kibana") ? "ApiKey •••• (Kibana evo)" : "Bearer •••• (token del test)"}`,
+    `Regola del guard: ${e.reason}`, e.body ? `Corpo: ${e.body}` : "Corpo: (vuoto)", "Chiamante: script evo-access-v2 (kibana.ps1), corsia agente"].join("\n");
+}
+function decided(e) {
+  const how = { approved: "confermata con Sì", refused: "rifiutata con No", expired: "scaduta: nessuna risposta in 2 minuti" }[e.verdict];
+  const res = e.verdict === "approved" ? `Esito: ${e.status} in ${e.ms} ms, risposta consegnata all'agente` : "Esito: 403 all'agente, X-Desk-Verdict: " + (e.verdict === "expired" ? "expired" : "refused") + ", la richiesta non è partita";
+  return [`Chiesta alle ${hhmmss(e.at)}, ${how} alle ${hhmmss(e.resolvedAt)} (dopo ${dur(e.resolvedAt - e.at)})`, res, "", details(e)].join("\n");
+}
+function tick() {
+  vt += 250 * speed;
+  let changed = false;
+  for (const t of timers.filter(t => t.at <= vt)) { t.fn(); changed = true; }
+  timers = timers.filter(t => t.at > vt);
+  for (const p of S.pending.filter(p => p.expiresAt <= vt)) { resolve(p.id, "expired"); changed = true; }
+  if (S.agentOn && S.layers.vpn1.st === "up" && vt >= S.nextAgentAt) {
+    agentRequest(false); S.nextAgentAt = vt + 3000 + Math.random() * 5000; changed = true;
+  }
+  if (changed) render(); else live();
+}
+// countdowns and uptimes move without a full re-render (keeps inputs and focus)
+function live() {
+  document.querySelectorAll("[data-exp]").forEach(el => {
+    const left = +el.dataset.exp - vt;
+    if (el.tagName === "I") {
+      const frac = Math.max(0, Math.min(1, left / 120e3));
+      el.style.width = frac * 100 + "%";
+      el.style.background = `hsl(${Math.round(140 * frac)} 70% 50%)`;
+    }
+    else el.textContent = dur(left);
+  });
+  document.querySelectorAll("[data-since]").forEach(el => el.textContent = dur(vt - +el.dataset.since));
+  document.getElementById("state").hidden || (document.getElementById("state").textContent = stateDump());
+}
+function stateDump() {
+  const c = JSON.parse(JSON.stringify(S));
+  if (c.form.pw) c.form.pw = "••••";
+  c.log = c.log.slice(-6); c.sys = c.sys.slice(-4);
+  return `virtual time ${hhmmss(vt)} (x${speed})\n` + JSON.stringify(c, null, 1);
+}
+
+// ---- small shared pieces (layer status text, connect fields) ----
+function layerText(k) {
+  const l = S.layers[k];
+  if (l.st === "up") return `su da <span data-since="${l.since}">${dur(vt - l.since)}</span>`;
+  if (l.st === "connecting") return "in collegamento…";
+  if (l.st === "need") return l.why || "serve un'azione";
+  if (l.st === "down") return `caduto: ${esc(l.why)}`;
+  return k === "gcloud" ? "non collegato" : "spento";
+}
+function vpill(e) { return `<span class="v ${e.verdict}">${VLABEL[e.verdict]}</span>`; }
+function fields(step) {
+  const err = S.err ? `<div class="err">${esc(S.err)}</div>` : "";
+  if (step === "vpn1") return `
+    <div class="small dim">FortiClient non serve: il Desk sale con strongSwan. Utente <code>telecomitalia\\matricola</code>, PSK dalla configurazione.</div>
+    <label for="otp1">OTP PingID</label>
+    <div class="row"><input id="otp1" class="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" value="${esc(S.form.otp1)}" data-f="otp1" data-enter="submitVpn1">
+    <button class="primary" onclick="A.submitVpn1()" ${S.layers.vpn1.st === "connecting" ? "disabled" : ""}>Collega</button></div>${err}`;
+  if (step === "ivanti") {
+    const needPw = !S.pwSaved || S.changePw;
+    return `
+    <label for="pw">Password del 2° livello</label>
+    ${needPw ? `<input id="pw" type="password" value="${esc(S.form.pw)}" data-f="pw" placeholder="(prova «sbagliata» per vederla rifiutata)">
+      <div class="small faint" style="margin-top:4px">Si salva nella configurazione del Desk; te la richiede solo se il 2° livello la rifiuta.</div>`
+      : `<div class="row small"><span class="dim">•••••••• salvata nel Desk</span><button class="ghost small" onclick="S.changePw=true;render()">cambia</button></div>`}
+    <label for="otp2">OTP PingID (un altro, non quello del 1° livello)</label>
+    <div class="row"><input id="otp2" class="otp" inputmode="numeric" maxlength="6" value="${esc(S.form.otp2)}" data-f="otp2" data-enter="submitIvanti">
+    <button class="primary" onclick="A.submitIvanti()" ${S.layers.ivanti.st === "connecting" ? "disabled" : ""}>Collega</button></div>${err}`;
+  }
+  if (step === "gcloud") return `
+    <div class="small dim">1. Apri il link nel browser di Windows e accedi con l'account aziendale.</div>
+    <div class="tech" style="margin:6px 0"><a href="javascript:void 0">https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=32555940559.apps…&code_challenge=…</a></div>
+    <label for="code">2. Incolla il codice che Google ti mostra</label>
+    <div class="row"><input id="code" value="${esc(S.form.code)}" data-f="code" data-enter="submitGcloud" placeholder="4/0AanRRr…">
+    <button class="primary" onclick="A.submitGcloud()">Fatto</button></div>
+    <div class="row" style="margin-top:8px"><button class="ghost small" onclick="A.skip()">Salta: per ora non mi serve kubectl/Apigee</button></div>${err}`;
+  return "";
+}
+const STEP_TITLE = { vpn1: "1° livello (FortiClient ZTVPN)", ivanti: "2° livello (Ivanti)", gcloud: "Login gcloud" };
+function focusMiss() {
+  return S.ui.focusMiss ? `<div class="notice" style="margin-bottom:12px">La conferma #${S.ui.focusMiss.id} non è più in attesa: ${VLABEL[S.ui.focusMiss.verdict]}.
+    <button class="ghost small" onclick="S.ui.focusMiss=null;location.hash='';render()">ok</button></div>` : "";
+}
+const allUp = () => ["vpn1", "ivanti"].every(k => S.layers[k].st === "up");
+const anyUp = () => ["vpn1", "ivanti", "gcloud"].some(k => S.layers[k].st !== "off");
+
+// ===================== Variant A: cruscotto =====================
+function renderA() {
+  const filters = [["all", "tutte"], ["confirm", "conferme"], ["deny", "bloccate"], ["allow", "passate"]];
+  const shown = S.log.filter(e => S.ui.filter === "all" || (S.ui.filter === "confirm" ? ["confirm", "approved", "refused", "expired"].includes(e.verdict) : e.verdict === S.ui.filter));
+  return `
+  <div class="A-top">
+    <div class="brand">TIM <b>Desk</b></div>
+    <div class="A-lights">${LAYERS.map(([k, n]) => `<div class="A-light" title="${esc(layerText(k).replace(/<[^>]+>/g, ""))}"><span class="dot ${S.layers[k].st}"></span>${n}</div>`).join("")}</div>
+    ${anyUp() ? `<button onclick="A.disconnect()">Scollega</button>` : ""}
+    <button class="primary" onclick="A.connect()" ${nextStep() ? "" : "disabled"}>Connetti</button>
+  </div>
+  <div class="A-main">
+    <div>
+      <h2>Collegamento</h2>
+      <div class="card" style="padding:16px">
+        ${S.step ? `<div class="row"><div class="grow" style="font-weight:600">${STEP_TITLE[S.step]}</div><span class="small faint">passo ${["vpn1", "ivanti", "gcloud"].indexOf(S.step) + 1} di 3</span></div>${fields(S.step)}`
+          : LAYERS.map(([k, n]) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--border)"><span class="dot ${S.layers[k].st}"></span><span class="grow">${n}</span><span class="small dim">${layerText(k)}</span></div>`).join("")
+            + (nextStep() ? `<div style="margin-top:14px"><button class="primary" onclick="A.connect()">Connetti</button></div>` : `<div class="small dim" style="margin-top:12px">Account gcloud: <code>${esc(S.gcloudAccount || "-")}</code></div>`)}
+      </div>
+    </div>
+    <div>
+      <h2>Da confermare ${S.pending.length ? `(${S.pending.length})` : ""}</h2>
+      ${focusMiss()}
+      ${S.pending.length ? S.pending.map(p => { const e = S.log.find(x => x.id === p.id); return `
+        <div class="A-pend ${S.ui.focus == p.id ? "flash" : ""}" data-pid="${p.id}">
+          <div class="row"><div class="grow phrase">${esc(e.phrase)}</div><span class="small dim">scade fra <b data-exp="${p.expiresAt}">${dur(p.expiresAt - vt)}</b></span></div>
+          <div class="tech ellipsis">${e.method} ${esc(e.url)}</div>
+          <div class="bar" style="margin:10px 0"><i data-exp="${p.expiresAt}" style="width:${(p.expiresAt - vt) / 1200}%"></i></div>
+          <div class="row"><button class="yes" onclick="A.answer(${p.id},true)">Sì, fallo</button><button class="no" onclick="A.answer(${p.id},false)">No</button>
+            <span class="grow"></span><button class="ghost small" onclick="A.toggle(${p.id})">${S.ui.open[p.id] ? "nascondi" : "dettagli"}</button></div>
+          ${S.ui.open[p.id] ? `<pre class="details">${esc(details(e))}</pre>` : ""}
+        </div>`; }).join("")
+        : `<div class="card dim" style="padding:28px;text-align:center">Nessuna richiesta in attesa.<div class="small faint">Le scritture e le chiamate a green dell'agente compaiono qui; senza risposta entro 2 minuti sono rifiutate.</div></div>`}
+    </div>
+  </div>
+  <div class="card A-log">
+    <div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">Registro della corsia agente</h2>
+      ${filters.map(([k, n]) => `<button class="chip ${S.ui.filter === k ? "on" : ""}" onclick="S.ui.filter='${k}';render()">${n}</button>`).join("")}</div>
+    <table><thead><tr><th style="width:70px">ora</th><th style="width:90px">verdetto</th><th style="width:60px"></th><th>richiesta</th><th style="width:60px">esito</th><th style="width:60px">ms</th></tr></thead><tbody>
+    ${shown.slice().reverse().slice(0, 60).map(e => `<tr title="${esc(e.reason)}"><td class="mono faint">${hhmmss(e.at)}</td><td>${vpill(e)}</td><td class="mono">${e.method}</td>
+      <td><div class="mono ellipsis">${esc(e.host)}<span class="faint">${esc(e.path)}</span></div>${e.verdict !== "allow" ? `<div class="small faint">${esc(e.reason)}</div>` : ""}</td>
+      <td class="mono">${e.status ?? "…"}</td><td class="mono faint">${e.ms ?? ""}</td></tr>`).join("") || `<tr><td colspan="6" class="faint">Ancora niente. L'agente passa dal Desk quando il 1° livello è su.</td></tr>`}
+    </tbody></table>
+  </div>`;
+}
+
+// ===================== Variant B: percorso =====================
+function renderB() {
+  const p = S.pending[0], e = p && S.log.find(x => x.id === p.id);
+  const take = p ? `
+  <div class="B-take ${S.ui.focus == p.id ? "flash" : ""}" data-pid="${p.id}"><div class="B-take-in">
+    <div class="row small"><span class="v confirm">L'agente chiede</span><span class="grow dim">${S.pending.length > 1 ? `1 di ${S.pending.length} in attesa` : ""}</span>
+      <span class="dim">scade fra <b data-exp="${p.expiresAt}">${dur(p.expiresAt - vt)}</b></span></div>
+    <div class="phrase">${esc(e.phrase)}</div>
+    <div class="tech">${e.method} ${esc(e.url)}</div>
+    ${S.ui.open[p.id] ? `<pre class="details">${esc(details(e))}</pre>` : ""}
+    <div class="bar" style="margin:12px 0"><i data-exp="${p.expiresAt}" style="width:${(p.expiresAt - vt) / 1200}%"></i></div>
+    <div class="row"><button class="yes big" onclick="A.answer(${p.id},true)">Sì <span class="faint small">(S)</span></button>
+      <button class="no big" onclick="A.answer(${p.id},false)">No <span class="small">(N)</span></button><span class="grow"></span>
+      <button class="ghost" onclick="A.toggle(${p.id})">${S.ui.open[p.id] ? "nascondi dettagli" : "dettagli"}</button></div>
+  </div></div>` : "";
+  const order = ["container", "vpn1", "ivanti", "gcloud", "proxy"];
+  const icon = { up: "✓", connecting: "…", need: "!", down: "✕", off: "" };
+  const lines = [...S.log.map(x => ({ t: x.at, h: `<span class="faint">${hhmmss(x.at)}</span> ${vpill(x)} ${x.method} ${esc(x.host)}<span class="faint">${esc(x.path)}</span> <span class="faint">${x.status ?? ""} ${x.ms ? x.ms + "ms" : ""}</span>` })),
+    ...S.sys.map(x => ({ t: x.at, h: `<span class="faint">${hhmmss(x.at)}</span> <span style="color:var(--accent)">desk</span> ${esc(x.msg)}` }))].sort((a, b) => a.t - b.t);
+  return `${take}
+  <div class="B-wrap">
+    <div class="row"><div class="brand grow">TIM <b>Desk</b></div>${anyUp() ? `<button class="ghost" onclick="A.disconnect()">Scollega tutto</button>` : ""}</div>
+    ${focusMiss()}
+    <div class="dim small" style="margin-top:6px">${allUp() ? "Sei dentro la rete TIM. L'agente passa dal Desk; le richieste da confermare compaiono in alto." : "Ogni anello sale solo se quello sopra è su."}</div>
+    <div class="B-chain">
+      ${order.map(k => { const l = S.layers[k], n = LAYERS.find(x => x[0] === k)[1], active = S.step === k;
+        const canStart = !S.step && k === nextStep() && (k !== "ivanti" || S.layers.vpn1.st === "up") && (k !== "gcloud" || S.layers.ivanti.st === "up");
+        return `
+        <div class="B-node ${active ? "active" : ""}">
+          <div class="ring"><span class="dot ${l.st}" style="width:12px;height:12px"></span></div>
+          <div class="card B-box">
+            <div class="row"><div class="B-title grow">${active ? STEP_TITLE[k] : n} <span class="faint small">${icon[l.st] || ""}</span></div><span class="small dim">${layerText(k)}</span>
+              ${canStart ? `<button class="primary" onclick="A.connect()">Connetti</button>` : ""}</div>
+            ${active ? fields(k) : ""}
+            ${k === "gcloud" && S.gcloudAccount ? `<div class="small faint">${esc(S.gcloudAccount)}</div>` : ""}
+            ${k === "proxy" ? `<div class="small faint">127.0.0.1:8480 · corsia agente: ${S.log.length} richieste, ${S.log.filter(x => x.verdict === "deny").length} bloccate</div>` : ""}
+          </div>
+        </div>`; }).join("")}
+    </div>
+  </div>
+  <div class="B-drawer">
+    <div class="B-drawer-head" onclick="S.ui.drawer=!S.ui.drawer;render()"><b>Registro</b><span class="faint">${S.log.length} richieste · ${S.sys.length} eventi del Desk</span><span class="grow"></span><span>${S.ui.drawer ? "▾" : "▴"}</span></div>
+    ${S.ui.drawer ? `<div class="B-drawer-body" id="bdrawer">${lines.map(x => `<div class="B-line">${x.h}</div>`).join("") || `<span class="faint">vuoto</span>`}</div>` : ""}
+  </div>`;
+}
+
+// ===================== Variant C: registro al centro =====================
+function renderC() {
+  const items = [...S.log.map(x => ({ t: x.at, k: "req", x })), ...S.sys.map(x => ({ t: x.at, k: "sys", x }))].sort((a, b) => a.t - b.t);
+  const sheet = S.ui.sheet;
+  return `
+  <div class="C-shell">
+    <div class="C-rail">
+      <div class="brand" style="font-size:12px;margin-bottom:10px;text-align:center">TIM<br><b>Desk</b></div>
+      ${LAYERS.map(([k, n]) => `<button class="${sheet === k ? "sel" : ""}" onclick="S.ui.sheet=S.ui.sheet==='${k}'?null:'${k}';if(['vpn1','ivanti','gcloud'].includes('${k}')&&S.layers['${k}'].st!=='up'){S.step=nextStep();S.ui.sheet=S.step}render()" title="${esc(layerText(k).replace(/<[^>]+>/g, ""))}">
+        <span class="dot ${S.layers[k].st}"></span>${n}</button>`).join("")}
+      <span style="flex:1"></span>
+      ${anyUp() ? `<button onclick="A.disconnect()">⏻<br>Scollega</button>` : ""}
+    </div>
+    <div>
+      <div class="C-feed">
+        <div class="C-pinned">
+          ${focusMiss()}
+          ${S.pending.length ? `<div class="C-pin"><span class="small dim">In attesa:</span>${S.pending.map(p => { const e = S.log.find(x => x.id === p.id);
+            return `<button onclick="location.hash='#/confirm/${p.id}'">${esc(e.phrase.slice(0, 38))}… · <b data-exp="${p.expiresAt}">${dur(p.expiresAt - vt)}</b></button>`; }).join("")}</div>`
+            : nextStep() && !S.step ? `<div class="row"><span class="dim small grow">${S.layers.vpn1.st === "up" ? "Manca " + LAYERS.find(x => x[0] === nextStep())[1] + "." : "Il Desk non è collegato alla rete TIM."}</span><button class="primary" onclick="A.connect()">Connetti</button></div>`
+            : `<div class="small faint">Nessuna richiesta in attesa.</div>`}
+        </div>
+        ${items.length ? "" : `<div class="faint" style="padding:40px 0;text-align:center">Qui scorre tutto quello che passa dal Desk.<br>Comincia da <b>Connetti</b>.</div>`}
+        ${items.map(({ k, x }) => k === "sys" ? `<div class="C-item"><span class="t">${hhmmss(x.at)}</span><span class="C-sys">${esc(x.msg)}</span></div>`
+          : x.verdict === "confirm" ? (() => { const p = S.pending.find(q => q.id === x.id); return `
+            <div class="C-item"><span class="t">${hhmmss(x.at)}</span>
+              <div class="C-ask ${S.ui.focus == x.id ? "flash" : ""}" data-pid="${x.id}">
+                <div class="row small"><span class="v confirm">l'agente chiede</span><span class="grow"></span><span class="dim">scade fra <b data-exp="${p.expiresAt}">${dur(p.expiresAt - vt)}</b></span></div>
+                <div class="phrase" style="margin:6px 0 2px">${esc(x.phrase)}</div>
+                <div class="tech">${x.method} ${esc(x.url)}</div>
+                ${S.ui.open[x.id] ? `<pre class="details">${esc(details(x))}</pre>` : ""}
+                <div class="row" style="margin-top:10px"><button class="yes" onclick="A.answer(${x.id},true)">Sì</button><button class="no" onclick="A.answer(${x.id},false)">No</button>
+                  <span class="grow"></span><button class="ghost small" onclick="A.toggle(${x.id})">${S.ui.open[x.id] ? "nascondi" : "dettagli"}</button></div>
+              </div></div>`; })()
+          : `<div class="C-item" title="${esc(x.reason)}"><span class="t">${hhmmss(x.at)}</span>
+              <div class="row" style="gap:8px">${vpill(x)}<span class="mono">${x.method}</span><span class="mono ellipsis grow">${esc(x.host)}<span class="faint">${esc(x.path)}</span></span>
+              <span class="mono faint small">${x.status ?? ""} ${x.ms ? x.ms + " ms" : ""}</span></div>
+              ${["deny", "refused", "expired"].includes(x.verdict) || (x.verdict === "approved") ? `<div class="small faint" style="grid-column:2">${x.phrase ? esc(x.phrase) + " · " : ""}${esc(x.reason)}</div>` : ""}</div>`).join("")}
+        <div id="cend" style="height:40px"></div>
+      </div>
+    </div>
+  </div>
+  ${sheet ? `<div class="card C-sheet">
+    <div class="row"><div class="grow" style="font-weight:600;font-size:15px">${STEP_TITLE[sheet] || LAYERS.find(x => x[0] === sheet)[1]}</div><button class="ghost" onclick="S.ui.sheet=null;render()">✕</button></div>
+    <div class="row small" style="margin:6px 0 10px"><span class="dot ${S.layers[sheet].st}"></span><span class="dim">${layerText(sheet)}</span></div>
+    ${S.step === sheet ? fields(sheet) : sheet === "proxy" ? `<div class="small dim">In ascolto su <code>127.0.0.1:8480</code>. Corsia agente attiva; corsia utente non ancora (ticket successivo).</div>`
+      : sheet === "container" ? `<div class="small dim">Avviato dalla tool-dashboard. Per fermarlo: <b>Arresta</b> nella dashboard.</div>`
+      : S.layers[sheet].st === "up" ? `<div class="small dim">Collegato.${sheet === "gcloud" ? ` Account <code>${esc(S.gcloudAccount)}</code>.` : ""}</div>` : ""}
+  </div>` : ""}`;
+}
+
+// ===================== Variant D: sezioni (after the first round of feedback) =====================
+const pagesD = () => S.ui.cmode !== "strip" ? [["conn", "Collegamento"], ["confirm", "Conferme"], ["log", "Registro"], ["tx", "Transaction"], ["pods", "Pod"]]
+  : [["conn", "Collegamento"], ["log", "Registro"], ["tx", "Transaction"], ["pods", "Pod"]];
+function hl(s) {
+  const q = (S.ui.q || "").trim(); s = esc(s);
+  if (!q) return s;
+  const re = new RegExp(esc(q).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  return s.replace(re, m => `<mark>${m}</mark>`);
+}
+function logRows() {
+  const q = (S.ui.q || "").trim().toLowerCase(), from = S.ui.from || "", to = S.ui.to || "", vf = S.ui.vf || "all";
+  const items = [...S.log.map(x => ({ t: x.at, k: "req", x })), ...S.sys.map(x => ({ t: x.at, k: "sys", x }))].sort((a, b) => a.t - b.t);
+  return items.filter(({ t, k, x }) => {
+    const hm = hhmmss(t);
+    if (from && hm < from) return false;
+    if (to && hm > to) return false;
+    if (vf !== "all") {
+      if (k === "sys") return vf === "desk";
+      if (vf === "confirm" ? !["confirm", "approved", "refused", "expired"].includes(x.verdict) : x.verdict !== vf) return false;
+    }
+    if (!q) return true;
+    const hay = k === "sys" ? x.msg : [x.method, x.url, x.reason, x.phrase].join(" ");
+    return hay.toLowerCase().includes(q);
+  });
+}
+function renderD() {
+  const page = S.ui.page || "conn";
+  const goConfirm = `<button class="primary" onclick="S.ui.page='confirm';render();scrollTo(0,0)">Vai alle conferme</button>`;
+  const notice = !S.pending.length ? "" : S.pending.length === 1 ? (() => { const p = S.pending[0], e = S.log.find(x => x.id === p.id); return `
+    <div class="D-ask"><div class="phrase ellipsis">${esc(e.phrase)}</div>
+      <div class="row"><span class="small dim">scade fra <b data-exp="${p.expiresAt}">${dur(p.expiresAt - vt)}</b></span>${goConfirm}</div>
+      <div class="tech ellipsis" style="grid-column:1/-1">${e.method} ${esc(e.url)}</div></div>`; })()
+    : (() => { const first = S.pending.reduce((a, p) => p.expiresAt < a.expiresAt ? p : a); return `
+    <div class="D-ask"><div class="phrase">${S.pending.length} richieste dell'agente aspettano la tua conferma</div>
+      <div class="row"><span class="small dim">la prima scade fra <b data-exp="${first.expiresAt}">${dur(first.expiresAt - vt)}</b></span>${goConfirm}</div></div>`; })();
+  const asks = S.pending.map(p => { const e = S.log.find(x => x.id === p.id); return `
+    <div class="D-ask ${S.ui.focus == p.id ? "flash" : ""}" data-pid="${p.id}">
+      <div class="phrase ellipsis">${esc(e.phrase)}</div>
+      <div class="row"><span class="small dim">scade fra <b data-exp="${p.expiresAt}">${dur(p.expiresAt - vt)}</b></span>
+        <button class="yes" onclick="A.answer(${p.id},true)">Sì</button><button class="no" onclick="A.answer(${p.id},false)">No</button>
+        <button class="ghost small" onclick="A.toggle(${p.id})">${S.ui.open[p.id] ? "nascondi" : "dettagli"}</button></div>
+      <div class="tech ellipsis" style="grid-column:1/-1">${e.method} ${esc(e.url)}</div>
+      ${S.ui.open[p.id] ? `<pre class="details" style="grid-column:1/-1">${esc(details(e))}</pre>` : ""}
+      <div class="bar" style="grid-column:1/-1"><i data-exp="${p.expiresAt}" style="width:${(p.expiresAt - vt) / 1200}%"></i></div>
+    </div>`; }).join("");
+  let body = "";
+  if (page === "conn") body = `
+    <h1>Collegamento</h1>
+    <div class="card" style="max-width:860px">
+      ${LAYERS.map(([k, n]) => { const active = S.step === k;
+        const canStart = !S.step && k === nextStep();
+        return `<div class="D-layer"><span class="dot ${S.layers[k].st}" style="margin-top:5px"></span>
+          <div><div style="font-weight:600">${n}</div><div class="small dim">${layerText(k)}</div></div>
+          <div>${active ? `<div style="font-weight:600;margin-bottom:2px">${STEP_TITLE[k]}</div>${fields(k)}`
+            : canStart ? `<button class="primary" onclick="A.connect()">Connetti</button>`
+            : k === "gcloud" && S.gcloudAccount ? `<span class="small dim">Account <code>${esc(S.gcloudAccount)}</code> · token rinnovato da solo</span>`
+            : k === "proxy" ? `<span class="small dim"><code>127.0.0.1:8480</code> · corsia agente attiva · corsia utente: ticket successivo</span>`
+            : k === "container" ? `<span class="small dim">Avviato dalla tool-dashboard; si ferma con <b>Arresta</b> nella dashboard.</span>` : ""}</div></div>`; }).join("")}
+    </div>
+    ${anyUp() ? `<div style="margin-top:14px"><button onclick="A.disconnect()">Scollega 2° e 1° livello</button></div>` : ""}`;
+  if (page === "log") {
+    const rows = logRows(), vfs = [["all", "tutto"], ["confirm", "conferme"], ["deny", "bloccate"], ["allow", "passate"], ["desk", "eventi del Desk"]];
+    body = `
+    <div class="D-tools" style="top:${S.pending.length ? "var(--asks-h, 0px)" : "0"}">
+      <input type="search" id="q" data-u="q" value="${esc(S.ui.q || "")}" placeholder="Cerca host, path, motivo, frase… (es. kibana, _delete, 3351234567)">
+      <span class="small dim">dalle</span><input type="time" step="1" id="from" data-u="from" value="${esc(S.ui.from || "")}">
+      <span class="small dim">alle</span><input type="time" step="1" id="to" data-u="to" value="${esc(S.ui.to || "")}">
+      ${S.ui.q || S.ui.from || S.ui.to ? `<button class="ghost small" onclick="S.ui.q=S.ui.from=S.ui.to='';render()">azzera</button>` : ""}
+      <div style="flex-basis:100%"></div>
+      ${vfs.map(([k, n]) => `<button class="chip ${(S.ui.vf || "all") === k ? "on" : ""}" onclick="S.ui.vf='${k}';render()">${n}</button>`).join("")}
+      <span class="grow"></span><span class="small faint">${rows.length} di ${S.log.length + S.sys.length} righe</span>
+    </div>
+    ${rows.map(({ k, x }) => k === "sys" ? `<div class="C-item"><span class="t">${hhmmss(x.at)}</span><span class="C-sys">${hl(x.msg)}</span></div>`
+      : `<div class="C-item" title="${esc(x.reason)}"><span class="t">${hhmmss(x.at)}</span>
+          <div class="row" style="gap:8px">${vpill(x)}<span class="mono">${x.method}</span><span class="mono ellipsis grow">${hl(x.host)}<span class="faint">${hl(x.path)}</span></span>
+          <span class="mono faint small">${x.status ?? ""} ${x.ms ? x.ms + " ms" : ""}</span></div>
+          ${x.verdict !== "allow" ? `<div class="small faint" style="grid-column:2">${x.phrase ? hl(x.phrase) + " · " : ""}${hl(x.reason)}</div>` : ""}</div>`).join("")
+      || `<div class="faint" style="padding:30px 0">Nessuna riga ${S.log.length ? "con questi filtri" : ": il registro si riempie quando il 1° livello è su"}.</div>`}
+    <div style="height:40px"></div>`;
+  }
+  if (page === "confirm") { const done = S.log.filter(e => ["approved", "refused", "expired"].includes(e.verdict)).slice(-10).reverse();
+    body = `<h1>Conferme</h1>${focusMiss()}
+    <div style="max-width:900px">${asks || `<div class="card dim" style="padding:24px;text-align:center">Nessuna richiesta in attesa.<div class="small faint">Le scritture e le chiamate a green dell'agente arrivano qui; senza risposta entro 2 minuti sono rifiutate.</div></div>`}
+    <h2 class="small dim" style="margin:22px 0 8px;text-transform:uppercase;letter-spacing:.08em">Già decise</h2>
+    ${done.map(e => `<div class="C-item" style="cursor:pointer" onclick="A.toggle(${e.id})"><span class="t">${hhmmss(e.resolvedAt)}</span><div><div class="row" style="gap:8px">${vpill(e)}<span class="ellipsis grow">${esc(e.phrase)}</span><span class="small faint">${S.ui.open[e.id] ? "▾" : "▸"}</span></div>
+      ${S.ui.open[e.id] ? `<pre class="details" onclick="event.stopPropagation()">${esc(decided(e))}</pre>` : ""}</div></div>`).join("") || `<div class="faint small">ancora nessuna</div>`}</div>`; }
+  if (page === "tx") body = `<h1>Transaction</h1>
+    <div class="row" style="max-width:700px"><input placeholder="Transaction id (TID), es. 8f3c1a7e-…" disabled><button class="primary" disabled>Cerca</button></div>
+    <p class="dim">Da qui il TID porta a tutti i log del suo giro: gateway → BFF → provider, e i log dei pod. Cosa mostra è una decisione ancora aperta della mappa: qui c'è solo il posto.</p>`;
+  if (page === "pods") body = `<h1>Pod</h1><p class="dim">Vista dei pod alla Lens: ancora da decidere (azioni, corsia, shell). Qui c'è solo il posto.</p>`;
+  return `
+  <div class="D-shell">
+    <nav class="D-nav">
+      <div class="brand">TIM <b>Desk</b></div>
+      ${pagesD().map(([k, n]) => `<a class="${page === k ? "sel" : ""}" onclick="S.ui.page='${k}';render();scrollTo(0,${k === "log" ? "document.body.scrollHeight" : 0})">${n}
+        ${k === "conn" && S.step ? `<span class="badge">!</span>` : ""}${k === (S.ui.cmode !== "strip" ? "confirm" : "log") && S.pending.length ? `<span class="badge">${S.pending.length}</span>` : ""}
+        ${k === "tx" || k === "pods" ? `<span class="soon">presto</span>` : ""}</a>`).join("")}
+      <div class="D-lights">${LAYERS.map(([k, n]) => `<div class="row" title="${esc(layerText(k).replace(/<[^>]+>/g, ""))}" style="cursor:pointer" onclick="S.ui.page='conn';render()"><span class="dot ${S.layers[k].st}"></span><span class="grow">${n}</span></div>`).join("")}</div>
+    </nav>
+    <div class="D-main">
+      ${S.ui.cmode === "mix" && page !== "confirm" && notice ? `<div class="D-asks" id="dasks">${notice}</div>` : ""}
+      ${S.ui.cmode === "strip" && (S.pending.length || S.ui.focusMiss) ? `<div class="D-asks" id="dasks">${focusMiss()}${asks}</div>` : ""}
+      <div class="D-page">${body}</div>
+    </div>
+  </div>`;
+}
+
+// ===================== switcher + plumbing =====================
+const VARIANTS = { A: ["Cruscotto", renderA], B: ["Percorso", renderB], C: ["Registro al centro", renderC], D: ["Sezioni", renderD] };
+const KEYS = Object.keys(VARIANTS);
+let variant = new URLSearchParams(location.search).get("variant") || "D";
+if (!VARIANTS[variant]) variant = "D";
+function setVariant(v) { variant = v; const u = new URL(location); u.searchParams.set("variant", v); history.replaceState(null, "", u); render(); }
+S.ui.cmode = ["strip", "section"].includes(new URLSearchParams(location.search).get("confirm")) ? new URLSearchParams(location.search).get("confirm") : "mix";
+function setCmode(m) { S.ui.cmode = m; if (m === "strip" && S.ui.page === "confirm") S.ui.page = "log"; const u = new URL(location); u.searchParams.set("confirm", m); history.replaceState(null, "", u); render(); }
+function cycle(d) { setVariant(KEYS[(KEYS.indexOf(variant) + d + KEYS.length) % KEYS.length]); }
+function proto() {
+  const newest = S.pending[S.pending.length - 1];
+  document.getElementById("proto").innerHTML = `
+    <button onclick="cycle(-1)">←</button><span class="lbl">${variant} · ${VARIANTS[variant][0]}</span><button onclick="cycle(1)">→</button>
+    <span class="sep"></span>
+    <button class="${S.agentOn ? "on" : ""}" onclick="S.agentOn=!S.agentOn;render()" title="flusso finto di richieste dell'agente">agente</button>
+    <button onclick="if(S.layers.vpn1.st==='up'){agentRequest(true);render()}" title="una richiesta da confermare">+ conferma</button>
+    <button onclick="${newest ? `location.hash='#/confirm/${newest.id}'` : "location.hash='#/confirm/999'"}" title="clic sulla toast di Windows">toast</button>
+    <button onclick="dropVpn1()" title="il gateway chiude il 1° livello">cade 1° liv.</button>
+    <button onclick="S.forceReject=true;render()" title="la prossima volta il 2° livello rifiuta la password salvata" class="${S.forceReject ? "on" : ""}">2° liv. rifiuta pw</button>
+    ${variant === "D" ? `<button onclick="setCmode({mix:'strip',strip:'section',section:'mix'}[S.ui.cmode])" title="dove stanno le conferme">conferme: ${{ mix: "mix", strip: "striscia", section: "sezione" }[S.ui.cmode]}</button>` : ""}
+    <button class="${speed > 1 ? "on" : ""}" onclick="speed=speed>1?1:10;render()" title="tempo x10">x10</button>
+    <button onclick="const s=document.getElementById('state');s.hidden=!s.hidden;live()">stato</button>
+    <button onclick="const r=document.documentElement;r.dataset.theme=r.dataset.theme==='light'?'':'light'">☀/☾</button>`;
+}
+function dropVpn1() {
+  if (S.layers.vpn1.st !== "up") return;
+  setLayer("vpn1", "down", { why: "DELETE dal gateway" }); setLayer("ivanti", "down", { why: "il 1° livello è giù" });
+  sys("1° livello chiuso dal gateway (DELETE); il 2° livello è giù con lui"); S.step = "vpn1"; render();
+}
+function render() {
+  const a = document.activeElement, fid = a && a.id, sel = a && a.selectionStart;
+  const drawer = document.getElementById("bdrawer"), stick = !drawer || drawer.scrollTop + drawer.clientHeight >= drawer.scrollHeight - 20;
+  const atEnd = innerHeight + scrollY >= document.body.scrollHeight - 60;
+  document.getElementById("app").innerHTML = VARIANTS[variant][1]();
+  proto();
+  if (fid && document.getElementById(fid)) { const el = document.getElementById(fid); el.focus(); try { el.setSelectionRange(sel, sel); } catch {} }
+  const d2 = document.getElementById("bdrawer"); if (d2 && stick) d2.scrollTop = d2.scrollHeight;
+  if ((variant === "C" || (variant === "D" && S.ui.page === "log")) && atEnd && !S.ui.focus) scrollTo(0, document.body.scrollHeight);
+  const asks = document.getElementById("dasks");
+  document.documentElement.style.setProperty("--asks-h", (asks ? asks.offsetHeight : 0) + "px");
+  live();
+}
+document.addEventListener("input", ev => {
+  const f = ev.target.dataset.f; if (f) S.form[f] = ev.target.value;
+  const u = ev.target.dataset.u; if (u) { S.ui[u] = ev.target.value; render(); }
+});
+document.addEventListener("keydown", ev => {
+  const t = ev.target, typing = t.matches("input, textarea, [contenteditable]");
+  if (typing && ev.key === "Enter" && t.dataset.enter) return A[t.dataset.enter]();
+  if (typing) return;
+  if (ev.key === "ArrowLeft") cycle(-1);
+  if (ev.key === "ArrowRight") cycle(1);
+  if (variant === "B" && S.pending[0] && (ev.key === "s" || ev.key === "n")) A.answer(S.pending[0].id, ev.key === "s");
+});
+function route() {
+  const m = location.hash.match(/^#\/confirm\/(\d+)$/);
+  S.ui.focus = null; S.ui.focusMiss = null;
+  if (m) {
+    const id = +m[1];
+    if (variant === "D" && S.ui.cmode !== "strip") S.ui.page = "confirm";
+    if (S.pending.some(p => p.id === id)) S.ui.focus = id;
+    else { const e = S.log.find(x => x.id === id); S.ui.focusMiss = { id, verdict: e ? e.verdict : "expired" }; }
+  }
+  render();
+  const el = S.ui.focus && document.querySelector(`[data-pid="${S.ui.focus}"]`);
+  if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+  setTimeout(() => { S.ui.focus = null; }, 2500);
+}
+addEventListener("hashchange", route);
+setInterval(tick, 250);
+route();
+</script>
+</body>
+</html>
