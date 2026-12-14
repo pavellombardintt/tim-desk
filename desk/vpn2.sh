@@ -18,8 +18,10 @@ ip route replace "$gw1/32" via "$(ip route show default dev eth0 | awk '{print $
 ask() { printf '%s: ' "$1" >&2; stty -echo; read -r v; stty echo; echo >&2; printf '%s' "$v"; }
 
 connect() {
-  # password, OTP, then an empty line that keeps the default if the server asks which old session to kill
-  printf '%s\n%s\n\n' "$1" "$2" | setsid -w openconnect --protocol=pulse --interface tun1 --background --syslog \
+  # password, OTP, then an empty line that keeps the default if the server asks which old session to kill.
+  # No --syslog (the container has none): in the background openconnect keeps writing to /tmp/openconnect.out,
+  # where watch.sh reads why the tunnel went down.
+  printf '%s\n%s\n\n' "$1" "$2" | setsid -w openconnect --protocol=pulse --interface tun1 --background --timestamp \
     --pid-file /run/openconnect.pid --script /desk/vpnc-wrapper.sh \
     --user "$(echo "$MATRICOLA" | tr '[:lower:]' '[:upper:]')" ${VPN2_SERVERCERT:+--servercert $VPN2_SERVERCERT} \
     "https://$VPN2_SERVER" >/tmp/openconnect.out 2>&1
