@@ -69,3 +69,8 @@ EOF
 swanctl --load-all --noprompt >/dev/null 2>&1
 rm -f /etc/swanctl/conf.d/tim1.conf
 swanctl --initiate --ike tim1 --child tim1 --timeout 30 2>&1 | grep -v "^plugin "
+# the corporate PAC, fetched at every Connect: the user lane picks each host's exit (direct or proxy) from it
+if [ -n "$PAC_URL" ]; then
+  curl -fsS --noproxy '*' -m 20 -o /run/tpac.pac.new "$PAC_URL" && mv /run/tpac.pac.new /run/tpac.pac \
+    || echo "PAC not downloaded from $PAC_URL: the user lane keeps the previous one (or goes direct)"
+fi

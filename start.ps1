@@ -11,8 +11,15 @@ if (-not (podman network ls --format '{{.Name}}' | Select-String -SimpleMatch -P
     podman network create --opt mtu=1500 tim-desk | Out-Null
 }
 podman rm -f tim-desk 2>$null | Out-Null
+# user lane on 8481, plus one local port per KUBE_FORWARDS entry (<context>=<local port>:<host>:<port>)
+$ports = @('-p', '127.0.0.1:8480:8480', '-p', '127.0.0.1:8481:8481')
+$fw = (Get-Content "$cfg\desk.env" | Where-Object { $_ -match '^KUBE_FORWARDS=' }) -replace '^KUBE_FORWARDS=', '' -replace '"', ''
+foreach ($item in ($fw -split ',' | Where-Object { $_ })) {
+    $local = ($item -split '=', 2)[1].Split(':')[0]
+    $ports += '-p', "127.0.0.1:${local}:${local}"
+}
 podman run -d --name tim-desk --init --network tim-desk `
     --cap-add NET_ADMIN --device /dev/net/tun `
-    -p 127.0.0.1:8480:8480 `
+    @ports `
     -v "${cfg}:/config:ro" -v "${cfg}\data:/data" -v tim-desk-gcloud:/root/.config/gcloud `
     tim-desk

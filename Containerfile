@@ -6,7 +6,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg strongswan-swanctl strongswan-charon libstrongswan-standard-plugins \
       libcharon-extra-plugins libcharon-extauth-plugins \
-      vpnc-scripts openconnect python3 iproute2 iputils-ping dnsutils procps less \
+      vpnc-scripts openconnect python3 python3-pacparser iproute2 iputils-ping dnsutils procps less \
  && rm -rf /var/lib/apt/lists/*
 
 # Zscaler intercepts HTTPS towards the internet when the PC is on the corporate network
@@ -23,5 +23,5 @@ ENV CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE=/etc/ssl/certs/ca-certificates.crt
 COPY desk/ /desk/
 RUN chmod +x /desk/*.sh && cp /desk/charon-desk.conf /etc/strongswan.d/charon-desk.conf
 
-EXPOSE 8480
+EXPOSE 8480 8481
 CMD ["/desk/entrypoint.sh"]
