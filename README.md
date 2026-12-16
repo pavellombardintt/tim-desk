@@ -1,0 +1,81 @@
+# TIM Desk
+
+A podman container `tim-desk` that will hold the 1st level, the 2nd level and the gcloud login, with three local
+entry points on `127.0.0.1` only:
+
+| Port   | Listener    | Today                                         |
+|--------|-------------|-----------------------------------------------|
+| `8479` | page        | `GET /healthz`: 200 as soon as the server is up, whatever the levels |
+| `8480` | agent lane  | nothing yet                                    |
+| `8481` | user lane   | nothing yet                                    |
+
+The spec is issue #2; terms follow [GLOSSARY.md](GLOSSARY.md). All access data (matricola, PSK, hosts, paths,
+tokens) is Desk configuration, never code.
+
+## Layout
+
+- `tim_desk/`: the Python (Starlette) application. `desk.py` builds the three listeners over the levels supervisor,
+  the TIM upstreams and the clock; `__main__.py` serves them and, on SIGTERM or SIGINT, closes the listeners, stops
+  the levels and exits 0, well within the container's 30 s `--stop-timeout`. In the container the listeners bind
+  only the container's address on the podman network, never an address a level adds.
+- `tests/`: `pytest` through the one seam: the three listeners driven in-process, with a fake levels supervisor,
+  fake upstream TIM hosts and a fake clock (`tests/conftest.py`).
+- `scripts/prepare-machine.ps1`: gets the podman machine ready, for the build and for every start: exports the
+  Zscaler root CA from the Windows store into `certs\` (ignored by git) if missing, starts the machine if needed,
+  installs the CA in it (only when it changed), sets its `eth0` to MTU 1500 and creates the podman network
+  `tim-desk` with MTU 1500 if missing.
+- `scripts/build.ps1`: builds the image `tim-desk`, with the Zscaler root CA installed.
+- `scripts/start-desk.ps1`: the wrapper the tool-dashboard runs; `scripts/watchdog.ps1`: stops the container when
+  the wrapper dies.
+
+## Build
+
+```powershell
+.\scripts\build.ps1
+```
+
+## Start and stop from the tool-dashboard
+
+The entry in `%LOCALAPPDATA%\tool-dashboard\config.json` (or **Aggiungi** in the dashboard), with `cwd` set to
+this checkout:
+
+```json
+{
+  "id": "tim-desk",
+  "title": "TIM Desk",
+  "description": "VPN TIM, corsie per agente e utente, pagina per evo.",
+  "enabled": true,
+  "autostart": false,
+  "cwd": "<this checkout>",
+  "command": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+  "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "scripts\\start-desk.ps1"],
+  "env": {},
+  "port": 8479,
+  "url": "http://127.0.0.1:8479/",
+  "healthPath": "/healthz",
+  "confirmStop": true
+}
+```
+
+**Avvia** runs `start-desk.ps1`, which:
+
+1. runs `prepare-machine.ps1` (machine started if needed, Zscaler root CA, MTU 1500, network `tim-desk`);
+2. creates the watchdog through WMI, outside the wrapper's process tree;
+3. runs `podman run --rm --init --replace --name tim-desk --label tim-desk.session=<guid> --stop-timeout 30` in the
+   foreground, with the three ports published on `127.0.0.1`.
+
+**Arresta** kills the wrapper's process tree (`taskkill /T /F`, no signal). The watchdog notices, runs
+`podman stop -t 30` for the container with this session's label only, and the Desk shuts down cleanly. The watchdog
+writes to `%LOCALAPPDATA%\tim-desk\logs\watchdog.log`. If the dashboard itself dies, the same happens.
+
+Known limit: until the dashboard gets an optional `stopCommand`, the card shows "external" for the few seconds the
+container takes to stop, and **Riavvia** right after **Arresta** can find the port still busy: press **Avvia** again
+a few seconds later.
+
+## Tests
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -e ".[test]"
+.\.venv\Scripts\python -m pytest
+```

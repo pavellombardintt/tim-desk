@@ -1,0 +1,4 @@
+# files that run inside the Linux container keep LF on Windows checkouts
+Containerfile text eol=lf
+*.py text eol=lf
+pyproject.toml text eol=lf
