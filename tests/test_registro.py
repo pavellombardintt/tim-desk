@@ -1,4 +1,4 @@
-LOCKED = "Apri TIM Desk dal menu Start o dalla tool-dashboard"
+LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk con Apri nella tool-dashboard o dal menu Start (TIM Desk > Apri TIM Desk)"
 ORIGIN = "http://127.0.0.1:8479"
 
 

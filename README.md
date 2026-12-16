@@ -68,7 +68,9 @@ this checkout:
   "healthPath": "/healthz",
   "confirmStop": true,
   "stopCommand": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-  "stopArgs": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "scripts\\stop-desk.ps1"]
+  "stopArgs": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "scripts\\stop-desk.ps1"],
+  "openCommand": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+  "openArgs": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "scripts\\open-desk.ps1"]
 }
 ```
 
@@ -84,6 +86,9 @@ this checkout:
 **Arresta** and **Riavvia** run the `stopCommand`, `stop-desk.ps1`: `podman stop -t 30 tim-desk`. The Desk shuts
 down cleanly, the wrapper's `podman run` returns and the wrapper exits 0, so the ports are free when Riavvia starts
 it again. If the wrapper does not exit within 15 s, the dashboard kills its process tree.
+
+**Apri** runs the `openCommand`, `open-desk.ps1`, which opens the page in a new tab, already unlocked, with a new
+one-time link. Without it the dashboard would open the bare URL in its own browser, which has no page key.
 
 When the wrapper dies without the stop command (its tree killed, or the dashboard itself dead), the watchdog
 notices, runs `podman stop -t 30` for the container with this session's label only, and the Desk shuts down
@@ -101,15 +106,18 @@ sharing a `reqId`, with `listener` set to `page`, `agent lane` or `user lane`; t
 ## The page and its key
 
 The page and all its APIs answer only to a browser holding the cookie of the **page key**; anything else gets only
-"Apri TIM Desk dal menu Start o dalla tool-dashboard". The key is one value in `secrets.json` of the volume
+"Questo browser non ha la chiave della pagina: apri TIM Desk con Apri nella tool-dashboard o dal menu Start (TIM
+Desk > Apri TIM Desk)". The key is one value in `secrets.json` of the volume
 `tim-desk-secrets`, created at the first start; on the host only the Desk's own processes hold it, in memory, read
 with `podman exec tim-desk /opt/desk/bin/python -m tim_desk.page_key`.
 
 - A browser gets the cookie (`HttpOnly`, `SameSite=Strict`, valid until Rigenera, across Desk restarts) only from a
   one-time link `http://127.0.0.1:8479/login?code=…`, valid 60 s and used once. `open-desk.ps1` asks the Desk for
   one with the page key (`GET /login/link`, `Authorization: Bearer <key>`) and opens it in Chrome (`-Browser`;
-  the default browser when Chrome is missing). The wrapper runs it at every start, the **Apri TIM Desk** shortcut
-  whenever you want a new tab, without restarting the Desk. In the Desk's logs the code is masked.
+  the default browser when Chrome is missing). The wrapper runs it at every start, **Apri** in the tool-dashboard
+  and the **Apri TIM Desk** shortcut whenever you want a new tab, without restarting the Desk. The cookie belongs
+  to the browser that opened the link: another browser, or another Chrome instance such as a TIM Desk profile,
+  needs its own. In the Desk's logs the code is masked.
 - Every `POST` needs the cookie and `Origin: http://127.0.0.1:8479`, else 403.
 - **Rigenera** in Configurazione replaces the key: every other open browser and every link not yet opened lose
   access, the browser that pressed it stays in. It is a Desk event in the Registro.

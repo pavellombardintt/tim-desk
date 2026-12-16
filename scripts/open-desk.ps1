@@ -1,6 +1,7 @@
 ﻿# Opens the TIM Desk page in a new browser tab, already unlocked: reads the page key from the container with
 # `podman exec`, asks the Desk for a one-time link (60 s, one use) and opens it. The key stays in this process's
-# memory, never in a file. Run by start-desk.ps1 at every start and by the "Apri TIM Desk" Start menu shortcut.
+# memory, never in a file. Run by start-desk.ps1 at every start, by Apri in the tool-dashboard (its openCommand) and
+# by the "Apri TIM Desk" Start menu shortcut.
 param(
     [string]$Name = 'tim-desk',
     [int]$PagePort = 8479,
