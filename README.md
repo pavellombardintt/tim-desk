@@ -41,6 +41,9 @@ tokens) is Desk configuration, never code.
 - `scripts/open-desk.ps1`: opens the page in Chrome, already unlocked (see below).
 - `scripts/desk-clients.ps1`: sets up the host's clients; run it yourself, never from the agent. Today it creates
   the Start menu folder **TIM Desk** with **Avvia TIM Desk**, **Arresta TIM Desk** and **Apri TIM Desk**.
+  `-Remove` undoes what it sets on the host, also what the prototype's version set (TIM Desk browser profiles and
+  their PAC, the git proxy towards the user lane, the kube context, cluster and user `tim-desk`), and only that:
+  the configuration, the logs and the `tim-desk-secrets` volume stay. Close the TIM Desk browser profiles first.
 
 ## Build
 
