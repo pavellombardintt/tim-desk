@@ -146,7 +146,9 @@ class EventStream:
 @pytest.fixture
 async def desk(tmp_path):
     levels, upstreams, clock = FakeLevels(), FakeUpstreams(), FakeClock()
-    d = create_desk(levels=levels, upstreams=upstreams, clock=clock, secrets_dir=tmp_path)
+    d = create_desk(
+        levels=levels, upstreams=upstreams, clock=clock, secrets_dir=tmp_path, config_dir=tmp_path / "config"
+    )
     async with contextlib.AsyncExitStack() as stack:
         page = await stack.enter_async_context(_client(d.page, PAGE_PORT))
         agent = await stack.enter_async_context(_client(d.agent_lane, AGENT_LANE_PORT))

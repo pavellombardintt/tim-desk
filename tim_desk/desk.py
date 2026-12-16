@@ -6,6 +6,8 @@ import httpx
 from starlette.applications import Starlette
 from starlette.types import ASGIApp
 
+from tim_desk.configuration import Configuration
+from tim_desk.desk_secrets import DeskSecrets
 from tim_desk.log import RequestLog
 from tim_desk.page import create_page
 from tim_desk.page_key import PageKey
@@ -29,13 +31,19 @@ class Desk:
         await self.levels.stop()
 
 
-def create_desk(*, levels, upstreams, clock, secrets_dir, page_origin=f"http://127.0.0.1:{PAGE_PORT}"):
+def create_desk(*, levels, upstreams, clock, secrets_dir, config_dir, page_origin=f"http://127.0.0.1:{PAGE_PORT}"):
     registro = Registro(clock)
     registro.add(DESK, "Desk avviato")
+    page = create_page(
+        page_key=PageKey(secrets_dir),
+        registro=registro,
+        desk_secrets=DeskSecrets(secrets_dir, clock),
+        configuration=Configuration(config_dir),
+        clock=clock,
+        origin=page_origin,
+    )
     return Desk(
-        page=RequestLog(
-            create_page(page_key=PageKey(secrets_dir), registro=registro, clock=clock, origin=page_origin), "page"
-        ),
+        page=RequestLog(page, "page"),
         agent_lane=RequestLog(Starlette(), "agent lane"),
         user_lane=RequestLog(Starlette(), "user lane"),
         levels=levels,

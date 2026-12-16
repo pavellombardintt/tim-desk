@@ -10,6 +10,8 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from starlette.routing import Route
 
+from tim_desk.configuration import FIELDS, ConfigError
+from tim_desk.desk_secrets import SecretError, per_environment
 from tim_desk.registro import DESK
 
 LOCKED = "Apri TIM Desk dal menu Start o dalla tool-dashboard"
@@ -57,7 +59,7 @@ class _OneTimeLinks:
         self._codes = {c: exp for c, exp in self._codes.items() if exp > now}
 
 
-def create_page(*, page_key, registro, clock, origin):
+def create_page(*, page_key, registro, desk_secrets, configuration, clock, origin):
     links = _OneTimeLinks(clock)
     page_html = resources.files("tim_desk").joinpath("static/index.html").read_text(encoding="utf-8")
 
@@ -95,6 +97,77 @@ def create_page(*, page_key, registro, clock, origin):
     async def registro_rows(request):
         return JSONResponse({"rows": registro.rows()})
 
+    async def setup(request):
+        # Until nothing mandatory is missing, the page opens on Configurazione.
+        missing = configuration.missing() + desk_secrets.missing()
+        return JSONResponse({"complete": not missing, "missing": missing})
+
+    async def secrets_list(request):
+        return JSONResponse({"secrets": desk_secrets.list()})
+
+    async def config_read(request):
+        fields = [
+            {"path": ".".join(f.path), "group": f.group, "label": f.label, "kind": f.kind, "mandatory": f.mandatory}
+            for f in FIELDS
+        ]
+        return JSONResponse({**configuration.read(), "fields": fields})
+
+    async def config_change(request):
+        body = await _json(request)
+        try:
+            changed = configuration.change({k: body[k] for k in ("shared", "personal") if k in body})
+        except ConfigError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        if changed:
+            registro.add(DESK, "Configurazione cambiata: " + ", ".join(changed))
+        return JSONResponse({"ok": True, "changed": changed})
+
+    async def config_export(request):
+        return JSONResponse(
+            configuration.shared(),
+            headers={"Content-Disposition": 'attachment; filename="tim-desk-configurazione-condivisa.json"'},
+        )
+
+    async def config_import(request):
+        body = await _json(request)
+        if not isinstance(body.get("shared"), dict):
+            return JSONResponse({"error": "Non è una configurazione condivisa esportata da TIM Desk"}, status_code=400)
+        try:
+            configuration.change({"shared": body["shared"]}, part="shared")
+        except ConfigError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        registro.add(DESK, "Configurazione condivisa importata")
+        return JSONResponse({"ok": True})
+
+    async def secret_set(request):
+        name = request.path_params["name"]
+        body = await _json(request)
+        environment = body.get("environment")
+        try:
+            action = desk_secrets.set(name, environment, body.get("value"), body.get("purpose"))
+        except SecretError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        registro.add(DESK, f"Segreto {name} {action}{per_environment(environment)}")
+        return JSONResponse({"ok": True})
+
+    async def secret_delete(request):
+        name, environment = request.path_params["name"], request.query_params.get("environment") or None
+        try:
+            desk_secrets.delete(name, environment)
+        except SecretError as e:
+            return JSONResponse({"error": str(e)}, status_code=404)
+        registro.add(DESK, f"Segreto {name} cancellato{per_environment(environment)}")
+        return JSONResponse({"ok": True})
+
+    async def secret_reveal(request):
+        # The eye: the value goes to the page only, and using it is not an event.
+        body = await _json(request)
+        try:
+            value = desk_secrets.reveal(request.path_params["name"], body.get("environment"))
+        except SecretError as e:
+            return JSONResponse({"error": str(e)}, status_code=404)
+        return JSONResponse({"value": value}, headers={"Cache-Control": "no-store"})
+
     async def stream(request):
         cookie = request.cookies[COOKIE]
 
@@ -121,6 +194,15 @@ def create_page(*, page_key, registro, clock, origin):
             Route("/login", open_one_time_link),
             Route("/", index),
             Route("/api/registro", registro_rows),
+            Route("/api/setup", setup),
+            Route("/api/config", config_read),
+            Route("/api/config", config_change, methods=["PUT"]),
+            Route("/api/config/export", config_export),
+            Route("/api/config/import", config_import, methods=["POST"]),
+            Route("/api/secrets", secrets_list),
+            Route("/api/secrets/{name}", secret_set, methods=["PUT"]),
+            Route("/api/secrets/{name}", secret_delete, methods=["DELETE"]),
+            Route("/api/secrets/{name}/reveal", secret_reveal, methods=["POST"]),
             Route("/api/stream", stream),
             Route("/api/page-key/regenerate", regenerate, methods=["POST"]),
         ]
@@ -130,6 +212,14 @@ def create_page(*, page_key, registro, clock, origin):
 
 def _set_cookie(response, page_key):
     response.set_cookie(COOKIE, page_key.cookie(), max_age=COOKIE_MAX_AGE, path="/", httponly=True, samesite="strict")
+
+
+async def _json(request):
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    return body if isinstance(body, dict) else {}
 
 
 class _BehindPageKey:

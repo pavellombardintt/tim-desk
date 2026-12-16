@@ -12,10 +12,11 @@ import httpx
 import uvicorn
 
 from tim_desk.clock import SystemClock
+from tim_desk.configuration import CONFIG_DIR
 from tim_desk.desk import AGENT_LANE_PORT, PAGE_PORT, USER_LANE_PORT, create_desk
 from tim_desk.levels import LevelsSupervisor
 from tim_desk.log import setup as setup_log
-from tim_desk.page_key import SECRETS_DIR
+from tim_desk.secrets_file import SECRETS_DIR
 
 LEVELS_STOP_TIMEOUT = 20  # under the container's --stop-timeout of 30 s, which ends in SIGKILL
 
@@ -53,6 +54,7 @@ async def main():
         upstreams=httpx.AsyncHTTPTransport(),
         clock=SystemClock(),
         secrets_dir=SECRETS_DIR,
+        config_dir=CONFIG_DIR,
         page_origin=page_origin,
     )
     host = _bind_address()

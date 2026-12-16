@@ -8,6 +8,7 @@ param(
     [int]$AgentLanePort = 8480,
     [int]$UserLanePort = 8481,
     [string]$SecretsVolume = 'tim-desk-secrets',
+    [string]$ConfigDir = (Join-Path $env:LOCALAPPDATA 'tim-desk'),
     [int]$StopTimeout = 30
 )
 # No $ErrorActionPreference = 'Stop' and no 2>&1 around podman: in Windows PowerShell 5.1 a line of a native
@@ -34,10 +35,13 @@ Say "watchdog pid $($created.ProcessId), session $session, log $watchdogLog"
 $open = Join-Path $PSScriptRoot 'open-desk.ps1'
 Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$open`" -Name $Name -PagePort $PagePort -WaitSeconds 120"
 
-# The page key and, later, the Desk secrets live in the volume, reachable from the host only with podman.
+# The page key and the Desk secrets live in the volume, reachable from the host only with podman. The configuration
+# (config.json, written by the page) lives in $ConfigDir on the host, mounted on /config.
+New-Item -ItemType Directory -Force $ConfigDir | Out-Null
 & $podman run --rm --init --replace --name $Name --label "tim-desk.session=$session" --stop-timeout $StopTimeout `
     --network tim-desk `
     -v "${SecretsVolume}:/var/lib/tim-desk" `
+    -v "${ConfigDir}:/config" `
     -e "TIM_DESK_PAGE_ORIGIN=http://127.0.0.1:$PagePort" `
     -p "127.0.0.1:${PagePort}:8479" -p "127.0.0.1:${AgentLanePort}:8480" -p "127.0.0.1:${UserLanePort}:8481" `
     $Image

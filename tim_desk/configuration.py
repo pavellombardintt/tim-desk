@@ -1,0 +1,143 @@
+"""The configuration: everything the Desk needs that is not a Desk secret, in one file under `%LOCALAPPDATA%\\tim-desk`
+on the host, written by the page. The shared part is the same for every colleague and the only part exported; the
+personal part belongs to one user."""
+
+import ipaddress
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+CONFIG_FILE = "config.json"
+# Where the wrapper mounts %LOCALAPPDATA%\tim-desk in the container.
+CONFIG_DIR = os.environ.get("TIM_DESK_CONFIG_DIR", "/config")
+# Their hosts come from the configuration; each Desk secret has one value per environment.
+ENVIRONMENTS = ("collaudo", "produzione")
+
+
+@dataclass(frozen=True)
+class Field:
+    path: tuple
+    group: str
+    label: str
+    kind: str  # "text", "list" (one value per line) or "networks" (address ranges, one per line)
+    mandatory: bool = False
+
+    @property
+    def name(self):
+        return f"{self.group} · {self.label}"
+
+
+def _environment(name):
+    group = name.capitalize()
+    return [
+        Field(("shared", "environments", name, "hosts"), group, "Host", "list"),
+        Field(("shared", "environments", name, "kibana"), group, "Host di Kibana", "text"),
+    ]
+
+
+FIELDS = [
+    Field(("shared", "level1", "gateway"), "1° livello", "Gateway", "text", mandatory=True),
+    Field(("shared", "level1", "group"), "1° livello", "Gruppo", "text", mandatory=True),
+    Field(("shared", "level1", "domains"), "1° livello", "Domini", "list"),
+    Field(("shared", "level1", "networks"), "1° livello", "Reti", "networks"),
+    Field(("shared", "level2", "server"), "2° livello", "Server", "text", mandatory=True),
+    Field(("shared", "level2", "pins"), "2° livello", "Pin del certificato", "list", mandatory=True),
+    Field(("shared", "level2", "domains"), "2° livello", "Domini", "list"),
+    Field(("shared", "level2", "networks"), "2° livello", "Reti", "networks"),
+    *(f for name in ENVIRONMENTS for f in _environment(name)),
+    Field(("personal", "matricola"), "Personale", "Matricola", "text"),
+    Field(("personal", "postman_folders"), "Personale", "Cartelle Postman", "list"),
+    Field(("personal", "chat_folders"), "Personale", "Cartelle della chat", "list"),
+    Field(("personal", "chat_model"), "Personale", "Modello della chat", "text"),
+]
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def _get(doc, path):
+    for key in path:
+        if not isinstance(doc, dict) or key not in doc:
+            return None
+        doc = doc[key]
+    return doc
+
+
+def _put(doc, path, value):
+    for key in path[:-1]:
+        doc = doc.setdefault(key, {})
+    doc[path[-1]] = value
+
+
+def _clean(field, value):
+    if field.kind == "text":
+        if not isinstance(value, str):
+            raise ConfigError(f"{field.name}: serve un testo")
+        return value.strip()
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ConfigError(f"{field.name}: serve un elenco di testi")
+    values = [v.strip() for v in value if v.strip()]
+    if field.kind == "networks":
+        for v in values:
+            try:
+                ipaddress.ip_network(v, strict=False)
+            except ValueError:
+                raise ConfigError(f"{field.name}: {v} non è una rete (per esempio 10.0.0.0/8)") from None
+    return values
+
+
+def _empty(field):
+    return "" if field.kind == "text" else []
+
+
+class Configuration:
+    def __init__(self, config_dir):
+        self._path = Path(config_dir) / CONFIG_FILE
+
+    def read(self):
+        try:
+            stored = json.loads(self._path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            stored = {}
+        doc = {}
+        for f in FIELDS:
+            value = _get(stored, f.path)
+            _put(doc, f.path, _empty(f) if value is None else value)
+        return doc
+
+    def _write(self, doc):
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._path.with_name(self._path.name + ".tmp")
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, self._path)
+
+    def change(self, given, part=None):
+        """Applies the fields present in `given` (only those of `part`, if given) and saves; returns the names of the
+        fields whose value changed. Without `part` a field left out keeps its value; with `part` the whole part is
+        replaced, a field left out is emptied."""
+        doc = self.read()
+        changed = []
+        for f in FIELDS:
+            if part and f.path[0] != part:
+                continue
+            value = _get(given, f.path)
+            if value is None:
+                if not part:
+                    continue
+                value = _empty(f)
+            value = _clean(f, value)
+            if value != _get(doc, f.path):
+                _put(doc, f.path, value)
+                changed.append(f.name)
+        if changed:
+            self._write(doc)
+        return changed
+
+    def missing(self):
+        doc = self.read()
+        return [f.name for f in FIELDS if f.mandatory and not _get(doc, f.path)]
+
+    def shared(self):
+        return {"shared": self.read()["shared"]}

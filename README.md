@@ -18,10 +18,14 @@ tokens) is Desk configuration, never code.
   the TIM upstreams and the clock; `__main__.py` serves them and, on SIGTERM or SIGINT, closes the listeners, stops
   the levels and exits 0, well within the container's 30 s `--stop-timeout`. In the container the listeners bind
   only the container's address on the podman network, never an address a level adds.
-  - `page.py`: the page listener, its one-time links, the cookie and the `Origin` check; `static/index.html`: the
+  - `page.py`: the page listener, its one-time links, the cookie and the `Origin` check, and the APIs of
+    Configurazione; `static/index.html`: the
     page (look and layout of variant D of the base page prototype).
   - `page_key.py`: the page key in `secrets.json` of the `tim-desk-secrets` volume (`/var/lib/tim-desk`);
-    `python -m tim_desk.page_key` prints it.
+    `python -m tim_desk.page_key` prints it. `secrets_file.py` reads and writes that file (`0600`).
+  - `desk_secrets.py`: the Desk secrets, in the same `secrets.json`: one value per environment, or one value for
+    a network secret.
+  - `configuration.py`: the configuration in `config.json`, split into shared and personal (see below).
   - `registro.py`: the Registro, in memory, in time order.
   - `log.py`: the pino log lines and the request log of the three listeners.
 - `tests/`: `pytest` through the one seam: the three listeners driven in-process, with a fake levels supervisor,
@@ -74,8 +78,8 @@ this checkout:
 2. creates the watchdog through WMI, outside the wrapper's process tree;
 3. starts `open-desk.ps1`, which waits for the Desk and opens the page, already unlocked;
 4. runs `podman run --rm --init --replace --name tim-desk --label tim-desk.session=<guid> --stop-timeout 30` in the
-   foreground, with the three ports published on `127.0.0.1` and the volume `tim-desk-secrets` on
-   `/var/lib/tim-desk`.
+   foreground, with the three ports published on `127.0.0.1`, the volume `tim-desk-secrets` on
+   `/var/lib/tim-desk` and `%LOCALAPPDATA%\tim-desk` (created if missing) on `/config`.
 
 **Arresta** and **Riavvia** run the `stopCommand`, `stop-desk.ps1`: `podman stop -t 30 tim-desk`. The Desk shuts
 down cleanly, the wrapper's `podman run` returns and the wrapper exits 0, so the ports are free when Riavvia starts
@@ -115,6 +119,30 @@ To create the shortcut, once:
 ```powershell
 .\scripts\desk-clients.ps1
 ```
+
+## Configurazione
+
+The page's Configurazione section is where the Desk is set up; on a first start the page opens there, every time,
+until everything mandatory is set (`GET /api/setup` lists what is missing).
+
+- **Accesso**: the configuration, in `%LOCALAPPDATA%\tim-desk\config.json` on the host, written only by the page.
+  The **shared configuration** (1st level gateway, group, domains and networks; 2nd level server, certificate pins,
+  domains and networks; the hosts and the Kibana host of collaudo and produzione) is the same for every colleague;
+  the **personal configuration** (matricola, Postman folders, chat folders, chat model) is yours. Mandatory: the 1st
+  level gateway and group, the 2nd level server and at least one pin. **Esporta per un collega** downloads only the
+  shared part, without secrets or personal data; **Importa…** replaces the shared part with such a file and leaves
+  the personal part as it is.
+- **Segreti**: the Desk secrets, in `secrets.json` of the volume `tim-desk-secrets` with the page key: one `0600`
+  file, no application-level encryption, no backup. A secret has one value per environment (collaudo,
+  produzione); the network secrets have one value, outside environments. Each shows its purpose, when it was set,
+  last use and last rejection, with Cambia and Cancella; the mandatory ones not set are "da impostare":
+  `PSK_1_LIVELLO` and `PASSWORD_2_LIVELLO` (network), `KIBANA_API_KEY` (collaudo), `PASSWORD_TIM` (produzione,
+  with the matricola, for Kibana green). Other secrets (client secrets, …) are added with a name and a purpose. The
+  eye shows a value on the page and hides it again, without any event. Values come only from `8479`, behind the
+  page key, never from `8480` or `8481`.
+
+Every change to the configuration or to a secret is a Desk event in the Registro, with the names of what changed and
+never the values. The prototype's `desk.env` is gone: its values are this configuration and these secrets.
 
 ## Tests
 

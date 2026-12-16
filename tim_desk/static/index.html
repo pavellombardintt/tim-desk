@@ -77,6 +77,22 @@ main h1 { font-size: 20px; margin: 4px 0 14px; }
 .item .t { font-family: var(--mono); font-size: 12px; color: var(--fg-faint); padding-top: 2px; }
 .item .desk { color: var(--fg-dim); font-style: italic; }
 .empty { padding: 24px; text-align: center; }
+.pad { padding: 16px 18px; }
+.warn { color: var(--warn); }
+a.button { font-size: 13px; background: var(--bg-elev); color: var(--fg); border: 1px solid var(--border);
+  padding: 7px 14px; border-radius: var(--radius-sm); text-decoration: none; }
+a.button:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+textarea, select { font: inherit; font-size: 13px; background: var(--code-bg); color: var(--fg); border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm); padding: 8px 10px; width: 100%; }
+textarea { font-family: var(--mono); font-size: 12.5px; resize: vertical; }
+.part { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.group { margin-top: 12px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-top: 6px; }
+.field { display: grid; gap: 4px; align-content: start; }
+.secret { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.slot { margin: 8px 0 0 12px; }
+.slot .chip { background: var(--bg-elev); border: 1px solid var(--border); }
+code.value { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -96,6 +112,9 @@ const S = {
   container: "connecting", rows: [], q: "", from: "", to: "",
   kinds: Object.fromEntries(KINDS.map(([k, , on]) => [k, on])),
   regenerated: false, err: null, locked: false,
+  config: null, secrets: [], setup: null, draft: null, cfgErr: null, cfgMsg: null, opened: false,
+  revealed: {}, editing: null, editValue: "", secErr: null,
+  add: { name: "", purpose: "", environment: "collaudo", value: "" },
 };
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -167,8 +186,168 @@ const collegamento = () => `<h1>Collegamento</h1>
 const conferme = () => `<h1>Conferme</h1><div class="card dim empty" style="max-width:900px">Nessuna richiesta in attesa.
   <div class="small faint">Le scritture e le chiamate a produzione dell'agente arrivano qui; senza risposta entro 2 minuti sono rifiutate.</div></div>`;
 const placeholder = title => `<h1>${title}</h1><p class="dim">Qui c'è solo il posto: la sezione arriva presto.</p>`;
+
+// ---- Configurazione ----
+const getPath = (o, p) => p.split(".").reduce((a, k) => a == null ? a : a[k], o);
+const setPath = (o, p, v) => { const ks = p.split("."), last = ks.pop(); ks.reduce((a, k) => a[k] ??= {}, o)[last] = v; };
+// The form's text, field by field: kept across the re-renders a new Registro row causes.
+const draftOf = c => Object.fromEntries(c.fields.map(f => { const v = getPath(c, f.path); return [f.path, Array.isArray(v) ? v.join("\n") : v]; }));
+const slotKey = (name, environment) => `${name}|${environment || ""}`;
+async function api(method, url, body) {
+  const r = await fetch(url, { method, cache: "no-store", headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined }).catch(() => null);
+  if (!r) throw new Error("Desk non raggiungibile");
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `errore ${r.status}`);
+  return data;
+}
+async function loadConfig(keepDraft) {
+  try {
+    const [c, s, u] = await Promise.all([api("GET", "/api/config"), api("GET", "/api/secrets"), api("GET", "/api/setup")]);
+    S.config = c; S.secrets = s.secrets; S.setup = u;
+    if (!keepDraft || !S.draft) S.draft = draftOf(c);
+  } catch (e) { S.cfgErr = e.message; }
+}
+async function saveConfig() {
+  const body = {};
+  for (const f of S.config.fields) {
+    const v = S.draft[f.path] ?? "";
+    setPath(body, f.path, f.kind === "text" ? v : v.split("\n"));
+  }
+  S.cfgErr = S.cfgMsg = null;
+  try {
+    const r = await api("PUT", "/api/config", body);
+    S.cfgMsg = r.changed.length ? "Configurazione salvata." : "Nessun cambiamento.";
+    await loadConfig();
+  } catch (e) { S.cfgErr = e.message; }
+  render();
+}
+async function importShared(input) {
+  const file = input.files[0]; input.value = "";
+  if (!file) return;
+  S.cfgErr = S.cfgMsg = null;
+  try {
+    let doc;
+    try { doc = JSON.parse(await file.text()); } catch { throw new Error("Il file non è JSON"); }
+    const filled = S.config.fields.some(f => f.path.startsWith("shared.") && String(getPath(S.config, f.path) || ""));
+    if (filled && !confirm("Sostituire la configurazione condivisa con quella del file? La parte personale resta com'è.")) return;
+    await api("POST", "/api/config/import", doc);
+    S.cfgMsg = "Configurazione condivisa importata.";
+    await loadConfig();
+  } catch (e) { S.cfgErr = e.message; }
+  render();
+}
+function fieldHtml(f) {
+  const id = `f-${f.path}`, v = esc(S.draft[f.path] ?? ""), req = f.mandatory ? ` <span class="warn small">obbligatorio</span>` : "";
+  const input = f.kind === "text" ? `<input id="${id}" data-path="${f.path}" value="${v}" autocomplete="off">`
+    : `<textarea id="${id}" data-path="${f.path}" rows="3" placeholder="uno per riga${f.kind === "networks" ? ", per esempio 10.0.0.0/8" : ""}">${v}</textarea>`;
+  return `<label class="field"><span class="small dim">${esc(f.label)}${req}</span>${input}</label>`;
+}
+function accesso() {
+  if (!S.config) return `<div class="card pad dim">${S.cfgErr ? esc(S.cfgErr) : "Caricamento…"}</div>`;
+  const part = (p, title, note) => {
+    const fields = S.config.fields.filter(f => f.path.startsWith(p + "."));
+    const groups = [...new Set(fields.map(f => f.group))];
+    return `<div class="part"><div style="font-weight:600">${title}</div><div class="small faint">${note}</div>
+      ${groups.map(g => `<div class="group"><div class="small" style="font-weight:600">${esc(g)}</div>
+        <div class="fields">${fields.filter(f => f.group === g).map(fieldHtml).join("")}</div></div>`).join("")}</div>`;
+  };
+  return `<div class="card pad">
+    <div class="row"><div class="grow" style="font-weight:600;font-size:15px">Accesso</div>
+      <a class="button" href="/api/config/export" download>Esporta per un collega</a>
+      <button onclick="document.getElementById('import').click()">Importa…</button>
+      <input type="file" id="import" accept=".json,application/json" hidden onchange="importShared(this)"></div>
+    ${part("shared", "Configurazione condivisa", "Uguale per tutti i colleghi: è l'unica parte che esce con <b>Esporta per un collega</b>, senza segreti.")}
+    ${part("personal", "Configurazione personale", "Solo tua: chi sei, le tue cartelle, le tue preferenze.")}
+    <div class="row"><button class="primary" onclick="saveConfig()">Salva</button>
+      ${S.cfgMsg ? `<span class="small dim">${esc(S.cfgMsg)}</span>` : ""}</div>
+    ${S.cfgErr ? `<div class="err">${esc(S.cfgErr)}</div>` : ""}
+  </div>`;
+}
+async function reveal(b) {
+  const k = slotKey(b.dataset.name, b.dataset.environment);
+  if (k in S.revealed) { delete S.revealed[k]; return render(); }
+  try { S.revealed[k] = (await api("POST", `/api/secrets/${encodeURIComponent(b.dataset.name)}/reveal`, { environment: b.dataset.environment || null })).value; }
+  catch (e) { S.secErr = e.message; }
+  render();
+}
+function startEdit(b) { S.editing = slotKey(b.dataset.name, b.dataset.environment); S.editValue = ""; S.secErr = null; render();
+  const el = document.getElementById("edit-value"); if (el) el.focus(); }
+async function saveEdit(b) {
+  S.secErr = null;
+  try {
+    await api("PUT", `/api/secrets/${encodeURIComponent(b.dataset.name)}`, { environment: b.dataset.environment || null, value: S.editValue });
+    S.editing = null; S.editValue = ""; delete S.revealed[slotKey(b.dataset.name, b.dataset.environment)];
+    await loadConfig(true);
+  } catch (e) { S.secErr = e.message; }
+  render();
+}
+async function deleteSecret(b) {
+  const { name, environment } = b.dataset;
+  if (!confirm(`Cancellare ${name}${environment ? ` per ${environment}` : ""}?`)) return;
+  S.secErr = null;
+  try {
+    await api("DELETE", `/api/secrets/${encodeURIComponent(name)}${environment ? `?environment=${encodeURIComponent(environment)}` : ""}`);
+    delete S.revealed[slotKey(name, environment)];
+    await loadConfig(true);
+  } catch (e) { S.secErr = e.message; }
+  render();
+}
+async function addSecret() {
+  S.secErr = null;
+  const { name, purpose, environment, value } = S.add;
+  try {
+    await api("PUT", `/api/secrets/${encodeURIComponent(name.trim())}`, { environment, value, purpose });
+    S.add = { name: "", purpose: "", environment: "collaudo", value: "" };
+    await loadConfig(true);
+  } catch (e) { S.secErr = e.message; }
+  render();
+}
+const whenOrNever = t => t ? when(t) : "mai";
+function slotHtml(s, v) {
+  const k = slotKey(s.name, v.environment), data = `data-name="${esc(s.name)}" data-environment="${esc(v.environment || "")}"`;
+  const status = v.set ? `impostato il ${when(v.set_at)}` : v.missing ? `<span class="warn">da impostare</span>` : "non impostato";
+  const value = !v.set ? "" : k in S.revealed ? `<code class="value">${esc(S.revealed[k])}</code>` : `<code class="value faint">••••••••</code>`;
+  const edit = S.editing === k ? `<div class="row" style="margin-top:8px">
+      <input type="password" id="edit-value" placeholder="nuovo valore" autocomplete="new-password" value="${esc(S.editValue)}">
+      <button class="primary" ${data} onclick="saveEdit(this)">Salva</button><button class="ghost" onclick="S.editing=null;render()">Annulla</button></div>` : "";
+  return `<div class="slot">
+    <div class="row"><span class="chip">${v.environment ? esc(v.environment) : "rete"}</span>
+      <span class="small grow">${status}</span>${value}
+      ${v.set ? `<button class="ghost" title="${k in S.revealed ? "Nascondi" : "Mostra"}" ${data} onclick="reveal(this)">${k in S.revealed ? "🙈" : "👁"}</button>` : ""}
+      <button ${data} onclick="startEdit(this)">${v.set ? "Cambia" : "Imposta"}</button>
+      ${v.set ? `<button class="ghost" ${data} onclick="deleteSecret(this)">Cancella</button>` : ""}</div>
+    <div class="small faint">ultimo uso: ${whenOrNever(v.last_used)} · ultimo rifiuto: ${whenOrNever(v.last_rejected)}</div>${edit}</div>`;
+}
+function segreti() {
+  if (!S.config) return "";
+  const a = S.add;
+  return `<div class="card pad">
+    <div style="font-weight:600;font-size:15px">Segreti</div>
+    <p class="small dim" style="margin:6px 0 4px">Valori che il Desk usa per te e per l'agente; l'agente non li vede mai. Hanno un valore per
+      ambiente; i segreti di rete (PSK e password del 2° livello) uno solo. Stanno nel volume <code>tim-desk-secrets</code>, senza copia.</p>
+    ${S.secrets.map(s => `<div class="secret"><div class="row"><code style="font-weight:600">${esc(s.name)}</code>
+        <span class="small dim grow">${esc(s.purpose)}</span></div>${s.values.map(v => slotHtml(s, v)).join("")}</div>`).join("")}
+    <div class="secret"><div class="small" style="font-weight:600;margin-bottom:6px">Aggiungi un segreto</div>
+      <div class="fields">
+        <label class="field"><span class="small dim">Nome</span><input id="add-name" data-add="name" value="${esc(a.name)}" placeholder="CLIENT_SECRET_MAILBOT" autocomplete="off"></label>
+        <label class="field"><span class="small dim">A cosa serve</span><input id="add-purpose" data-add="purpose" value="${esc(a.purpose)}" autocomplete="off"></label>
+        <label class="field"><span class="small dim">Ambiente</span><select id="add-environment" data-add="environment">
+          ${Object.keys(S.config.shared.environments).map(e => `<option ${a.environment === e ? "selected" : ""}>${e}</option>`).join("")}</select></label>
+        <label class="field"><span class="small dim">Valore</span><input type="password" id="add-value" data-add="value" value="${esc(a.value)}" autocomplete="new-password"></label>
+      </div>
+      <button style="margin-top:8px" onclick="addSecret()">Aggiungi</button></div>
+    ${S.secErr ? `<div class="err">${esc(S.secErr)}</div>` : ""}
+  </div>`;
+}
+const setupNotice = () => !S.setup || S.setup.complete ? "" : `<div class="notice" style="margin-bottom:14px">
+  <b>Primo avvio:</b> prima di collegarti imposta quello che manca. Un collega ti può passare la sua configurazione condivisa
+  (<b>Esporta per un collega</b>, poi qui <b>Importa…</b>); i segreti li imposti tu.
+  <div class="small" style="margin-top:6px">Manca: ${S.setup.missing.map(esc).join(" · ")}</div></div>`;
 const configurazione = () => `<h1>Configurazione</h1>
-  <div class="card" style="max-width:860px;padding:16px 18px">
+  <div style="max-width:860px;display:grid;gap:14px">
+  ${setupNotice()}${accesso()}${segreti()}
+  <div class="card pad">
     <div style="font-weight:600">Chiave della pagina</div>
     <p class="small dim" style="margin:6px 0 12px">Apre questa pagina e tutto quello che c'è dietro. Il browser la riceve solo da un link
       monouso: dalla tool-dashboard, da una notifica o da <b>Apri TIM Desk</b> nel menu Start. <b>Rigenera</b> la sostituisce:
@@ -176,7 +355,7 @@ const configurazione = () => `<h1>Configurazione</h1>
     <button onclick="regenerate()">Rigenera</button>
     ${S.regenerated ? `<div class="notice small" style="margin-top:12px">Chiave rigenerata: gli altri browser hanno perso l'accesso.</div>` : ""}
     ${S.err ? `<div class="err">${esc(S.err)}</div>` : ""}
-  </div>`;
+  </div></div>`;
 async function regenerate() {
   if (!confirm("Rigenerare la chiave della pagina? Gli altri browser aperti perderanno l'accesso.")) return;
   S.err = null;
@@ -206,18 +385,30 @@ function render() {
 }
 
 document.addEventListener("input", ev => {
-  if (!["q", "from", "to"].includes(ev.target.id)) return;
-  S[ev.target.id] = ev.target.value;
+  const t = ev.target;
+  if (t.dataset.path) { S.draft[t.dataset.path] = t.value; return; }
+  if (t.dataset.add) { S.add[t.dataset.add] = t.value; return; }
+  if (t.id === "edit-value") { S.editValue = t.value; return; }
+  if (!["q", "from", "to"].includes(t.id)) return;
+  S[t.id] = t.value;
   renderRows();
 });
-addEventListener("hashchange", () => { render(); section() === "registro" ? toBottom() : scrollTo(0, 0); });
+addEventListener("hashchange", () => {
+  S.revealed = {}; S.editing = null;
+  render(); section() === "registro" ? toBottom() : scrollTo(0, 0);
+});
 setInterval(() => document.querySelectorAll("[data-since]").forEach(el => el.textContent = dur(Date.now() / 1000 - +el.dataset.since)), 1000);
 
 // ---- the Desk's stream: a snapshot of the Registro at every (re)connection, then each new row ----
 function connect() {
   const es = new EventSource("/api/stream");
-  es.addEventListener("rows", ev => {
-    S.rows = JSON.parse(ev.data); S.container = "up"; render();
+  es.addEventListener("rows", async ev => {
+    S.rows = JSON.parse(ev.data); S.container = "up";
+    await loadConfig(true);
+    // A first start opens Configurazione, every time the page is opened, until nothing mandatory is missing.
+    if (!S.opened && S.setup && !S.setup.complete) location.hash = "#/configurazione";
+    S.opened = true;
+    render();
     if (section() === "registro") toBottom();
   });
   es.addEventListener("registro", ev => {
