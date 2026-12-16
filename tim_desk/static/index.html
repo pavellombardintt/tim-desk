@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TIM Desk</title>
+<style>
+:root {
+  --bg: #0a0d18; --bg-elev: #131a2d; --bg-card: #111729; --bg-hover: #1a2240;
+  --fg: #e8ebf7; --fg-dim: #8f97b8; --fg-faint: #5d6587; --fg-strong: #fff;
+  --accent: #7b8cff; --accent-strong: #5f70f5; --accent-soft: rgba(123,140,255,.12); --accent-border: rgba(123,140,255,.25);
+  --ok: #3fd69d; --ok-soft: rgba(63,214,157,.12); --danger: #ff6b81; --danger-soft: rgba(255,107,129,.08);
+  --warn: #ffb454; --warn-soft: rgba(255,180,84,.1); --border: #222a47; --border-strong: #2e3760; --code-bg: #080b15;
+  --radius: 12px; --radius-sm: 8px; --shadow: 0 10px 30px -12px rgba(0,0,0,.6);
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", "Cascadia Mono", ui-monospace, Consolas, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) { :root {
+  --bg: #f3f5fa; --bg-elev: #eef1f8; --bg-card: #fff; --bg-hover: #e5e9f5;
+  --fg: #1a2034; --fg-dim: #586180; --fg-faint: #8b93ad; --fg-strong: #0d1222;
+  --accent: #4e5ee6; --accent-strong: #3c4bd1; --accent-soft: rgba(78,94,230,.1); --accent-border: rgba(78,94,230,.28);
+  --ok: #0f9a6b; --ok-soft: rgba(15,154,107,.12); --danger: #d2334e; --danger-soft: rgba(210,51,78,.07);
+  --warn: #b8700a; --warn-soft: rgba(184,112,10,.1); --border: #dde2ee; --border-strong: #c6cde0; --code-bg: #f6f7fb;
+  --shadow: 0 8px 24px -14px rgba(20,30,70,.25); color-scheme: light;
+} }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 var(--font); color: var(--fg);
+  background: radial-gradient(1200px 600px at 10% -10%, rgba(123,140,255,.10), transparent 60%),
+              radial-gradient(900px 500px at 100% 0%, rgba(63,214,157,.06), transparent 60%), var(--bg);
+  background-attachment: fixed; }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+button { font: inherit; font-size: 13px; background: var(--bg-elev); color: var(--fg); border: 1px solid var(--border);
+  padding: 7px 14px; border-radius: var(--radius-sm); cursor: pointer; }
+button:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--border-strong); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
+button.primary:hover:not(:disabled) { background: var(--accent); }
+button.ghost { background: transparent; border-color: transparent; color: var(--fg-dim); }
+button.ghost:hover { color: var(--fg); }
+input { font: inherit; background: var(--code-bg); color: var(--fg); border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm); padding: 8px 10px; width: 100%; }
+input:focus { outline: 2px solid var(--accent-border); border-color: var(--accent); }
+.card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.dim { color: var(--fg-dim); } .faint { color: var(--fg-faint); } .small { font-size: 12px; }
+.row { display: flex; align-items: center; gap: 10px; } .grow { flex: 1; min-width: 0; }
+.err { color: var(--danger); font-size: 12.5px; margin-top: 8px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; background: var(--fg-faint); }
+.dot.up { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.dot.connecting { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); animation: pulse 1s infinite; }
+.dot.down { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+@keyframes pulse { 50% { opacity: .35; } }
+.notice { background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-sm); padding: 8px 12px; }
+.brand { font-weight: 700; font-size: 16px; letter-spacing: .02em; } .brand b { color: var(--accent); }
+.chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; }
+.chip.on { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+mark { background: var(--warn-soft); color: var(--warn); border-radius: 3px; }
+
+.shell { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 100vh; }
+nav { position: sticky; top: 0; height: 100vh; border-right: 1px solid var(--border); background: var(--bg-card); padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; }
+nav .brand { padding: 0 10px 14px; }
+nav a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-sm); color: var(--fg-dim); text-decoration: none; }
+nav a:hover { background: var(--bg-hover); color: var(--fg); }
+nav a.sel { background: var(--accent-soft); color: var(--fg); }
+nav .soon { margin-left: auto; font-size: 10.5px; color: var(--fg-faint); }
+.lights { margin-top: auto; border-top: 1px solid var(--border); padding: 10px; display: grid; gap: 6px; font-size: 12px; }
+.lights a { padding: 0; color: var(--fg); }
+.lights a:hover { background: transparent; }
+main { min-width: 0; padding: 16px 24px; }
+main h1 { font-size: 20px; margin: 4px 0 14px; }
+.tools { position: sticky; top: 0; z-index: 4; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 0 10px; background: var(--bg); }
+.tools input[type=search] { flex: 1; min-width: 240px; width: auto; }
+.tools input[type=time] { width: 120px; }
+.layer { display: grid; grid-template-columns: 22px 170px minmax(0, 1fr); gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.layer:last-child { border-bottom: 0; }
+.item { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 5px 0; font-size: 13px; }
+.item .t { font-family: var(--mono); font-size: 12px; color: var(--fg-faint); padding-top: 2px; }
+.item .desk { color: var(--fg-dim); font-style: italic; }
+.empty { padding: 24px; text-align: center; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+const LOCKED = "Apri TIM Desk dal menu Start o dalla tool-dashboard";
+const SECTIONS = [
+  ["collegamento", "Collegamento"], ["conferme", "Conferme"], ["registro", "Registro"],
+  ["transaction", "Transaction", true], ["chiamate", "Chiamate", true], ["configurazione", "Configurazione"],
+];
+const LIGHTS = [["container", "Container"], ["level1", "1° livello"], ["level2", "2° livello"], ["gcloud", "gcloud"], ["proxy", "Proxy"]];
+// Kinds of Registro rows: only the Desk's own events so far; the agent lane, the calls and the user lane add theirs.
+const KINDS = [["desk", "eventi del Desk", true]];
+
+const S = {
+  container: "connecting", rows: [], q: "", from: "", to: "",
+  kinds: Object.fromEntries(KINDS.map(([k, , on]) => [k, on])),
+  regenerated: false, err: null, locked: false,
+};
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const hhmmss = t => new Date(t * 1000).toTimeString().slice(0, 8);
+const when = t => new Date(t * 1000).toLocaleString("it-IT");
+const dur = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s % 60} s`; };
+const section = () => (location.hash.match(/^#\/(\w+)/) || [])[1] || "collegamento";
+const atBottom = () => innerHeight + scrollY >= document.body.scrollHeight - 60;
+const toBottom = () => scrollTo(0, document.body.scrollHeight);
+const deskStarted = () => (S.rows.find(r => r.kind === "desk" && r.text === "Desk avviato") || {}).at;
+
+function lightText(k) {
+  if (k !== "container") return k === "gcloud" ? "non collegato" : "spento";
+  if (S.container === "up") { const since = deskStarted(); return since ? `su da <span data-since="${since}">${dur(Date.now() / 1000 - since)}</span>` : "su"; }
+  return S.container === "down" ? "Desk spento: avvialo dalla tool-dashboard" : "in collegamento…";
+}
+const lightState = k => k === "container" ? S.container : "";
+
+// ---- Registro ----
+function visibleRows() {
+  const q = S.q.trim().toLowerCase();
+  // <input type=time step=1> gives HH:MM or HH:MM:SS
+  const from = S.from && (S.from + ":00").slice(0, 8), to = S.to && (S.to + ":59").slice(0, 8);
+  return S.rows.filter(r => {
+    if (S.kinds[r.kind] === false) return false;
+    const hm = hhmmss(r.at);
+    if (from && hm < from) return false;
+    if (to && hm > to) return false;
+    return !q || r.text.toLowerCase().includes(q);
+  });
+}
+function hl(s) {
+  const q = S.q.trim(); s = esc(s);
+  if (!q) return s;
+  const re = new RegExp(esc(q).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  return s.replace(re, m => `<mark>${m}</mark>`);
+}
+const rowHtml = r => `<div class="item" title="${esc(when(r.at))}"><span class="t">${hhmmss(r.at)}</span>` +
+  `<span class="${r.kind === "desk" ? "desk" : ""}">${hl(r.text)}</span></div>`;
+function renderRows() {
+  const box = document.getElementById("rows"); if (!box) return;
+  const rows = visibleRows();
+  box.innerHTML = rows.map(rowHtml).join("") || `<div class="faint empty">Nessuna riga${S.rows.length ? " con questi filtri" : ""}.</div>`;
+  document.getElementById("count").textContent = `${rows.length} di ${S.rows.length} righe`;
+  document.getElementById("reset").hidden = !(S.q || S.from || S.to);
+}
+function toggleKind(k) { S.kinds[k] = !S.kinds[k]; render(); }
+const registro = () => `
+  <div class="tools">
+    <input type="search" id="q" value="${esc(S.q)}" placeholder="Cerca nel registro…" autocomplete="off">
+    <span class="small dim">dalle</span><input type="time" step="1" id="from" value="${esc(S.from)}">
+    <span class="small dim">alle</span><input type="time" step="1" id="to" value="${esc(S.to)}">
+    <button class="ghost small" id="reset" onclick="S.q=S.from=S.to='';render()" hidden>azzera</button>
+    <div style="flex-basis:100%"></div>
+    ${KINDS.map(([k, n]) => `<button class="chip ${S.kinds[k] ? "on" : ""}" onclick="toggleKind('${k}')">${n}</button>`).join("")}
+    <span class="grow"></span><span class="small faint" id="count"></span>
+  </div>
+  <div id="rows"></div><div style="height:40px"></div>`;
+
+// ---- the other sections ----
+const collegamento = () => `<h1>Collegamento</h1>
+  <div class="card" style="max-width:860px">${LIGHTS.map(([k, n]) => `
+    <div class="layer"><span class="dot ${lightState(k)}" style="margin-top:5px"></span>
+      <div><div style="font-weight:600">${n}</div><div class="small dim">${lightText(k)}</div></div>
+      <div class="small dim">${k === "container" ? "Avviato dalla tool-dashboard; si ferma con <b>Arresta</b> nella dashboard."
+        : k === "level1" ? `<button class="primary" disabled title="presto">Connetti</button>` : ""}</div></div>`).join("")}
+  </div>`;
+const conferme = () => `<h1>Conferme</h1><div class="card dim empty" style="max-width:900px">Nessuna richiesta in attesa.
+  <div class="small faint">Le scritture e le chiamate a produzione dell'agente arrivano qui; senza risposta entro 2 minuti sono rifiutate.</div></div>`;
+const placeholder = title => `<h1>${title}</h1><p class="dim">Qui c'è solo il posto: la sezione arriva presto.</p>`;
+const configurazione = () => `<h1>Configurazione</h1>
+  <div class="card" style="max-width:860px;padding:16px 18px">
+    <div style="font-weight:600">Chiave della pagina</div>
+    <p class="small dim" style="margin:6px 0 12px">Apre questa pagina e tutto quello che c'è dietro. Il browser la riceve solo da un link
+      monouso: dalla tool-dashboard, da una notifica o da <b>Apri TIM Desk</b> nel menu Start. <b>Rigenera</b> la sostituisce:
+      ogni altro browser aperto perde l'accesso e va riaperto da <b>Apri TIM Desk</b>; questo resta dentro.</p>
+    <button onclick="regenerate()">Rigenera</button>
+    ${S.regenerated ? `<div class="notice small" style="margin-top:12px">Chiave rigenerata: gli altri browser hanno perso l'accesso.</div>` : ""}
+    ${S.err ? `<div class="err">${esc(S.err)}</div>` : ""}
+  </div>`;
+async function regenerate() {
+  if (!confirm("Rigenerare la chiave della pagina? Gli altri browser aperti perderanno l'accesso.")) return;
+  S.err = null;
+  const r = await fetch("/api/page-key/regenerate", { method: "POST" }).catch(() => null);
+  if (r && r.ok) S.regenerated = true; else S.err = "Rigenera non riuscita" + (r ? ` (${r.status})` : ": Desk non raggiungibile");
+  render();
+}
+
+function render() {
+  if (S.locked) { document.body.textContent = LOCKED; return; }
+  const page = section(), known = SECTIONS.find(([k]) => k === page);
+  const body = { collegamento, conferme, registro, configurazione }[page] || (() => placeholder(known ? known[1] : "TIM Desk"));
+  const active = document.activeElement, focus = active && active.id, caret = focus && active.selectionStart;
+  document.getElementById("app").innerHTML = `
+  <div class="shell">
+    <nav>
+      <div class="brand">TIM <b>Desk</b></div>
+      ${SECTIONS.map(([k, n, soon]) => `<a href="#/${k}" class="${page === k ? "sel" : ""}">${n}${soon ? `<span class="soon">presto</span>` : ""}</a>`).join("")}
+      <div class="lights">${LIGHTS.map(([k, n]) => `<a href="#/collegamento" title="${esc(lightText(k).replace(/<[^>]+>/g, ""))}">
+        <span class="dot ${lightState(k)}"></span><span class="grow">${n}</span></a>`).join("")}</div>
+    </nav>
+    <main>${body()}</main>
+  </div>`;
+  renderRows();
+  const el = focus && document.getElementById(focus);
+  if (el) { el.focus(); try { el.setSelectionRange(caret, caret); } catch {} }
+}
+
+document.addEventListener("input", ev => {
+  if (!["q", "from", "to"].includes(ev.target.id)) return;
+  S[ev.target.id] = ev.target.value;
+  renderRows();
+});
+addEventListener("hashchange", () => { render(); section() === "registro" ? toBottom() : scrollTo(0, 0); });
+setInterval(() => document.querySelectorAll("[data-since]").forEach(el => el.textContent = dur(Date.now() / 1000 - +el.dataset.since)), 1000);
+
+// ---- the Desk's stream: a snapshot of the Registro at every (re)connection, then each new row ----
+function connect() {
+  const es = new EventSource("/api/stream");
+  es.addEventListener("rows", ev => {
+    S.rows = JSON.parse(ev.data); S.container = "up"; render();
+    if (section() === "registro") toBottom();
+  });
+  es.addEventListener("registro", ev => {
+    const follow = section() === "registro" && atBottom();
+    S.rows.push(JSON.parse(ev.data));
+    section() === "registro" ? renderRows() : render();
+    if (follow) toBottom();
+  });
+  // The stream drops when the Desk stops or closes it (Rigenera): find out whether this page may still see it.
+  es.onerror = async () => {
+    const closed = es.readyState === EventSource.CLOSED;
+    const alive = await fetch("/healthz", { cache: "no-store" }).catch(() => null);
+    const page = alive && await fetch("/api/registro", { cache: "no-store" }).catch(() => null);
+    if (page && page.status === 401) { es.close(); S.locked = true; return render(); }
+    S.container = alive ? "connecting" : "down";
+    render();
+    if (closed) setTimeout(connect, 3000);
+  };
+}
+render();
+connect();
+</script>
+</body>
+</html>

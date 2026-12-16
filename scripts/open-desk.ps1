@@ -1,0 +1,48 @@
+﻿# Opens the TIM Desk page in a new browser tab, already unlocked: reads the page key from the container with
+# `podman exec`, asks the Desk for a one-time link (60 s, one use) and opens it. The key stays in this process's
+# memory, never in a file. Run by start-desk.ps1 at every start and by the "Apri TIM Desk" Start menu shortcut.
+param(
+    [string]$Name = 'tim-desk',
+    [int]$PagePort = 8479,
+    [int]$WaitSeconds = 0,  # how long to wait for the Desk's server to come up
+    [string]$Browser = 'chrome.exe',  # App Paths name; the default browser when it is not installed
+    [switch]$Interactive     # from the shortcut: say it in a message box when the Desk is off
+)
+$ErrorActionPreference = 'Continue'
+function Say($m) { Write-Output "$(Get-Date -Format o) [open-desk] $m" }
+function Fail($m) {
+    Say $m
+    if ($Interactive) {
+        Add-Type -AssemblyName PresentationFramework
+        [Windows.MessageBox]::Show($m, 'TIM Desk') | Out-Null
+    }
+    exit 1
+}
+
+$base = "http://127.0.0.1:$PagePort"
+$client = New-Object Net.WebClient
+$client.Proxy = $null  # 127.0.0.1, never through the corporate proxy or Zscaler
+$deadline = (Get-Date).AddSeconds($WaitSeconds)
+while ($true) {
+    try { $null = $client.DownloadString("$base/healthz"); break } catch {}
+    if ((Get-Date) -ge $deadline) { Fail "TIM Desk non è avviato: avvialo dalla tool-dashboard." }
+    Start-Sleep -Seconds 1
+}
+
+$podman = (Get-Command podman.exe -ErrorAction SilentlyContinue).Source
+if (-not $podman) { Fail 'podman non trovato.' }
+$out = & $podman exec $Name /opt/desk/bin/python -m tim_desk.page_key
+# Not `| Select-Object -First 1`: it stops the native command early and spoils $LASTEXITCODE.
+$key = @($out)[0]
+if ($LASTEXITCODE -ne 0 -or -not $key) { Fail 'Non riesco a leggere la chiave della pagina dal container.' }
+
+$client.Headers['Authorization'] = "Bearer $($key.Trim())"
+try { $url = ($client.DownloadString("$base/login/link") | ConvertFrom-Json).url }
+catch { Fail "Il Desk non ha dato il link monouso: $($_.Exception.Message)" }
+# A named browser, not the default one, which may not reach 127.0.0.1 (Firefox, where Zscaler can lock the proxy).
+$exe = foreach ($root in 'HKCU:\SOFTWARE', 'HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node') {
+    $k = Get-ItemProperty "$root\Microsoft\Windows\CurrentVersion\App Paths\$Browser" -ErrorAction SilentlyContinue
+    if ($k -and $k.'(default)' -and (Test-Path $k.'(default)')) { $k.'(default)'; break }
+}
+if ($exe) { Start-Process $exe -ArgumentList $url } else { Say "$Browser not found, using the default browser"; Start-Process $url }
+Say 'page opened with a one-time link'

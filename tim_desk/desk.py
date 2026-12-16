@@ -4,18 +4,15 @@ from dataclasses import dataclass
 
 import httpx
 from starlette.applications import Starlette
-from starlette.responses import PlainTextResponse
-from starlette.routing import Route
 from starlette.types import ASGIApp
+
+from tim_desk.page import create_page
+from tim_desk.page_key import PageKey
+from tim_desk.registro import DESK, Registro
 
 PAGE_PORT = 8479
 AGENT_LANE_PORT = 8480
 USER_LANE_PORT = 8481
-
-
-async def healthz(request):
-    # Up as soon as the server is: the tool-dashboard reads "the Desk is running", whatever the levels.
-    return PlainTextResponse("ok")
 
 
 @dataclass
@@ -31,9 +28,11 @@ class Desk:
         await self.levels.stop()
 
 
-def create_desk(*, levels, upstreams, clock):
+def create_desk(*, levels, upstreams, clock, secrets_dir, page_origin=f"http://127.0.0.1:{PAGE_PORT}"):
+    registro = Registro(clock)
+    registro.add(DESK, "Desk avviato")
     return Desk(
-        page=Starlette(routes=[Route("/healthz", healthz)]),
+        page=create_page(page_key=PageKey(secrets_dir), registro=registro, clock=clock, origin=page_origin),
         agent_lane=Starlette(),
         user_lane=Starlette(),
         levels=levels,

@@ -7,6 +7,7 @@ param(
     [int]$PagePort = 8479,
     [int]$AgentLanePort = 8480,
     [int]$UserLanePort = 8481,
+    [string]$SecretsVolume = 'tim-desk-secrets',
     [int]$StopTimeout = 30
 )
 # No $ErrorActionPreference = 'Stop' and no 2>&1 around podman: in Windows PowerShell 5.1 a line of a native
@@ -27,8 +28,16 @@ $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Argumen
 if ($created.ReturnValue -ne 0) { Say "watchdog not started (rc $($created.ReturnValue)): not starting a container nobody could stop"; exit 1 }
 Say "watchdog pid $($created.ProcessId), session $session, log $watchdogLog"
 
+# Opens the page, already unlocked, once the Desk's server is up; a child of this script, it dies with it. Not a
+# job: its output goes to this console, which the tool-dashboard shows.
+$open = Join-Path $PSScriptRoot 'open-desk.ps1'
+Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$open`" -Name $Name -PagePort $PagePort -WaitSeconds 120"
+
+# The page key and, later, the Desk secrets live in the volume, reachable from the host only with podman.
 & $podman run --rm --init --replace --name $Name --label "tim-desk.session=$session" --stop-timeout $StopTimeout `
     --network tim-desk `
+    -v "${SecretsVolume}:/var/lib/tim-desk" `
+    -e "TIM_DESK_PAGE_ORIGIN=http://127.0.0.1:$PagePort" `
     -p "127.0.0.1:${PagePort}:8479" -p "127.0.0.1:${AgentLanePort}:8480" -p "127.0.0.1:${UserLanePort}:8481" `
     $Image
 Say "podman run exited with $LASTEXITCODE"
