@@ -1,6 +1,7 @@
-# Starts TIM Desk for the tool-dashboard: gets the podman machine ready, starts a watchdog outside this process tree,
-# then runs the container in the foreground. Arresta kills this script's process tree (taskkill /T /F, no signal, no
-# finally): the watchdog notices and stops the container cleanly.
+﻿# Starts TIM Desk, from the "Avvia TIM Desk" Start menu shortcut or from the tool-dashboard: gets the podman machine
+# ready, starts a watchdog outside this process tree, then runs the container in the foreground. Stopping it:
+# stop-desk.ps1 ("Arresta TIM Desk", the dashboard's stopCommand); closing this window or killing its tree leaves the
+# stop to the watchdog, which notices and stops the container cleanly.
 param(
     [string]$Name = 'tim-desk',
     [string]$Image = 'localhost/tim-desk',
@@ -9,16 +10,35 @@ param(
     [int]$UserLanePort = 8481,
     [string]$SecretsVolume = 'tim-desk-secrets',
     [string]$ConfigDir = (Join-Path $env:LOCALAPPDATA 'tim-desk'),
-    [int]$StopTimeout = 30
+    [int]$StopTimeout = 30,
+    [switch]$Interactive  # from the "Avvia TIM Desk" shortcut: say it in a message box when the Desk does not start
 )
 # No $ErrorActionPreference = 'Stop' and no 2>&1 around podman: in Windows PowerShell 5.1 a line of a native
 # command's stderr would become a terminating error and kill the wrapper.
 $podman = (Get-Command podman.exe).Source
 . (Join-Path $PSScriptRoot 'pino.ps1')
 function Say($m, $level = 'info') { Write-Pino -Name wrapper -Msg $m -Level $level }
+function Fail($m, $code = 1) {
+    Say $m 'error'
+    if ($Interactive) {
+        Add-Type -AssemblyName PresentationFramework
+        [Windows.MessageBox]::Show($m, 'TIM Desk') | Out-Null
+    }
+    exit $code
+}
+# The window of the "Avvia TIM Desk" shortcut; under the tool-dashboard there is no window to name.
+try { $Host.UI.RawUI.WindowTitle = 'TIM Desk - chiudi questa finestra per fermarlo' } catch {}
 
 & (Join-Path $PSScriptRoot 'prepare-machine.ps1') -Podman $podman
-if ($LASTEXITCODE -ne 0) { Say 'podman machine not ready' 'error'; exit 1 }
+if ($LASTEXITCODE -ne 0) { Fail 'La macchina podman non è pronta: vedi i messaggi "machine" nel log.' }
+
+# Started twice (the shortcut clicked again): `podman run --replace` would kill the running Desk and its levels.
+$open = Join-Path $PSScriptRoot 'open-desk.ps1'
+if (& $podman ps -q --filter "name=^$Name$") {
+    Say "$Name is already running: opening the page instead"
+    & $open -Name $Name -PagePort $PagePort
+    exit 0
+}
 
 # A watchdog created through WMI has WmiPrvSE as parent: taskkill /T does not reach it, nor does the dashboard's job.
 $session = [guid]::NewGuid().ToString()
@@ -27,12 +47,11 @@ $watchdogLog = Join-Path $env:LOCALAPPDATA 'tim-desk\logs\watchdog.log'
 $cmd = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$watchdog`" -ParentPid $PID -Session $session -StopTimeout $StopTimeout -Podman `"$podman`" -Log `"$watchdogLog`""
 $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
 $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; ProcessStartupInformation = $startup }
-if ($created.ReturnValue -ne 0) { Say -level error "watchdog not started (rc $($created.ReturnValue)): not starting a container nobody could stop"; exit 1 }
+if ($created.ReturnValue -ne 0) { Fail "Watchdog non avviato (rc $($created.ReturnValue)): non avvio un container che nessuno potrebbe fermare." }
 Say "watchdog pid $($created.ProcessId), session $session, log $watchdogLog"
 
 # Opens the page, already unlocked, once the Desk's server is up (it gives up after 120 s). Not a job: its output
-# goes to this console, which the tool-dashboard shows.
-$open = Join-Path $PSScriptRoot 'open-desk.ps1'
+# goes to this console (the shortcut's window, or the tool-dashboard's log).
 Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$open`" -Name $Name -PagePort $PagePort -WaitSeconds 120"
 
 # The page key and the Desk secrets live in the volume, reachable from the host only with podman. The configuration
@@ -45,5 +64,8 @@ New-Item -ItemType Directory -Force $ConfigDir | Out-Null
     -e "TIM_DESK_PAGE_ORIGIN=http://127.0.0.1:$PagePort" `
     -p "127.0.0.1:${PagePort}:8479" -p "127.0.0.1:${AgentLanePort}:8480" -p "127.0.0.1:${UserLanePort}:8481" `
     $Image
-Say "podman run exited with $LASTEXITCODE"
-exit $LASTEXITCODE
+$code = $LASTEXITCODE
+Say "podman run exited with $code"
+# 0 after Arresta; anything else is a Desk that did not start or stopped on its own (no image: build.ps1).
+if ($code -ne 0) { Fail "TIM Desk si è fermato con codice $code (immagine mancante? lancia scripts\build.ps1)." $code }
+exit 0

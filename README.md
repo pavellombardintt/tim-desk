@@ -35,11 +35,12 @@ tokens) is Desk configuration, never code.
   installs the CA in it (only when it changed), sets its `eth0` to MTU 1500 and creates the podman network
   `tim-desk` with MTU 1500 if missing.
 - `scripts/build.ps1`: builds the image `tim-desk`, with the Zscaler root CA installed.
-- `scripts/start-desk.ps1`: the wrapper the tool-dashboard runs; `scripts/stop-desk.ps1`: its `stopCommand`;
-  `scripts/watchdog.ps1`: stops the container when the wrapper dies; `scripts/pino.ps1`: the scripts' log lines.
+- `scripts/start-desk.ps1`: the wrapper that runs the Desk (from **Avvia TIM Desk** or the tool-dashboard);
+  `scripts/stop-desk.ps1`: stops it cleanly; `scripts/watchdog.ps1`: stops the container when the wrapper dies;
+  `scripts/pino.ps1`: the scripts' log lines.
 - `scripts/open-desk.ps1`: opens the page in Chrome, already unlocked (see below).
 - `scripts/desk-clients.ps1`: sets up the host's clients; run it yourself, never from the agent. Today it creates
-  the Start menu shortcut **TIM Desk > Apri TIM Desk**.
+  the Start menu folder **TIM Desk** with **Avvia TIM Desk**, **Arresta TIM Desk** and **Apri TIM Desk**.
 
 ## Build
 
@@ -47,10 +48,41 @@ tokens) is Desk configuration, never code.
 .\scripts\build.ps1
 ```
 
-## Start and stop from the tool-dashboard
+## Start and stop
 
-The entry in `%LOCALAPPDATA%\tool-dashboard\config.json` (or **Aggiungi** in the dashboard), with `cwd` set to
-this checkout:
+Once, create the Start menu shortcuts:
+
+```powershell
+.\scripts\desk-clients.ps1
+```
+
+- **Avvia TIM Desk** runs `start-desk.ps1` in a minimized window, "TIM Desk - chiudi questa finestra per
+  fermarlo", that shows the Desk's log lines: the Desk runs while the window is open. If the Desk does not start
+  (podman machine not ready, no image), a message box says why. If the Desk is already running, it only opens the
+  page.
+- **Arresta TIM Desk** runs `stop-desk.ps1`: `podman stop -t 30 tim-desk`. The Desk shuts down cleanly, the
+  wrapper's `podman run` returns with 0 and its window closes. Closing the window stops the Desk too.
+- **Apri TIM Desk** runs `open-desk.ps1`: a new tab of the page, already unlocked, without restarting the Desk.
+
+`start-desk.ps1`:
+
+1. runs `prepare-machine.ps1` (machine started if needed, Zscaler root CA, MTU 1500, network `tim-desk`);
+2. if a container `tim-desk` is already running, opens the page and exits 0: a second `podman run --replace`
+   would kill the running Desk;
+3. creates the watchdog through WMI, outside the wrapper's process tree;
+4. starts `open-desk.ps1`, which waits for the Desk and opens the page, already unlocked;
+5. runs `podman run --rm --init --replace --name tim-desk --label tim-desk.session=<guid> --stop-timeout 30` in the
+   foreground, with the three ports published on `127.0.0.1`, the volume `tim-desk-secrets` on
+   `/var/lib/tim-desk` and `%LOCALAPPDATA%\tim-desk` (created if missing) on `/config`.
+
+When the wrapper dies without the stop command (its window closed, its tree killed, or the tool-dashboard dead),
+the watchdog notices, runs `podman stop -t 30` for the container with this session's label only, and the Desk
+shuts down cleanly. The watchdog writes to `%LOCALAPPDATA%\tim-desk\logs\watchdog.log`.
+
+### From the tool-dashboard (optional)
+
+The same scripts, behind the dashboard's buttons. The entry in `%LOCALAPPDATA%\tool-dashboard\config.json` (or
+**Aggiungi** in the dashboard), with `cwd` set to this checkout:
 
 ```json
 {
@@ -74,25 +106,10 @@ this checkout:
 }
 ```
 
-**Avvia** runs `start-desk.ps1`, which:
-
-1. runs `prepare-machine.ps1` (machine started if needed, Zscaler root CA, MTU 1500, network `tim-desk`);
-2. creates the watchdog through WMI, outside the wrapper's process tree;
-3. starts `open-desk.ps1`, which waits for the Desk and opens the page, already unlocked;
-4. runs `podman run --rm --init --replace --name tim-desk --label tim-desk.session=<guid> --stop-timeout 30` in the
-   foreground, with the three ports published on `127.0.0.1`, the volume `tim-desk-secrets` on
-   `/var/lib/tim-desk` and `%LOCALAPPDATA%\tim-desk` (created if missing) on `/config`.
-
-**Arresta** and **Riavvia** run the `stopCommand`, `stop-desk.ps1`: `podman stop -t 30 tim-desk`. The Desk shuts
-down cleanly, the wrapper's `podman run` returns and the wrapper exits 0, so the ports are free when Riavvia starts
-it again. If the wrapper does not exit within 15 s, the dashboard kills its process tree.
-
-**Apri** runs the `openCommand`, `open-desk.ps1`, which opens the page in a new tab, already unlocked, with a new
-one-time link. Without it the dashboard would open the bare URL in its own browser, which has no page key.
-
-When the wrapper dies without the stop command (its tree killed, or the dashboard itself dead), the watchdog
-notices, runs `podman stop -t 30` for the container with this session's label only, and the Desk shuts down
-cleanly. The watchdog writes to `%LOCALAPPDATA%\tim-desk\logs\watchdog.log`.
+**Avvia** runs `start-desk.ps1`. **Arresta** and **Riavvia** run the `stopCommand`, `stop-desk.ps1`; the wrapper
+exits 0, so the ports are free when Riavvia starts it again. If the wrapper does not exit within 15 s, the dashboard
+kills its process tree. **Apri** runs the `openCommand`, `open-desk.ps1`: without it the dashboard would open the
+bare URL in its own browser, which has no page key.
 
 ## Logs
 
@@ -106,8 +123,8 @@ sharing a `reqId`, with `listener` set to `page`, `agent lane` or `user lane`; t
 ## The page and its key
 
 The page and all its APIs answer only to a browser holding the cookie of the **page key**; anything else gets only
-"Questo browser non ha la chiave della pagina: apri TIM Desk con Apri nella tool-dashboard o dal menu Start (TIM
-Desk > Apri TIM Desk)". The key is one value in `secrets.json` of the volume
+"Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri
+nella tool-dashboard". The key is one value in `secrets.json` of the volume
 `tim-desk-secrets`, created at the first start; on the host only the Desk's own processes hold it, in memory, read
 with `podman exec tim-desk /opt/desk/bin/python -m tim_desk.page_key`.
 
@@ -121,12 +138,6 @@ with `podman exec tim-desk /opt/desk/bin/python -m tim_desk.page_key`.
 - Every `POST` needs the cookie and `Origin: http://127.0.0.1:8479`, else 403.
 - **Rigenera** in Configurazione replaces the key: every other open browser and every link not yet opened lose
   access, the browser that pressed it stays in. It is a Desk event in the Registro.
-
-To create the shortcut, once:
-
-```powershell
-.\scripts\desk-clients.ps1
-```
 
 ## Configurazione
 

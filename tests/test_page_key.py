@@ -1,4 +1,4 @@
-LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk con Apri nella tool-dashboard o dal menu Start (TIM Desk > Apri TIM Desk)"
+LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard"
 ORIGIN = "http://127.0.0.1:8479"
 REGENERATE = "/api/page-key/regenerate"
 

@@ -51,7 +51,8 @@ _Avoid_: approval, prompt
 
 **Page key**:
 What lets a browser use the page and everything behind it (secrets, configuration, confirmations); the user's
-browser gets it by opening the page from the tool-dashboard or a notification, the agent never holds it.
+browser gets it by opening the page from the Start menu, the tool-dashboard or a notification, the agent never
+holds it.
 _Avoid_: lane token, page password, login
 
 **Transaction under review**:

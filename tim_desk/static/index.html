@@ -99,7 +99,7 @@ code.value { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-
 <div id="app"></div>
 <script>
 "use strict";
-const LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk con Apri nella tool-dashboard o dal menu Start (TIM Desk > Apri TIM Desk)";
+const LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard";
 const SECTIONS = [
   ["collegamento", "Collegamento"], ["conferme", "Conferme"], ["registro", "Registro"],
   ["transaction", "Transaction", true], ["chiamate", "Chiamate", true], ["configurazione", "Configurazione"],
@@ -130,7 +130,7 @@ const deskStarted = () => (S.rows.find(r => r.kind === "desk" && r.text === "Des
 function lightText(k) {
   if (k !== "container") return k === "gcloud" ? "non collegato" : "spento";
   if (S.container === "up") { const since = deskStarted(); return since ? `su da <span data-since="${since}">${dur(Date.now() / 1000 - since)}</span>` : "su"; }
-  return S.container === "down" ? "Desk spento: avvialo dalla tool-dashboard" : "in collegamento…";
+  return S.container === "down" ? "Desk spento: avvialo da Start > TIM Desk > Avvia TIM Desk (o dalla tool-dashboard)" : "in collegamento…";
 }
 const lightState = k => k === "container" ? S.container : "";
 
@@ -180,7 +180,7 @@ const collegamento = () => `<h1>Collegamento</h1>
   <div class="card" style="max-width:860px">${LIGHTS.map(([k, n]) => `
     <div class="layer"><span class="dot ${lightState(k)}" style="margin-top:5px"></span>
       <div><div style="font-weight:600">${n}</div><div class="small dim">${lightText(k)}</div></div>
-      <div class="small dim">${k === "container" ? "Avviato dalla tool-dashboard; si ferma con <b>Arresta</b> nella dashboard."
+      <div class="small dim">${k === "container" ? "Si ferma con <b>Arresta TIM Desk</b> nel menu Start, chiudendo la finestra TIM Desk o con <b>Arresta</b> nella tool-dashboard."
         : k === "level1" ? `<button class="primary" disabled title="presto">Connetti</button>` : ""}</div></div>`).join("")}
   </div>`;
 const conferme = () => `<h1>Conferme</h1><div class="card dim empty" style="max-width:900px">Nessuna richiesta in attesa.
@@ -350,7 +350,7 @@ const configurazione = () => `<h1>Configurazione</h1>
   <div class="card pad">
     <div style="font-weight:600">Chiave della pagina</div>
     <p class="small dim" style="margin:6px 0 12px">Apre questa pagina e tutto quello che c'è dietro. Il browser la riceve solo da un link
-      monouso: dalla tool-dashboard, da una notifica o da <b>Apri TIM Desk</b> nel menu Start. <b>Rigenera</b> la sostituisce:
+      monouso: all'avvio, da <b>Apri TIM Desk</b> nel menu Start, da <b>Apri</b> nella tool-dashboard o da una notifica. <b>Rigenera</b> la sostituisce:
       ogni altro browser aperto perde l'accesso e va riaperto da <b>Apri TIM Desk</b>; questo resta dentro.</p>
     <button onclick="regenerate()">Rigenera</button>
     ${S.regenerated ? `<div class="notice small" style="margin-top:12px">Chiave rigenerata: gli altri browser hanno perso l'accesso.</div>` : ""}

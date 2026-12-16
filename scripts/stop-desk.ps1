@@ -1,6 +1,6 @@
-# The tool-dashboard's stopCommand for TIM Desk (Arresta, Riavvia): stops the container cleanly, so that the
-# wrapper's `podman run` returns and the wrapper exits on its own, and the ports are free when the dashboard starts
-# it again. Killing the wrapper's tree, without a stopCommand, leaves the stop to the watchdog, seconds later.
+# Stops TIM Desk cleanly: the "Arresta TIM Desk" Start menu shortcut and the tool-dashboard's stopCommand (Arresta,
+# Riavvia). The wrapper's `podman run` returns and the wrapper exits on its own, so the ports are free for the next
+# start. Killing the wrapper's tree instead leaves the stop to the watchdog, seconds later.
 param([string]$Name = 'tim-desk', [int]$StopTimeout = 30)
 # Not 'Stop': in Windows PowerShell 5.1 a line of a native command's stderr could become a terminating error.
 $ErrorActionPreference = 'Continue'

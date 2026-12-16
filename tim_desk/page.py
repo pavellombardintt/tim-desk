@@ -14,7 +14,7 @@ from tim_desk.configuration import FIELDS, ConfigError
 from tim_desk.desk_secrets import SecretError, per_environment
 from tim_desk.registro import DESK
 
-LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk con Apri nella tool-dashboard o dal menu Start (TIM Desk > Apri TIM Desk)"
+LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard"
 COOKIE = "tim-desk-page"
 COOKIE_MAX_AGE = 400 * 24 * 3600  # the longest a browser keeps a cookie: in practice, until Rigenera
 LINK_TTL = 60

@@ -27,7 +27,7 @@ $client.Proxy = $null  # 127.0.0.1, never through the corporate proxy or Zscaler
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
 while ($true) {
     try { $null = $client.DownloadString("$base/healthz"); break } catch {}
-    if ((Get-Date) -ge $deadline) { Fail "TIM Desk non è avviato: avvialo dalla tool-dashboard." }
+    if ((Get-Date) -ge $deadline) { Fail "TIM Desk non è avviato: avvialo da Start > TIM Desk > Avvia TIM Desk (o dalla tool-dashboard)." }
     Start-Sleep -Seconds 1
 }
 
