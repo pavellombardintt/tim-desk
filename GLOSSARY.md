@@ -16,6 +16,16 @@ The second TIM VPN, on top of the 1st level, needed for GitLab, GKE and the Goog
 "2° livello".
 _Avoid_: Ivanti (only in technical details and events), vpn2
 
+**Drop**:
+The 1st level, the 2nd level or the gcloud login going down without the user asking for it: closed by the gateway,
+lost while the PC sleeps, expired. Page label: "caduta".
+_Avoid_: disconnection (that is the user's own Arresta), outage, timeout
+
+**Reconnect**:
+Bringing back up, on the user's request, the levels that dropped, asking only for what cannot be saved (the OTPs);
+the Desk never does it on its own. Page label: "Ricollega".
+_Avoid_: retry, auto-reconnect
+
 ### Lanes
 
 **Agent lane**:
@@ -28,10 +38,6 @@ The way into the TIM network for the user's own clients (git, Lens, kubectl, bro
 confirmations. Page label: "corsia utente".
 _Avoid_: user proxy, free lane
 
-**Lane token**:
-The secret a client presents to use the user lane; the agent never reads it.
-_Avoid_: proxy password
-
 **Guard**:
 The rules that decide whether an agent-lane request passes, is blocked, or needs a confirmation.
 _Avoid_: allowlist, filter
@@ -43,21 +49,58 @@ _Avoid_: approval, prompt
 
 ### The page
 
+**Page key**:
+What lets a browser use the page and everything behind it (secrets, configuration, confirmations); the user's
+browser gets it by opening the page from the tool-dashboard or a notification, the agent never holds it.
+_Avoid_: lane token, page password, login
+
 **Transaction under review**:
 The one transaction the page is showing, shared by every section and by the Desk chat, kept while the user moves
 between sections. Page label: "transaction in esame".
 _Avoid_: current TID, selected transaction
+
+**Transaction path**:
+The records one transaction left in the logs, in order: the API gateway, every BFF it reached, every provider call
+and its attempts. Page label: "percorso".
+_Avoid_: timeline, trace, cronologia (that is the call history)
 
 **Desk chat**:
 A conversation with the agent on the page, tied to at most one transaction, able to do what the agent does in the
 user's editor or terminal. Page label: "chat".
 _Avoid_: assistant, bot
 
+**Call**:
+One HTTP request the user prepares and sends from the page to a TIM service, as they would from Postman; sending
+it is the user's own action. Page label: "chiamata" (section "Chiamate").
+_Avoid_: request (taken by the requests the agent sends and by the customer requests of the Wonderful services),
+Postman request
+
+**Postman environment**:
+A named set of variables, kept in a Postman environment file, that calls are resolved against; several of them can
+lead to hosts of the same environment (EVO and EVO Direct are both collaudo). Page label: "variabili d'ambiente".
+_Avoid_: environment on its own (that is collaudo or produzione), variable set
+
+**Call history**:
+The record of every call sent from the page, with what actually left and what came back, kept for a limited time.
+Page label: "cronologia".
+_Avoid_: call log, Registro (that is the Desk's own events)
+
+**Login sequence**:
+A named, ordered set of calls that logs a bot in and leaves its token in a variable (Mailbot, DCC, …). Page label:
+"sequenza di login".
+_Avoid_: auth flow, login script
+
+**Login session**:
+The token a login sequence left for one Postman environment, until it expires or the sequence runs again. Page
+label: "login" (as in "Login Mailbot · EVO · scade fra 14:32").
+_Avoid_: session on its own (the 1st and 2nd level have sessions too), token on its own, Session Token (a variable
+name)
+
 ### Configuration
 
 **Desk secret**:
-A value the Desk uses on the user's or the agent's behalf and never shows back to anyone, once set; it can only be
-replaced or removed. Page label: "segreto".
+A value the Desk uses on the user's or the agent's behalf and never shows to the agent; only the user sees it, on the
+page. Page label: "segreto".
 _Avoid_: credential, password
 
 **Network secret**:
