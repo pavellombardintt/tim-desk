@@ -39,11 +39,14 @@ tokens) is Desk configuration, never code.
   `scripts/stop-desk.ps1`: stops it cleanly; `scripts/watchdog.ps1`: stops the container when the wrapper dies;
   `scripts/pino.ps1`: the scripts' log lines.
 - `scripts/open-desk.ps1`: opens the page in Chrome, already unlocked (see below).
-- `scripts/desk-clients.ps1`: sets up the host's clients; run it yourself, never from the agent. Today it creates
-  the Start menu folder **TIM Desk** with **Avvia TIM Desk**, **Arresta TIM Desk** and **Apri TIM Desk**.
-  `-Remove` undoes what it sets on the host, also what the prototype's version set (TIM Desk browser profiles and
-  their PAC, the git proxy towards the user lane, the kube context, cluster and user `tim-desk`), and only that:
-  the configuration, the logs and the `tim-desk-secrets` volume stay. Close the TIM Desk browser profiles first.
+- `scripts/desk-clients.ps1`: sets up the host's clients; run it yourself, never from the agent. It shows a
+  checklist of the clients it can set up, each with what it does (`-Clients menu,…` chooses without asking).
+  Today: `menu`, the Start menu folder **TIM Desk** with **Avvia TIM Desk**, **Arresta TIM Desk** and **Apri TIM
+  Desk**. `-Remove` lists only what is set up on this PC, also what the prototype's version set (`git`: the git
+  proxy towards the user lane; `kube`: the contexts, clusters and user `tim-desk`; `browser-<name>`: a TIM Desk
+  browser profile, its shortcut and, with the last one, the PAC), lets you tick what to remove and asks to confirm.
+  The configuration, the logs and the `tim-desk-secrets` volume always stay. Close a TIM Desk profile before
+  removing it.
 
 ## Build
 
