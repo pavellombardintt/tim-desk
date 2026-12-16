@@ -6,6 +6,7 @@ import httpx
 from starlette.applications import Starlette
 from starlette.types import ASGIApp
 
+from tim_desk.log import RequestLog
 from tim_desk.page import create_page
 from tim_desk.page_key import PageKey
 from tim_desk.registro import DESK, Registro
@@ -32,9 +33,11 @@ def create_desk(*, levels, upstreams, clock, secrets_dir, page_origin=f"http://1
     registro = Registro(clock)
     registro.add(DESK, "Desk avviato")
     return Desk(
-        page=create_page(page_key=PageKey(secrets_dir), registro=registro, clock=clock, origin=page_origin),
-        agent_lane=Starlette(),
-        user_lane=Starlette(),
+        page=RequestLog(
+            create_page(page_key=PageKey(secrets_dir), registro=registro, clock=clock, origin=page_origin), "page"
+        ),
+        agent_lane=RequestLog(Starlette(), "agent lane"),
+        user_lane=RequestLog(Starlette(), "user lane"),
         levels=levels,
         upstreams=upstreams,
         clock=clock,

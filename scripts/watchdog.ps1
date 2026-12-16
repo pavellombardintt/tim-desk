@@ -1,7 +1,8 @@
 # Started by start-desk.ps1 outside its process tree: waits for the wrapper to die, then stops its container.
 param([int]$ParentPid, [string]$Session, [int]$StopTimeout, [string]$Podman, [string]$Log)
 New-Item -ItemType Directory -Force (Split-Path $Log) | Out-Null
-function Say($m) { Add-Content $Log "$(Get-Date -Format o) [watchdog $Session] $m" }
+. (Join-Path $PSScriptRoot 'pino.ps1')
+function Say($m) { Write-Pino -Name "watchdog $Session" -Msg $m -Path $Log }
 
 Say "watching wrapper pid $ParentPid"
 try { Wait-Process -Id $ParentPid -ErrorAction Stop } catch {}

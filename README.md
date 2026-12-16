@@ -23,6 +23,7 @@ tokens) is Desk configuration, never code.
   - `page_key.py`: the page key in `secrets.json` of the `tim-desk-secrets` volume (`/var/lib/tim-desk`);
     `python -m tim_desk.page_key` prints it.
   - `registro.py`: the Registro, in memory, in time order.
+  - `log.py`: the pino log lines and the request log of the three listeners.
 - `tests/`: `pytest` through the one seam: the three listeners driven in-process, with a fake levels supervisor,
   fake upstream TIM hosts and a fake clock (`tests/conftest.py`).
 - `scripts/prepare-machine.ps1`: gets the podman machine ready, for the build and for every start: exports the
@@ -30,8 +31,8 @@ tokens) is Desk configuration, never code.
   installs the CA in it (only when it changed), sets its `eth0` to MTU 1500 and creates the podman network
   `tim-desk` with MTU 1500 if missing.
 - `scripts/build.ps1`: builds the image `tim-desk`, with the Zscaler root CA installed.
-- `scripts/start-desk.ps1`: the wrapper the tool-dashboard runs; `scripts/watchdog.ps1`: stops the container when
-  the wrapper dies.
+- `scripts/start-desk.ps1`: the wrapper the tool-dashboard runs; `scripts/stop-desk.ps1`: its `stopCommand`;
+  `scripts/watchdog.ps1`: stops the container when the wrapper dies; `scripts/pino.ps1`: the scripts' log lines.
 - `scripts/open-desk.ps1`: opens the page in Chrome, already unlocked (see below).
 - `scripts/desk-clients.ps1`: sets up the host's clients; run it yourself, never from the agent. Today it creates
   the Start menu shortcut **TIM Desk > Apri TIM Desk**.
@@ -61,7 +62,9 @@ this checkout:
   "port": 8479,
   "url": "http://127.0.0.1:8479/",
   "healthPath": "/healthz",
-  "confirmStop": true
+  "confirmStop": true,
+  "stopCommand": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+  "stopArgs": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "scripts\\stop-desk.ps1"]
 }
 ```
 
@@ -74,13 +77,22 @@ this checkout:
    foreground, with the three ports published on `127.0.0.1` and the volume `tim-desk-secrets` on
    `/var/lib/tim-desk`.
 
-**Arresta** kills the wrapper's process tree (`taskkill /T /F`, no signal). The watchdog notices, runs
-`podman stop -t 30` for the container with this session's label only, and the Desk shuts down cleanly. The watchdog
-writes to `%LOCALAPPDATA%\tim-desk\logs\watchdog.log`. If the dashboard itself dies, the same happens.
+**Arresta** and **Riavvia** run the `stopCommand`, `stop-desk.ps1`: `podman stop -t 30 tim-desk`. The Desk shuts
+down cleanly, the wrapper's `podman run` returns and the wrapper exits 0, so the ports are free when Riavvia starts
+it again. If the wrapper does not exit within 15 s, the dashboard kills its process tree.
 
-Known limit: until the dashboard gets an optional `stopCommand`, the card shows "external" for the few seconds the
-container takes to stop, and **Riavvia** right after **Arresta** can find the port still busy: press **Avvia** again
-a few seconds later.
+When the wrapper dies without the stop command (its tree killed, or the dashboard itself dead), the watchdog
+notices, runs `podman stop -t 30` for the container with this session's label only, and the Desk shuts down
+cleanly. The watchdog writes to `%LOCALAPPDATA%\tim-desk\logs\watchdog.log`.
+
+## Logs
+
+Everything the Desk and its scripts write is one pino JSON line per event (`level`, `time`, `pid`, `hostname`,
+`name`, `msg`), the format TIM Release Desk and the ticket board write and the tool-dashboard formats. `name` says
+who wrote it: `desk` (the application in the container), `wrapper`, `machine`, `open-desk`, `stop-desk`,
+`watchdog <session>`. Each request to the three listeners is an `incoming request` and a `request completed` line
+sharing a `reqId`, with `listener` set to `page`, `agent lane` or `user lane`; the dashboard hides its own checks of
+`/healthz`. Only podman's own messages, if any, stay plain text.
 
 ## The page and its key
 

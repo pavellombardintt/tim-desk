@@ -9,9 +9,10 @@ param(
     [switch]$Interactive     # from the shortcut: say it in a message box when the Desk is off
 )
 $ErrorActionPreference = 'Continue'
-function Say($m) { Write-Output "$(Get-Date -Format o) [open-desk] $m" }
+. (Join-Path $PSScriptRoot 'pino.ps1')
+function Say($m, $level = 'info') { Write-Pino -Name open-desk -Msg $m -Level $level }
 function Fail($m) {
-    Say $m
+    Say $m 'error'
     if ($Interactive) {
         Add-Type -AssemblyName PresentationFramework
         [Windows.MessageBox]::Show($m, 'TIM Desk') | Out-Null
