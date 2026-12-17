@@ -538,7 +538,7 @@ const GS_HELP = {
   "shared.level1.user_domain": "Se in FortiClient il tuo utente è scritto <code>DOMINIO\\matricola</code>, la parte prima della barra. Altrimenti lascia vuoto.",
   "shared.level2.server": "In Ivanti Secure Access apri la connessione del 2° livello: è il <b>Server URL</b>, senza <code>https://</code>. Un nome o un indirizzo come <code>10.0.0.1</code>.",
   "shared.pac_url": "Impostazioni di Windows › Rete e Internet › Proxy: l'indirizzo in <b>Usa script di installazione</b>. Se non c'è, lascia vuoto.",
-  "shared.clients.gitlab": "Il nome del GitLab TIM, senza <code>https://</code>: git passa dal Desk solo per lui, gli altri remote restano come sono.",
+  "shared.clients.gitlab": "Il nome del GitLab di TIM (quello dei remote TIM, non un altro GitLab che usi), senza <code>https://</code>: git passa dal Desk solo per lui, gli altri remote restano come sono.",
   "shared.clients.kube_clusters": "Uno per riga, <code>nome=progetto/location/cluster</code>: gli stessi valori di <code>gcloud container clusters get-credentials &lt;cluster&gt; --region &lt;location&gt; --project &lt;progetto&gt;</code>. Il nome dà il contesto <code>tim-desk-&lt;nome&gt;</code> (per esempio <code>tim-desk-collaudo</code>). Endpoint e CA li chiede il Desk a gcloud; ogni cluster ha un inoltro dalla porta 8482, aperto al prossimo avvio del Desk.",
 };
 // The client step: what desk-clients.ps1 needs for git and kube.
@@ -646,7 +646,7 @@ function gsContinua() {
       return next;
     }
     if (name === "client") {
-      if (!GS_CLIENTS.some(p => f[p].trim())) throw new Error("Scrivi l'host di GitLab o un cluster, oppure Salta");
+      if (!GS_CLIENTS.some(p => f[p].trim())) throw new Error("Scrivi l'host del GitLab TIM o un cluster, oppure Salta");
       await gsSaveClients();
       return next;
     }

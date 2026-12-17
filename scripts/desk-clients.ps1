@@ -156,11 +156,11 @@ $catalog.Add([pscustomobject]@{
 $catalog.Add([pscustomobject]@{
     Name = 'git'
     Label = 'Proxy git per GitLab TIM'
-    Description = "git passa dalla corsia utente ($lane) solo per l'host di GitLab della configurazione (http.<host>.proxy); gli altri remote restano come sono."
+    Description = "git passa dalla corsia utente ($lane) solo per l'host del GitLab TIM della configurazione (http.<host>.proxy); gli altri remote restano come sono."
     Installed = { [bool](GitLaneKeys) }
     Add = {
         $gitlab = "$((DeskConfig).shared.clients.gitlab)".Trim() -replace '^https?://', '' -replace '/.*$', ''
-        if (-not $gitlab) { throw "manca l'host di GitLab in Configurazione (Client)" }
+        if (-not $gitlab) { throw "manca l'host del GitLab TIM in Configurazione (Client)" }
         if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git non è installato' }
         # Only one host at a time: a GitLab host changed in the configuration replaces the old one.
         foreach ($key in GitLaneKeys) { git config --global --unset $key }

@@ -67,7 +67,7 @@ FIELDS = [
     Field(("shared", "level2", "networks"), "2° livello", "Reti", "networks"),
     Field(("shared", "pac_url"), "Rete aziendale", "URL del PAC", "text"),
     *(f for name in ENVIRONMENTS for f in _environment(name)),
-    Field(("shared", "clients", "gitlab"), "Client", "Host di GitLab", "text"),
+    Field(("shared", "clients", "gitlab"), "Client", "Host del GitLab TIM", "text"),
     Field(("shared", "clients", "kube_clusters"), "Client", "Cluster Kubernetes", "clusters"),
     Field(("personal", "matricola"), "Personale", "Matricola", "text"),
     Field(("personal", "postman_folders"), "Personale", "Cartelle Postman", "list"),
