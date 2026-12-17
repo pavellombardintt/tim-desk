@@ -260,7 +260,10 @@ guided setup instead (see above).
   certificate pins, domains and networks; the URL of the corporate PAC; the hosts and the Kibana host of collaudo and
   produzione; the **Client** group: the GitLab host and the Kubernetes clusters, one per line as
   `name=project/location/cluster`, the values of `gcloud container clusters get-credentials`) is the same for every
-  colleague;
+  colleague. A level's **domains** are the names reachable only with that level up (a name, or `.domain` for every
+  name under it; an address pasted whole keeps only its name), its **networks** the address ranges of hosts called by
+  address: the TIM Desk browser profiles send the domains to the user lane, and the user lane answers 503 at once
+  for both while the level is down;
   the **personal configuration** (matricola, Postman folders, chat folders, chat model) is yours. Mandatory: the 1st
   level gateway and group, the 2nd level server and at least one pin. Connetti needs the matricola too. **Esporta** downloads only the
   shared part, without secrets or personal data; **Importa…** replaces the shared part with such a file and leaves

@@ -19,6 +19,7 @@ ENVIRONMENTS = ("collaudo", "produzione")
 # A Kubernetes cluster of the user lane: name=project/location/cluster, as `gcloud container clusters get-credentials`
 # takes them. The name makes the kube context tim-desk-<name>.
 _CLUSTER = re.compile(r"([a-z0-9][a-z0-9-]*)=([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)")
+_DOMAIN = re.compile(r"\.?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
 
 
 @dataclass(frozen=True)
@@ -39,7 +40,7 @@ class Field:
     path: tuple
     group: str
     label: str
-    kind: str  # "text", "list" (one value per line), "networks" (address ranges) or "clusters" (KubeCluster lines)
+    kind: str  # "text", "list" (one value per line), "domains", "networks" (address ranges) or "clusters"
     mandatory: bool = False
 
     @property
@@ -59,11 +60,11 @@ FIELDS = [
     Field(("shared", "level1", "gateway"), "1° livello", "Gateway", "text", mandatory=True),
     Field(("shared", "level1", "group"), "1° livello", "Gruppo", "text", mandatory=True),
     Field(("shared", "level1", "user_domain"), "1° livello", "Dominio dell'utente", "text"),
-    Field(("shared", "level1", "domains"), "1° livello", "Domini", "list"),
+    Field(("shared", "level1", "domains"), "1° livello", "Domini", "domains"),
     Field(("shared", "level1", "networks"), "1° livello", "Reti", "networks"),
     Field(("shared", "level2", "server"), "2° livello", "Server", "text", mandatory=True),
     Field(("shared", "level2", "pins"), "2° livello", "Pin del certificato", "list", mandatory=True),
-    Field(("shared", "level2", "domains"), "2° livello", "Domini", "list"),
+    Field(("shared", "level2", "domains"), "2° livello", "Domini", "domains"),
     Field(("shared", "level2", "networks"), "2° livello", "Reti", "networks"),
     Field(("shared", "pac_url"), "Rete aziendale", "URL del PAC", "text"),
     *(f for name in ENVIRONMENTS for f in _environment(name)),
@@ -102,6 +103,8 @@ def _clean(field, value):
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         raise ConfigError(f"{field.name}: serve un elenco di testi")
     values = [v.strip() for v in value if v.strip()]
+    if field.kind == "domains":
+        values = [_domain(field, v) for v in values]
     if field.kind == "networks":
         for v in values:
             try:
@@ -116,6 +119,16 @@ def _clean(field, value):
                     "(per esempio collaudo=mio-progetto/europe-west4/mio-cluster)"
                 )
     return values
+
+
+def _domain(field, value):
+    """A host name or a domain (".tim.it": the domain and every name under it); an address pasted whole keeps only
+    its name."""
+    name = re.sub(r"^[a-z][a-z0-9+.-]*://", "", value.strip().lower())
+    name = re.split(r"[/:?#]", name, maxsplit=1)[0]
+    if not _DOMAIN.fullmatch(name):
+        raise ConfigError(f"{field.name}: {value} non è un dominio (per esempio gitlab.esempio.it o .esempio.it)")
+    return name
 
 
 def _empty(field):

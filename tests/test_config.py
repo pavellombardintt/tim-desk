@@ -73,6 +73,21 @@ async def test_a_network_that_is_not_an_address_range_is_refused_and_nothing_is_
     assert after.json()["shared"]["level1"]["gateway"] == ""
 
 
+async def test_domains_pasted_as_addresses_are_saved_as_names_and_what_is_not_a_name_is_refused(desk):
+    domains = ["https://GitLab.example.test/", "http://kibana.example.test:5601/app/discover", ".example.test"]
+    async with desk.unlocked_browser() as browser:
+        saved = await browser.put("/api/config", json={"shared": {"level1": {"domains": domains}}}, headers=POST)
+        config = (await browser.get("/api/config")).json()
+        wrong = await browser.put(
+            "/api/config", json={"shared": {"level2": {"domains": ["gitlab example"]}}}, headers=POST
+        )
+
+    assert saved.status_code == 200
+    assert config["shared"]["level1"]["domains"] == ["gitlab.example.test", "kibana.example.test", ".example.test"]
+    assert wrong.status_code == 400
+    assert wrong.json()["error"].startswith("2° livello · Domini: gitlab example non è un dominio")
+
+
 async def test_a_kubernetes_cluster_that_is_not_name_project_location_cluster_is_refused(desk):
     async with desk.unlocked_browser() as browser:
         r = await browser.put(

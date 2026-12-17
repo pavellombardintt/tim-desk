@@ -346,13 +346,20 @@ async function importShared(input) {
   } catch (e) { S.cfgErr = e.message; }
   render();
 }
-const PLACEHOLDER = { networks: "uno per riga, per esempio 10.0.0.0/8", clusters: "uno per riga: nome=progetto/location/cluster" };
+const PLACEHOLDER = { networks: "uno per riga, per esempio 10.0.0.0/8", clusters: "uno per riga: nome=progetto/location/cluster",
+  domains: "uno per riga, per esempio gitlab.esempio.it o .esempio.it" };
 function fieldHtml(f) {
   const id = `f-${f.path}`, v = esc(S.draft[f.path] ?? ""), req = f.mandatory ? ` <span class="warn small">obbligatorio</span>` : "";
   const input = f.kind === "text" ? `<input id="${id}" data-path="${f.path}" value="${v}" autocomplete="off">`
     : `<textarea id="${id}" data-path="${f.path}" rows="3" placeholder="${PLACEHOLDER[f.kind] || "uno per riga"}">${v}</textarea>`;
-  return `<label class="field"><span class="small dim">${esc(f.label)}${req}</span>${input}</label>`;
+  const help = LEVEL_HELP[f.kind] ? `<span class="small faint">${LEVEL_HELP[f.kind]}</span>` : "";
+  return `<label class="field"><span class="small dim">${esc(f.label)}${req}</span>${input}${help}</label>`;
 }
+// What the domains and networks of a level are for: the TIM Desk profiles' PAC and the immediate 503 of a level down.
+const LEVEL_HELP = {
+  domains: "I nomi che si raggiungono solo con questo livello su, senza <code>https://</code>: un nome (<code>gitlab.esempio.it</code>) o un dominio con tutti i nomi sotto (<code>.esempio.it</code>). Il profilo TIM Desk dei browser li manda al Desk; con il livello giù la corsia utente risponde subito 503.",
+  networks: "Gli indirizzi che si raggiungono solo con questo livello su, come reti (<code>10.81.0.0/16</code>): per gli host chiamati per indirizzo, come l'endpoint di un cluster. Con il livello giù la corsia utente risponde subito 503.",
+};
 function accesso() {
   if (!S.config) return `<div class="card pad dim">${S.cfgErr ? esc(S.cfgErr) : "Caricamento…"}</div>`;
   const part = (p, title, note) => {
