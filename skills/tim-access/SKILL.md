@@ -1,12 +1,13 @@
 ---
-name: evo-access-v2
-description: "Reach the TIM collaudo (evo) network through the agent lane of TIM Desk (127.0.0.1:8480), with no VM: live calls to evo Wonderful services and evo Kibana / Elasticsearch, every request decided by the Desk's guard. Use when a check needs evo logs or a live evo request and TIM Desk is running."
+name: tim-access
+description: "Reach the TIM network through the agent lane of TIM Desk (127.0.0.1:8480), with no VM: live calls to the Wonderful services and Kibana / Elasticsearch of collaudo (evo), produzione (green) only with the user's confirmation, every request decided by the Desk's guard. Use when a check needs TIM logs or a live TIM request and TIM Desk is running; other skills (trace-request, ...) build on its scripts."
 ---
 
 TIM Desk is a container on this PC that holds the two TIM VPNs (the 1st and the 2nd level) and gcloud. The coding
 agent reaches the TIM network only through its **agent lane**, `http://127.0.0.1:8480`, where the Desk's **guard**
 decides on every request; these scripts are thin HTTP clients of it, with the interface of the `evo-access` (v1)
-scripts. The guard and its host lists live in the Desk, in the user's configuration: no script can bypass them.
+scripts, so a skill written for v1 moves here by changing the path. The guard and its host lists live in the Desk,
+in the user's configuration: no script can bypass them.
 
 ## Rules
 

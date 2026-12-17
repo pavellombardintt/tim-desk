@@ -11,7 +11,7 @@
 #                     %LOCALAPPDATA%\tim-desk\browsers and a data: PAC sending only the levels' domains and 10.* to the
 #                     user lane, with a Start menu shortcut. The everyday profiles, the Chrome policies and the system
 #                     proxy are never touched.
-#   skills            the agent's skills of this repo (skills\, such as evo-access-v2) copied into ~\.copilot\skills,
+#   skills            the agent's skills of this repo (skills\, such as tim-access) copied into ~\.copilot\skills,
 #                     replacing the copies already there; the other skills (evo-access v1 included) are untouched
 # git and the browsers read %LOCALAPPDATA%\tim-desk\config.json; kube asks the running Desk.
 # -Remove lists what is set up on this PC (also what the prototype's version set), lets you tick what to remove and

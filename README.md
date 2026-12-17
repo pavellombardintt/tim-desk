@@ -75,7 +75,7 @@ tokens) is Desk configuration, never code.
     starts, and the system proxy is Zscaler's: the everyday profiles, the Chrome policies and the system proxy are
     never touched. With the Desk off, TIM sites give a proxy error and the rest works. A domain added later needs
     the profile set up again.
-  - `skills`: the agent's skills of `skills\` (today `evo-access-v2`) copied into `~\.copilot\skills`, replacing the
+  - `skills`: the agent's skills of `skills\` (today `tim-access`) copied into `~\.copilot\skills`, replacing the
     copies already there; a folder of the same name that is not a skill stops it. The other skills, `evo-access` (v1)
     included, are untouched.
 
@@ -85,7 +85,7 @@ tokens) is Desk configuration, never code.
 - `scripts/host-helper.ps1`: the helper on the host, started by `start-desk.ps1` and ending with it: it takes the
   page's Client sull'host jobs from the Desk (`GET /host/work`, `POST /host/work/<id>`, with the page key as a Bearer
   token, read with `podman exec` and again after Rigenera) and runs `desk-clients.ps1` in its own console.
-- `skills/evo-access-v2/`: the agent's skill on top of the agent lane (see Agent lane below), installed by
+- `skills/tim-access/`: the agent's skill on top of the agent lane (see Agent lane below), installed by
   `desk-clients.ps1`.
 
 ## Build
@@ -329,7 +329,7 @@ never the values. The prototype's `desk.env` is gone: its values are this config
   refusal or of a host not reached), never bodies,
   under the **corsia agente** filter, on by default.
 
-The skill **`evo-access-v2`** (`skills/evo-access-v2`, installed by `desk-clients.ps1` › `skills`) gives the agent
+The skill **`tim-access`** (`skills/tim-access`, installed by `desk-clients.ps1` › `skills`) gives the agent
 `http.ps1`, `kib.ps1` and `status.ps1` with the names, parameters and outputs of the `evo-access` (v1) scripts,
 talking HTTP to `8480` only, with one error per verdict and no retries; its `SKILL.md` states the agent's rules. The
 v1 skill is untouched. The Kibana credential and the masking of secrets come with issue #8: until then Kibana

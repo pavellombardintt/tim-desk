@@ -76,13 +76,13 @@ comes from the host (the wrapper's window shows `host-helper` lines).
 9. **Rimuovi…**: removing the browser profiles and kube from the page leaves the everyday profiles and the other
    kube contexts as they were; Configurazione and secrets stay.
 
-## Agent lane and evo-access-v2 (issue #7)
+## Agent lane and tim-access (issue #7)
 
 With the image rebuilt, the hosts of collaudo filled in Configurazione (the evo Wonderful services with their path
 prefixes) with its Kibana host, the Desk started, both levels up, and `skills` set up from Client sull'host. The VM
 `TIM` stays off: the 1st level takes one session per user.
 
-1. **status**: `status.ps1` of `~\.copilot\skills\evo-access-v2` lists the Desk up, both levels with since when and
+1. **status**: `status.ps1` of `~\.copilot\skills\tim-access` lists the Desk up, both levels with since when and
    gcloud, and the hosts of collaudo and produzione.
 2. **evo call**: `http.ps1 -Url https://<wf-* evo host>/<path> -Headers @{ transactionid = 'COPILOT-check-1' }` gets
    the service's answer; the Registro, under **corsia agente**, has the row with `allow` and the status, no body.

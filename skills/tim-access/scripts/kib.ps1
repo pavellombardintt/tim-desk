@@ -10,7 +10,7 @@ param(
 . (Join-Path $PSScriptRoot 'lane.ps1')
 $kibana = "$((Get-DeskStatus).environments.collaudo.kibana)".Trim()
 if (-not $kibana) {
-    throw "evo-access-v2: nella configurazione di TIM Desk non c'è l'host di Kibana collaudo: chiedi all'utente di scriverlo in Configurazione"
+    throw "tim-access: nella configurazione di TIM Desk non c'è l'host di Kibana collaudo: chiedi all'utente di scriverlo in Configurazione"
 }
 $base = if ($kibana -match '^[a-z]+://') { $kibana.TrimEnd('/') } else { "https://$kibana" }
 if ($Es) {
