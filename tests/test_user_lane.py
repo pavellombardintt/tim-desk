@@ -3,6 +3,8 @@ import asyncio
 import httpx
 import pytest
 
+from tim_desk.levels import LevelFailed
+
 ORIGIN = "http://127.0.0.1:8479"
 POST = {"Origin": ORIGIN}
 SHARED = {
@@ -201,6 +203,18 @@ async def test_kube_token_is_503_without_a_gcloud_login(desk):
     assert r.status_code == 503
     assert "gcloud" in r.text
     assert "gcloud_token" not in desk.levels.names()
+
+
+async def test_an_expired_kube_token_marks_gcloud_as_expired_on_the_page(desk):
+    await _connetti(desk)
+    desk.levels.tokens.append(LevelFailed("Reauthentication failed"))
+
+    r = await desk.user_lane.get("/kube/token")
+    async with desk.unlocked_browser() as browser:
+        connection = (await browser.get("/api/connection")).json()
+
+    assert r.status_code == 503
+    assert connection["levels"]["gcloud"]["state"] == "expired"
 
 
 async def test_each_configured_cluster_gets_a_tcp_forward_from_8482_to_its_endpoint(desk):

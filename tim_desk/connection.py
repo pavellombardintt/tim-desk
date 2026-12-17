@@ -17,7 +17,7 @@ LEVELS = ("level1", "level2", "gcloud")
 LEVEL_LABELS = {"level1": "1° livello", "level2": "2° livello"}
 # The Connetti step each level's login answers.
 _LOGIN_STEP = {"level1": "otp1", "level2": "level2"}
-DOWN, CONNECTING, UP = "down", "connecting", "up"
+DOWN, CONNECTING, UP, EXPIRED = "down", "connecting", "up", "expired"
 PSK, PASSWORD = "PSK_1_LIVELLO", "PASSWORD_2_LIVELLO"
 # What the gcloud login reaches: its proxy is the one the corporate PAC gives for Google's APIs.
 GOOGLE_APIS = "https://oauth2.googleapis.com/"
@@ -68,6 +68,26 @@ class Connection:
 
     def is_up(self, level):
         return self._state[level]["state"] == UP
+
+    async def check_gcloud(self):
+        """Asks gcloud for a token while its login is up: a refresh Google refuses means the login expired. Not with
+        the 1st level down, the only way to Google's APIs: a login still good would look expired."""
+        since = self._state["gcloud"]["since"]
+        if not self.is_up("gcloud") or not self.is_up("level1"):
+            return
+        try:
+            await self._levels.gcloud_token(https_proxy=self._pac.https_proxy(GOOGLE_APIS))
+        except LevelFailed as e:
+            self.expire_gcloud(str(e), since)
+
+    def expire_gcloud(self, error, since):
+        """Marks expired the gcloud login that was up since `since`; a login done again in the meantime stays."""
+        state = self._state["gcloud"]
+        if state["state"] != UP or state["since"] != since:
+            return
+        self._state["gcloud"] = {**state, "state": EXPIRED, "error": error}
+        self._changed()
+        self._registro.add(DESK, f"gcloud: login scaduto ({error})")
 
     def down_level_for(self, host):
         """The level the host needs that is down ("level1" before "level2"), by the levels' domains and networks of

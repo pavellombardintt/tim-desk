@@ -86,7 +86,9 @@ async def main():
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, on_signal)
 
+    watch = asyncio.create_task(desk.watch_gcloud())
     await asyncio.gather(*(s.serve() for s in servers))
+    watch.cancel()
     log.info("listeners closed, stopping the levels")
     try:
         await asyncio.wait_for(desk.stop(), LEVELS_STOP_TIMEOUT)

@@ -298,3 +298,20 @@ async def test_status_says_when_the_gcloud_login_has_expired(desk):
 
     assert r.json()["gcloud"]["state"] == "expired"
     assert "Reauthentication failed" in r.json()["gcloud"]["error"]
+
+
+async def test_the_page_shows_gcloud_as_expired_after_the_status_check(desk):
+    await _connetti(desk)
+    desk.levels.tokens.append(LevelFailed("Reauthentication failed"))
+
+    async with desk.unlocked_browser() as browser:
+        async with desk.event_stream(browser) as stream:
+            assert (await stream.next())[0] == "rows"
+
+            await desk.agent_lane.get("/status")
+            event, connection = await stream.next()
+            assert (await stream.next())[0] == "registro"
+
+    assert event == "collegamento"
+    assert connection["levels"]["gcloud"]["state"] == "expired"
+    assert "Reauthentication failed" in connection["levels"]["gcloud"]["error"]

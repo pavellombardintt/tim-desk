@@ -17,13 +17,11 @@ import httpx
 from starlette.requests import Request
 
 from tim_desk.configuration import ENVIRONMENTS
-from tim_desk.connection import GOOGLE_APIS, LEVEL_LABELS, LEVELS, UP
+from tim_desk.connection import LEVEL_LABELS, LEVELS
 from tim_desk.guard import ALLOW, CONFIRM, DENY, decide
-from tim_desk.levels import LevelFailed
 from tim_desk.registro import AGENT_LANE
 
 OFFLINE = "offline"
-EXPIRED = "expired"
 VERDICT = "x-desk-verdict"
 # The Desk reached no exit for the host: the request did not leave, or left with no answer.
 UNREACHABLE = "x-desk-unreachable"
@@ -51,11 +49,9 @@ class _Answer:
 
 
 class AgentLane:
-    def __init__(self, *, connection, configuration, levels, pac, upstreams, proxied, registro, clock, own_hosts):
+    def __init__(self, *, connection, configuration, upstreams, proxied, registro, clock, own_hosts):
         self._connection = connection
         self._configuration = configuration
-        self._levels = levels
-        self._pac = pac
         self._upstreams = upstreams
         self._proxied = proxied  # proxy URL -> transport through that corporate proxy
         self._via = {}
@@ -134,19 +130,13 @@ class AgentLane:
         return self._via[proxy]
 
     async def _status(self):
+        # Up since the login, but Google may want it again: only gcloud knows.
+        await self._connection.check_gcloud()
         levels = self._connection.snapshot()["levels"]
         environments = self._configuration.read()["shared"]["environments"]
-        gcloud = levels["gcloud"]
-        if gcloud["state"] == UP:
-            # Up since the login, but Google may want it again: only gcloud knows.
-            try:
-                await self._levels.gcloud_token(https_proxy=self._pac.https_proxy(GOOGLE_APIS))
-            except LevelFailed as e:
-                gcloud = {**gcloud, "state": EXPIRED, "error": str(e)}
         return {
             "container": {"state": "up"},
             **{k: levels[k] for k in LEVELS},
-            "gcloud": gcloud,
             "environments": {e: environments[e] for e in ENVIRONMENTS},
         }
 

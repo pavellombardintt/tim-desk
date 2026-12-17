@@ -180,6 +180,7 @@ class Harness:
     page_app: object
     stop: Callable[[], Awaitable[None]]  # what __main__ does on SIGTERM, once the listeners are closed
     closing: Callable[[], None]  # what __main__ does on SIGTERM first: the long requests end, the listeners can close
+    watch_gcloud: Callable[..., Awaitable[None]]  # the gcloud check __main__ runs every few minutes
 
     def through_user_lane(self, **kwargs):
         """A client that has the user lane as its proxy, as git or Postman on the host."""
@@ -308,5 +309,5 @@ async def desk(tmp_path, desk_config):
         yield Harness(
             levels, upstreams, network, clock, page, agent, user, _port(lane),
             {port: _port(server) for port, server in forwards.items()}, tmp_path, new_browser, d.page, d.stop,
-            d.closing,
+            d.closing, d.watch_gcloud,
         )  # fmt: skip

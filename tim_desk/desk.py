@@ -1,6 +1,8 @@
 """The Desk: the page and the agent lane (ASGI) and the user lane with its forwards (TCP), over the levels supervisor,
 the TIM upstreams, the network and the clock."""
 
+import asyncio
+import logging
 from dataclasses import dataclass
 
 import httpx
@@ -24,6 +26,10 @@ from tim_desk.user_lane import UserLane
 PAGE_PORT = 8479
 AGENT_LANE_PORT = 8480
 USER_LANE_PORT = 8481
+# How often the Desk asks gcloud whether its login still holds, so that the page shows an expiry nobody ran into.
+GCLOUD_CHECK = 300
+
+log = logging.getLogger("tim_desk")
 
 
 @dataclass
@@ -45,6 +51,15 @@ class Desk:
 
     async def stop(self):
         await self.connection.stop()
+
+    async def watch_gcloud(self, every=GCLOUD_CHECK):
+        """Until cancelled: every `every` seconds, the gcloud check of the Collegamento."""
+        while True:
+            await asyncio.sleep(every)
+            try:
+                await self.connection.check_gcloud()
+            except Exception:
+                log.exception("the gcloud check failed")
 
 
 def create_desk(
@@ -88,9 +103,8 @@ def create_desk(
         page=RequestLog(page, "page"),
         agent_lane=RequestLog(
             AgentLane(
-                connection=connection, configuration=configuration, levels=levels, pac=pac, upstreams=upstreams,
-                proxied=proxied, registro=registro, clock=clock,
-                own_hosts=own_hosts if own_hosts is not None else guard.own_hosts(),
+                connection=connection, configuration=configuration, upstreams=upstreams, proxied=proxied,
+                registro=registro, clock=clock, own_hosts=own_hosts if own_hosts is not None else guard.own_hosts(),
             ),
             "agent lane",
         ),  # fmt: skip

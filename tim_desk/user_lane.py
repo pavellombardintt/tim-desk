@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 
 from tim_desk.configuration import kube_clusters
-from tim_desk.connection import GOOGLE_APIS, LEVEL_LABELS
+from tim_desk.connection import GOOGLE_APIS, LEVEL_LABELS, UP
 from tim_desk.levels import LevelFailed
 from tim_desk.registro import USER_LANE
 
@@ -239,12 +239,14 @@ class UserLane:
         await _reply(writer, 200, json.dumps(body), "application/json")
 
     async def _gcloud(self, ask, **settings):
-        if not self._connection.is_up("gcloud"):
+        gcloud = self._connection.snapshot()["levels"]["gcloud"]
+        if gcloud["state"] != UP:
             raise _Refused(503, "TIM Desk: gcloud non collegato: fai il login gcloud da Collegamento\n",
                            "503 gcloud non collegato")  # fmt: skip
         try:
             return await ask(https_proxy=self._pac.https_proxy(GOOGLE_APIS), **settings)
         except LevelFailed as e:
+            self._connection.expire_gcloud(str(e), gcloud["since"])
             raise _Refused(503, f"TIM Desk: gcloud non risponde: {e}\n", f"503 gcloud: {e}") from None
 
     async def _cluster(self, port):

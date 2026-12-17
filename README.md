@@ -216,7 +216,9 @@ you. **Scollega** logs off the 2nd level, then closes the 1st, and leaves the De
 rejections and the killed session are Desk events in the Registro. On SIGTERM (Arresta) the Desk does the same as
 Scollega before exiting. The page says "2° livello"; Ivanti appears only in technical details and events.
 
-Drops, Ricollega and the gcloud expiry come with issue #11.
+Drops and Ricollega of the 1st and 2nd level come with issue #11. The gcloud login is checked every 5 minutes (and at
+each agent-lane `/status` and kubectl token): when Google refuses its refresh the light turns yellow, "scaduto", and
+**Ricollega** asks a new Google link and code, as Connetti does, leaving the levels up.
 
 ## Configurazione guidata
 
@@ -304,8 +306,8 @@ never the values. The prototype's `desk.env` is gone: its values are this config
   guard allows it and the level the host needs is up; the answer comes back as the host gave it, no redirects
   followed. It leaves as the user lane's requests do: the corporate PAC's exits in order, `DIRECT` as the last.
 - `GET /status`: the container, the 1st level, the 2nd level and the gcloud login (state, since when, address or
-  account; gcloud is asked for a token, so an expired login shows as `expired` with gcloud's error), and the hosts
-  and Kibana host of collaudo and produzione.
+  account; gcloud is asked for a token, so an expired login shows as `expired` with gcloud's error and updates the
+  page), and the hosts and Kibana host of collaudo and produzione.
 - The guard, in order: a loopback or container destination (`localhost`, `127.*` in any spelling, `::1`, `0.0.0.0`,
   `host.containers.internal`, the container's own name and addresses) is denied on any port, before any other rule;
   only `https://` passes; a host of

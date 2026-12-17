@@ -1,6 +1,8 @@
+import asyncio
+
 import httpx
 
-from tim_desk.levels import KilledSession, Level2Rejected, Level2Up, XauthRejected
+from tim_desk.levels import KilledSession, Level2Rejected, Level2Up, LevelFailed, XauthRejected
 
 ORIGIN = "http://127.0.0.1:8479"
 POST = {"Origin": ORIGIN}
@@ -173,6 +175,28 @@ async def test_the_gcloud_login_can_be_skipped(desk):
     assert skipped["step"] is None
     assert _states(skipped) == {"level1": "up", "level2": "up", "gcloud": "down"}
     assert desk.levels.names()[-1] == "gcloud_login_cancel"
+
+
+async def test_the_gcloud_check_marks_an_expired_login_and_ricollega_asks_a_new_google_link(desk):
+    async with desk.unlocked_browser() as browser:
+        await _connected(browser)
+        desk.levels.tokens.append(LevelFailed("Reauthentication failed"))
+        watch = asyncio.create_task(desk.watch_gcloud(every=0))
+        try:
+            while (expired := (await browser.get("/api/connection")).json())["levels"]["gcloud"]["state"] == "up":
+                await asyncio.sleep(0)
+        finally:
+            watch.cancel()
+        desk.levels.calls.clear()
+        again = await _post(browser, "connect")
+        up = await _post(browser, "step", {"code": "4/nuovo"})
+        rows = await _registro(browser)
+
+    assert expired["levels"]["gcloud"]["state"] == "expired"
+    assert "gcloud: login scaduto (Reauthentication failed)" in rows
+    assert again["step"] == {"name": "gcloud", "url": desk.levels.gcloud_url}
+    assert _states(up) == {"level1": "up", "level2": "up", "gcloud": "up"}
+    assert desk.levels.names() == ["gcloud_login_start", "gcloud_login_finish"]
 
 
 async def test_scollega_closes_the_2nd_level_then_the_1st(desk):

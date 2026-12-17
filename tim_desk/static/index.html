@@ -50,6 +50,7 @@ input[type=checkbox] { width: auto; flex: none; accent-color: var(--accent); }
 .dot.up { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 .dot.connecting { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); animation: pulse 1s infinite; }
 .dot.down { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+.dot.expired { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
 @keyframes pulse { 50% { opacity: .35; } }
 .notice { background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-sm); padding: 8px 12px; }
 .brand { font-weight: 700; font-size: 16px; letter-spacing: .02em; } .brand b { color: var(--accent); }
@@ -156,6 +157,7 @@ function lightText(k) {
   if (!l) return k === "gcloud" ? "non collegato" : "spento";
   if (l.state === "up") return since(l.since) + (l.account ? ` · ${esc(l.account)}` : "");
   if (l.state === "connecting") return k === "gcloud" ? "login in corso…" : "in collegamento…";
+  if (l.state === "expired") return `scaduto${l.error ? ` · ${esc(l.error)}` : ""}`;
   return k === "gcloud" ? "non collegato" : "spento";
 }
 function lightState(k) {
@@ -272,8 +274,8 @@ function layerAction(k) {
   if (S.container !== "up" || !S.conn) return "";
   const step = S.conn.step, tech = `<div class="small faint" style="margin-top:6px">${TECH[k]()}</div>`;
   if (step && STEP_LEVEL[step.name] === k) return stepFields(step) + tech;
-  if (!step && k === nextLevel() && level(k).state === "down")
-    return `<button class="primary" onclick="connAction('connect')" ${S.connBusy ? "disabled" : ""}>Connetti</button>` + tech;
+  if (!step && k === nextLevel() && ["down", "expired"].includes(level(k).state))
+    return `<button class="primary" onclick="connAction('connect')" ${S.connBusy ? "disabled" : ""}>${level(k).state === "expired" ? "Ricollega" : "Connetti"}</button>` + tech;
   return tech;
 }
 const collegamento = () => {
