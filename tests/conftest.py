@@ -20,13 +20,16 @@ PAGE_ORIGIN = f"http://127.0.0.1:{PAGE_PORT}"
 
 class FakeLevels:
     """Stands in for the levels supervisor: no strongSwan, no openconnect, no gcloud. Both levels start down; each
-    login goes up unless a test queues another outcome (an exception of `tim_desk.levels`, or a result)."""
+    login and each free check goes well unless a test queues another outcome (an exception of `tim_desk.levels`, or a
+    result)."""
 
     def __init__(self):
         self.calls = []
         self.level1 = deque()
         self.level2 = deque()
         self.gcloud = deque()
+        self.level1_checks = deque()
+        self.level2_checks = deque()
         self.gcloud_url = "https://accounts.google.com/o/oauth2/auth?client_id=prova"
 
     def names(self):
@@ -38,6 +41,14 @@ class FakeLevels:
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
+
+    async def level1_check(self, **settings):
+        self.calls.append(("level1_check", settings))
+        return self._outcome(self.level1_checks, None)
+
+    async def level2_check(self, **settings):
+        self.calls.append(("level2_check", settings))
+        return self._outcome(self.level2_checks, None)
 
     async def level1_up(self, **settings):
         self.calls.append(("level1_up", settings))

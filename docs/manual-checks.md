@@ -31,3 +31,19 @@ inside the container, `/var/log/charon.log`.
    reached") shows no session left.
 10. **Arresta**: with both levels up, **Arresta TIM Desk**: the container stops within 30 s, the log shows the
     openconnect logoff before the 1st level closes, and the next Connetti does not meet "Session limit reached".
+
+## Configurazione guidata (issue #21)
+
+1. **Gateway that does not resolve**: in the guided setup, with a wrong 1st level gateway (for example a typo),
+   Continua on **1° livello** says "Verifica del 1° livello non riuscita: il nome … non si risolve" and shows no OTP
+   field. With the right gateway the OTP field appears and the level comes up.
+2. **Server not answering on 443**: with the 1st level up and a wrong 2nd level server (an address that does not
+   answer), Continua on **2° livello** says "… non risponde sulla porta 443" and shows no OTP field. With the right
+   server the password and OTP fields appear.
+3. **Rejection on the spot**: a wrong OTP on the 1st level (or the VM `TIM` connected) keeps the setup on the step
+   with the XAuth message, an empty OTP field and **Riprova**; a right OTP then brings the level up without a new
+   free check.
+4. **Kibana**: Kibana collaudo with the right API key passes (the secret's last use is set); with a wrong key it says
+   "rifiutato" (401). If the TIM CA is not trusted in the container the step says "certificato non riconosciuto".
+5. **Da rifare**: with both levels up, Indietro to the PSK, cambia, Continua: the 1° livello step says the check
+   must be redone; Continua closes the 2nd and the 1st level (Registro: "… giù (dati cambiati)") and asks a new OTP.

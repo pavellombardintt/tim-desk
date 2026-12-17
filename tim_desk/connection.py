@@ -5,6 +5,8 @@ was rejected. The Desk never brings a level up on its own."""
 import asyncio
 import contextlib
 import copy
+import hashlib
+import json
 
 from tim_desk.configuration import FIELDS
 from tim_desk.desk_secrets import SecretError
@@ -12,6 +14,9 @@ from tim_desk.levels import Level2Rejected, LevelFailed, XauthRejected
 from tim_desk.registro import DESK
 
 LEVELS = ("level1", "level2", "gcloud")
+LEVEL_LABELS = {"level1": "1° livello", "level2": "2° livello"}
+# The Connetti step each level's login answers.
+_LOGIN_STEP = {"level1": "otp1", "level2": "level2"}
 DOWN, CONNECTING, UP = "down", "connecting", "up"
 PSK, PASSWORD = "PSK_1_LIVELLO", "PASSWORD_2_LIVELLO"
 # What the gcloud login reaches: its proxy is the one the corporate PAC gives for Google's APIs.
@@ -47,6 +52,7 @@ class Connection:
         self._pac = pac
         self._clock = clock
         self._state = {k: {"state": DOWN, "since": None} for k in LEVELS}
+        self._used = {}  # level -> fingerprint of the data it came up with
         self._step = None
         self._error = None
         self._password_rejected = False
@@ -60,6 +66,14 @@ class Connection:
             "pac": self._pac.status(),
         }
 
+    def is_up(self, level):
+        return self._state[level]["state"] == UP
+
+    def checked(self, level):
+        """The level is up with the data the configuration and the secrets hold now: changing any of it (gateway, PSK,
+        password, …) makes its check stale."""
+        return self.is_up(level) and self._used.get(level) == self._fingerprint(level)
+
     # ---- the page's actions ----
 
     async def connect(self):
@@ -71,28 +85,61 @@ class Connection:
 
     async def submit(self, given):
         async with self._busy():
+            await self._submit(given)
+
+    async def level_login(self, level, given):
+        """One level's login on its own, for the guided setup: after a rejection Connetti has dropped its step, and
+        this asks it again on the spot. Returns the error to show, or None once the level is up with its data."""
+        async with self._busy():
             if self._step is None:
-                raise StepError("Nessun passo in attesa: premi Connetti")
-            name = self._step["name"]
-            if name == "psk":
-                self._save(PSK, _text(given, "psk", "Scrivi la PSK del 1° livello"))
                 self._error = None
+                self._settings()
                 await self._next_step()
-            elif name == "otp1":
-                await self._level1(_text(given, "otp", "Scrivi l'OTP del 1° livello"))
-            elif name == "level2":
-                password = given.get("password") if isinstance(given.get("password"), str) else ""
-                await self._level2(_text(given, "otp", "Scrivi l'OTP del 2° livello"), password)
-            elif name == "gcloud" and given.get("skip"):
-                self._step = self._error = None
-                await self._levels.gcloud_login_cancel()
-            elif name == "gcloud":
-                await self._gcloud(_text(given, "code", "Incolla il codice che Google ti mostra"))
+            if not self._step or self._step["name"] != _LOGIN_STEP[level]:
+                raise StepError(f"Il {LEVEL_LABELS[level]} non può chiedere l'OTP adesso")
+            await self._submit(given)
+            return None if self.checked(level) else self._error or f"Il {LEVEL_LABELS[level]} non è salito"
+
+    async def _submit(self, given):
+        if self._step is None:
+            raise StepError("Nessun passo in attesa: premi Connetti")
+        name = self._step["name"]
+        if name == "psk":
+            self._save(PSK, _text(given, "psk", "Scrivi la PSK del 1° livello"))
+            self._error = None
+            await self._next_step()
+        elif name == "otp1":
+            await self._level1(_text(given, "otp", "Scrivi l'OTP del 1° livello"))
+        elif name == "level2":
+            password = given.get("password") if isinstance(given.get("password"), str) else ""
+            await self._level2(_text(given, "otp", "Scrivi l'OTP del 2° livello"), password)
+        elif name == "gcloud" and given.get("skip"):
+            self._step = self._error = None
+            await self._levels.gcloud_login_cancel()
+        elif name == "gcloud":
+            await self._gcloud(_text(given, "code", "Incolla il codice che Google ti mostra"))
 
     async def close(self):
         """Scollega: the 2nd level, then the 1st; the Desk stays up."""
         async with self._busy():
             await self._close("Scollega")
+
+    async def free_check(self, level):
+        """The check before a level's OTP, which costs no PingID code: the 1st level gateway's name resolves, the 2nd
+        level server answers on 443 through the 1st level. A level up with data changed since is closed first (the 1st
+        with the 2nd on it). Raises LevelFailed when the check fails."""
+        async with self._busy():
+            s = self._settings()
+            if self.checked(level):
+                return
+            if level == "level2" and not self.checked("level1"):
+                raise StepError("Prima il 1° livello")
+            if self._state[level]["state"] != DOWN:
+                await self._close("dati cambiati", ("level2", "level1") if level == "level1" else ("level2",))
+            if level == "level1":
+                await self._levels.level1_check(gateway=s["gateway"])
+            else:
+                await self._levels.level2_check(server=s["server"])
 
     async def stop(self):
         """On SIGTERM: whatever is in course, log off the 2nd level, then close the 1st."""
@@ -133,6 +180,7 @@ class Connection:
             self._stop_at("level1", f"Il 1° livello non è salito: {e}", f"1° livello non collegato: {e}")
             return
         self._set("level1", UP, address=up.address)
+        self._used["level1"] = self._fingerprint("level1")
         self._secrets.mark_used(PSK, None)
         self._registro.add(DESK, f"1° livello su ({up.address})")
         if s["pac_url"]:
@@ -174,6 +222,7 @@ class Connection:
         self._secrets.mark_used(PASSWORD, None)
         self._password_rejected = False
         self._set("level2", UP)
+        self._used["level2"] = self._fingerprint("level2")
         self._registro.add(DESK, "2° livello su (Ivanti)")
         if up.killed:
             opened = f"aperta {_ago(self._clock.now() - up.killed.opened_at)}, " if up.killed.opened_at else ""
@@ -195,11 +244,12 @@ class Connection:
         self._registro.add(DESK, f"gcloud: login fatto come {account}")
         self._step = None
 
-    async def _close(self, why):
+    async def _close(self, why, levels=("level2", "level1")):
         if self._step and self._step["name"] == "gcloud":
             await self._levels.gcloud_login_cancel()
         self._step = self._error = None
-        for level, label in (("level2", "2° livello"), ("level1", "1° livello")):
+        for level in levels:
+            label = LEVEL_LABELS[level]
             was = self._state[level]["state"]
             await getattr(self._levels, f"{level}_down")()
             self._set(level, DOWN)
@@ -224,6 +274,8 @@ class Connection:
 
     def _set(self, level, state, **more):
         self._state[level] = {"state": state, "since": self._clock.now() if state == UP else None, **more}
+        if state != UP:
+            self._used.pop(level, None)
         if state == CONNECTING:
             # The page shows the wait at once; everything else it learns when the action is over.
             self._changed()
@@ -253,6 +305,15 @@ class Connection:
             return self._secrets.reveal(name, None)
         except SecretError:
             return None
+
+    def _fingerprint(self, level):
+        doc = self._configuration.read()
+        shared, matricola = doc["shared"], doc["personal"]["matricola"]
+        if level == "level1":
+            data = [*(shared["level1"][k] for k in ("gateway", "group", "user_domain")), matricola, self._secret(PSK)]
+        else:
+            data = [shared["level2"]["server"], shared["level2"]["pins"], matricola, self._secret(PASSWORD)]
+        return hashlib.sha256(json.dumps(data).encode()).hexdigest()
 
     def _save(self, name, value):
         action = self._secrets.set(name, None, value)

@@ -1,6 +1,7 @@
 """The levels supervisor: owns the 1st level (strongSwan), the 2nd level (openconnect --protocol=pulse, Ivanti) and the
-gcloud login inside the container. It only runs one login or one logoff when asked, and says how it went; the steps of
-Connetti are the Desk's (`connection.py`). In the tests a fake stands in for it, with the same methods and answers.
+gcloud login inside the container. It only runs one login, one logoff or one free check (of the guided setup) when
+asked, and says how it went; the steps of Connetti are the Desk's (`connection.py`). In the tests a fake stands in for
+it, with the same methods and answers.
 
 Not covered by the tests: checked by hand on the TIM network (docs/manual-checks.md)."""
 
@@ -29,6 +30,7 @@ LEVEL1_TIMEOUT = 30
 LEVEL2_TIMEOUT = 90
 LOGOFF_WAIT = 7  # each level gets this much (plus 2 s) to close on SIGTERM, within the 20 s __main__ gives them
 GCLOUD_TIMEOUT = 60
+CHECK_TIMEOUT = 10  # the free checks of the guided setup, before an OTP
 PROMPT_QUIET = 0.3  # a line ending with ":" and no output after it for this long is openconnect asking
 
 _XAUTH_FAILED = re.compile(r"XAuth authentication of .* failed|after failed XAuth authentication")
@@ -77,6 +79,31 @@ class LevelsSupervisor:
         self._openconnect = None
         self._openconnect_log = None
         self._gcloud = None
+
+    # ---- the free checks, before an OTP is spent ----
+
+    async def level1_check(self, *, gateway):
+        """The 1st level gateway's name resolves."""
+        _check_safe(gateway=gateway)
+        try:
+            await asyncio.wait_for(asyncio.get_running_loop().getaddrinfo(gateway, 500), CHECK_TIMEOUT)
+        except TimeoutError:
+            raise LevelFailed(f"il nome {gateway} non si risolve in {CHECK_TIMEOUT} s") from None
+        except OSError as e:
+            raise LevelFailed(f"il nome {gateway} non si risolve: {e.strerror or e}") from None
+
+    async def level2_check(self, *, server):
+        """The 2nd level server answers on 443, through the 1st level."""
+        _check_safe(server=server)
+        try:
+            _, writer = await asyncio.wait_for(asyncio.open_connection(server, 443), CHECK_TIMEOUT)
+        except TimeoutError:
+            raise LevelFailed(f"{server} non risponde sulla porta 443 in {CHECK_TIMEOUT} s") from None
+        except OSError as e:
+            raise LevelFailed(f"{server} non risponde sulla porta 443: {e.strerror or e}") from None
+        writer.close()
+        with contextlib.suppress(OSError):
+            await writer.wait_closed()
 
     # ---- 1st level: strongSwan, IKEv1 aggressive + XAuth ----
 

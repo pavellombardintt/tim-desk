@@ -137,6 +137,12 @@ _Avoid_: defaults, template
 The part of the configuration that belongs to one user: who they are, their folders, their preferences.
 _Avoid_: user settings
 
+**Guided setup**:
+The page's walk through what the Desk needs, one step at a time, with a check wherever one can be made, ending on
+Collegamento with both levels up; it opens on a first start until completed, and again when mandatory data goes
+missing. Page label: "configurazione guidata".
+_Avoid_: wizard, onboarding
+
 ### Clients
 
 **TIM Desk profile**:

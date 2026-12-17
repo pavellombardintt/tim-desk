@@ -60,7 +60,7 @@ class _OneTimeLinks:
         self._codes = {c: exp for c, exp in self._codes.items() if exp > now}
 
 
-def create_page(*, page_key, registro, events, desk_secrets, configuration, connection, clock, origin):
+def create_page(*, page_key, registro, events, desk_secrets, configuration, connection, guided_setup, clock, origin):
     links = _OneTimeLinks(clock)
     page_html = resources.files("tim_desk").joinpath("static/index.html").read_text(encoding="utf-8")
 
@@ -99,9 +99,25 @@ def create_page(*, page_key, registro, events, desk_secrets, configuration, conn
         return JSONResponse({"rows": registro.rows()})
 
     async def setup(request):
-        # Until nothing mandatory is missing, the page opens on Configurazione.
-        missing = configuration.missing() + desk_secrets.missing()
-        return JSONResponse({"complete": not missing, "missing": missing})
+        # Until the guided setup is completed, and whenever mandatory data is missing, the page opens on it.
+        return JSONResponse(guided_setup.status())
+
+    def setup_action(action):
+        async def endpoint(request):
+            body = await _json(request)
+            try:
+                error = await action(request.path_params, body)
+            except StepError as e:
+                return JSONResponse({"error": str(e)}, status_code=400)
+            except Busy as e:
+                return JSONResponse({"error": str(e)}, status_code=409)
+            # A failed check or a rejection is not a refused request: the step shows it and stays.
+            return JSONResponse({**guided_setup.status(), "error": error})
+
+        return endpoint
+
+    async def setup_complete(params, body):
+        guided_setup.complete()
 
     async def secrets_list(request):
         return JSONResponse({"secrets": desk_secrets.list()})
@@ -213,6 +229,13 @@ def create_page(*, page_key, registro, events, desk_secrets, configuration, conn
             Route("/", index),
             Route("/api/registro", registro_rows),
             Route("/api/setup", setup),
+            Route("/api/setup/complete", setup_action(setup_complete), methods=["POST"]),
+            Route("/api/setup/kibana/{environment}",
+                  setup_action(lambda p, _: guided_setup.kibana(p["environment"])), methods=["POST"]),
+            Route("/api/setup/{level}/check", setup_action(lambda p, _: guided_setup.check(p["level"])),
+                  methods=["POST"]),
+            Route("/api/setup/{level}/login", setup_action(lambda p, b: guided_setup.login(p["level"], b)),
+                  methods=["POST"]),
             Route("/api/config", config_read),
             Route("/api/config", config_change, methods=["PUT"]),
             Route("/api/config/export", config_export),

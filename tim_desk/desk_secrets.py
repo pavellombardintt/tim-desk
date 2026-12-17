@@ -23,7 +23,8 @@ class _Known:
     environments: tuple  # empty for a network secret
 
 
-# The secrets the Desk itself needs: every one is mandatory.
+# The secrets the Desk itself needs: each is "da impostare" until set. Only the network secrets are mandatory for the
+# guided setup; the Kibana ones can be skipped there.
 KNOWN = {
     "PSK_1_LIVELLO": _Known("PSK del 1° livello", ()),
     "PASSWORD_2_LIVELLO": _Known("Password del 2° livello", ()),
@@ -76,14 +77,6 @@ class DeskSecrets:
             "mandatory": known is not None,
             "values": out,
         }
-
-    def missing(self):
-        return [
-            f"Segreto {s['name']}{per_environment(v['environment'])}"
-            for s in self.list()
-            for v in s["values"]
-            if v["missing"]
-        ]
 
     def set(self, name, environment, value, purpose=None):
         """Sets or replaces one value; returns "impostato" or "cambiato"."""

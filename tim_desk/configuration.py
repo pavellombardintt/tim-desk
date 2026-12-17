@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 CONFIG_FILE = "config.json"
+# Not a field of the page's form: set once, at the end of the guided setup.
+GUIDED_SETUP_COMPLETED = ("personal", "guided_setup_completed")
 # Where the wrapper mounts %LOCALAPPDATA%\tim-desk in the container.
 CONFIG_DIR = os.environ.get("TIM_DESK_CONFIG_DIR", "/config")
 # Their hosts come from the configuration; each Desk secret has one value per environment.
@@ -98,18 +100,32 @@ class Configuration:
     def __init__(self, config_dir):
         self._path = Path(config_dir) / CONFIG_FILE
 
-    def read(self):
+    def _stored(self):
         try:
-            stored = json.loads(self._path.read_text(encoding="utf-8"))
+            return json.loads(self._path.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            stored = {}
+            return {}
+
+    def read(self):
+        stored = self._stored()
         doc = {}
         for f in FIELDS:
             value = _get(stored, f.path)
             _put(doc, f.path, _empty(f) if value is None else value)
         return doc
 
+    def guided_setup_completed(self):
+        """When the guided setup was completed, or None."""
+        return _get(self._stored(), GUIDED_SETUP_COMPLETED)
+
+    def mark_guided_setup_completed(self, at):
+        doc = self.read()
+        _put(doc, GUIDED_SETUP_COMPLETED, at)
+        self._write(doc)
+
     def _write(self, doc):
+        if _get(doc, GUIDED_SETUP_COMPLETED) is None and (mark := self.guided_setup_completed()) is not None:
+            _put(doc, GUIDED_SETUP_COMPLETED, mark)
         self._path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path.with_name(self._path.name + ".tmp")
         tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")

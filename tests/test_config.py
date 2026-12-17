@@ -107,28 +107,3 @@ async def test_an_import_that_is_not_a_shared_configuration_is_refused(desk):
     assert r.status_code == 400
     assert config["personal"]["matricola"] == ""
 
-
-async def test_a_first_start_stays_on_configurazione_until_everything_mandatory_is_set(desk):
-    secrets = [
-        ("PSK_1_LIVELLO", None), ("PASSWORD_2_LIVELLO", None), ("KIBANA_API_KEY", "collaudo"),
-        ("PASSWORD_TIM", "produzione"),
-    ]  # fmt: skip
-    async with desk.unlocked_browser() as browser:
-        first = (await browser.get("/api/setup")).json()
-        await browser.post("/api/config/import", json={"shared": SHARED}, headers=POST)
-        for name, environment in secrets[:-1]:
-            await browser.put(f"/api/secrets/{name}", json={"environment": environment, "value": "v"}, headers=POST)
-        almost = (await browser.get("/api/setup")).json()
-        await browser.put("/api/secrets/PASSWORD_TIM", json={"environment": "produzione", "value": "v"}, headers=POST)
-        done = (await browser.get("/api/setup")).json()
-
-    assert first == {
-        "complete": False,
-        "missing": [
-            "1° livello · Gateway", "1° livello · Gruppo", "2° livello · Server", "2° livello · Pin del certificato",
-            "Segreto PSK_1_LIVELLO", "Segreto PASSWORD_2_LIVELLO", "Segreto KIBANA_API_KEY per collaudo",
-            "Segreto PASSWORD_TIM per produzione",
-        ],
-    }  # fmt: skip
-    assert almost == {"complete": False, "missing": ["Segreto PASSWORD_TIM per produzione"]}
-    assert done == {"complete": True, "missing": []}

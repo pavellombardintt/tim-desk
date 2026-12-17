@@ -22,8 +22,11 @@ tokens) is Desk configuration, never code.
     Collegamento and Configurazione; `static/index.html`: the
     page (look and layout of variant D of the base page prototype).
   - `connection.py`: the steps of Connetti and Scollega (see Collegamento below), over the levels supervisor.
+  - `guided_setup.py`: the guided setup (see Configurazione guidata below): which steps are done, the free checks
+    and the logins of the levels, the Kibana test call, the "completed" mark.
   - `levels.py`: the levels supervisor: the 1st level with strongSwan, the 2nd level with
-    `openconnect --protocol=pulse`, the gcloud login; one login or one logoff at a time, as `connection.py` asks.
+    `openconnect --protocol=pulse`, the gcloud login, the free checks before an OTP; one at a time, as
+    `connection.py` asks.
     `container/`: what it needs in the image (charon's configuration, the 2nd level's routing scripts).
   - `pac.py`: the corporate PAC, downloaded at Connetti and read with `pacparser`.
   - `events.py`: what an open page is told as it happens (Registro rows, Collegamento changes), over `/api/stream`.
@@ -180,17 +183,49 @@ Scollega before exiting. The page says "2° livello"; Ivanti appears only in tec
 
 Drops, Ricollega and the gcloud expiry come with issue #11.
 
+## Configurazione guidata
+
+The guided setup (`#/benvenuto`, issue #21) takes the whole page, without the navigation, and walks through what the
+Desk needs, one step at a time, with **Indietro**, **Continua**, **Salta** on the optional steps and **Configura a
+mano** (Configurazione, for this visit) on every step. Each Continua saves what was entered at once, as
+Configurazione does, with its Registro event; a skipped step is just data still missing.
+
+1. **Benvenuto**: what the Desk is, what to keep at hand, the TIM VM disconnected.
+2. **Configurazione condivisa**: **Importa…** shows the file's values for confirmation; **Compila a mano** asks only
+   what the two levels need and the URL of the PAC. Domains, networks and environment hosts come with an import or
+   from Configurazione.
+3. **Matricola**, 4. **PSK del 1° livello**.
+5. **1° livello**: a free check first (the gateway's name resolves), and only then the OTP; 6. **2° livello**: a free
+   check first (the server answers on 443 through the 1st level), then password and OTP, the password saved only
+   once accepted. A failed check asks no OTP, so a typo costs no PingID code. A rejection (XAuth, password or OTP)
+   stays on the step with **Riprova** and a new OTP. A level counts as checked while it is up with the data the
+   configuration and the secrets hold now: going back and changing its data (gateway, PSK, password, matricola, …)
+   makes it "da rifare", and Continua closes it (the 1st with the 2nd) and checks again.
+7. **gcloud**, 8. **Kibana collaudo**, 9. **Kibana produzione**: can be skipped. The Kibana steps make a test call to
+   Kibana's status, from the Desk itself, with the API key (collaudo) or the matricola and `PASSWORD_TIM`
+   (produzione): a pass marks the secret's last use, a 401 its last rejection, a TIM certificate not trusted is
+   reported as such.
+10. **Riepilogo**: ✓ or "saltato" for each step; **Vai al Collegamento** sets the "completed" mark
+    (`personal.guided_setup_completed` in `config.json`) and leaves the levels up: the setup never closes them.
+
+The page opens on it every time until the mark is set, and again, from the first step not done, whenever mandatory
+data is missing (the shared level fields, the matricola, `PSK_1_LIVELLO`, `PASSWORD_2_LIVELLO`): for example after
+a lost `tim-desk-secrets` volume. **Rifai la configurazione guidata** in Configurazione walks it again with the
+values of now; levels already up with them count as checked. `GET /api/setup` says what is done and where to resume;
+`POST /api/setup/{level1|level2}/check`, `…/login`, `/api/setup/kibana/{environment}` and `/api/setup/complete` are
+its actions.
+
 ## Configurazione
 
-The page's Configurazione section is where the Desk is set up; on a first start the page opens there, every time,
-until everything mandatory is set (`GET /api/setup` lists what is missing).
+The page's Configurazione section is where the Desk is set up by hand; on a first start the page opens on the
+guided setup instead (see above).
 
 - **Accesso**: the configuration, in `%LOCALAPPDATA%\tim-desk\config.json` on the host, written only by the page.
   The **shared configuration** (1st level gateway, group, user domain, domains and networks; 2nd level server,
   certificate pins, domains and networks; the URL of the corporate PAC; the hosts and the Kibana host of collaudo and
   produzione) is the same for every colleague;
   the **personal configuration** (matricola, Postman folders, chat folders, chat model) is yours. Mandatory: the 1st
-  level gateway and group, the 2nd level server and at least one pin. Connetti needs the matricola too. **Esporta per un collega** downloads only the
+  level gateway and group, the 2nd level server and at least one pin. Connetti needs the matricola too. **Esporta** downloads only the
   shared part, without secrets or personal data; **Importa…** replaces the shared part with such a file and leaves
   the personal part as it is.
 - **Segreti**: the Desk secrets, in `secrets.json` of the volume `tim-desk-secrets` with the page key: one `0600`
@@ -198,7 +233,8 @@ until everything mandatory is set (`GET /api/setup` lists what is missing).
   produzione); the network secrets have one value, outside environments. Each shows its purpose, when it was set,
   last use and last rejection, with Cambia and Cancella; the mandatory ones not set are "da impostare":
   `PSK_1_LIVELLO` and `PASSWORD_2_LIVELLO` (network), `KIBANA_API_KEY` (collaudo), `PASSWORD_TIM` (produzione,
-  with the matricola, for Kibana green). Other secrets (client secrets, …) are added with a name and a purpose. The
+  with the matricola, for Kibana green); only the two network secrets reopen the guided setup when missing. Other
+  secrets (client secrets, …) are added with a name and a purpose. The
   eye shows a value on the page and hides it again, without any event. Values come only from `8479`, behind the
   page key, never from `8480` or `8481`.
 

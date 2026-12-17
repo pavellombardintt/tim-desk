@@ -95,6 +95,16 @@ textarea { font-family: var(--mono); font-size: 12.5px; resize: vertical; }
 code.value { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 input.otp { font-family: var(--mono); letter-spacing: .3em; font-size: 17px; text-align: center; max-width: 180px; }
 nav .badge { margin-left: auto; font-size: 11px; font-weight: 700; color: #fff; background: var(--warn); border-radius: 999px; padding: 0 7px; }
+.setup { max-width: 780px; margin: 0 auto; padding: 24px 20px 60px; }
+.setup h1 { font-size: 20px; margin: 4px 0 6px; }
+.steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 18px; }
+.steps span { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--fg-faint); }
+.steps span.cur { background: var(--accent-soft); border-color: var(--accent-border); color: var(--fg); }
+.steps span.ok { color: var(--ok); }
+.setup .bar { display: flex; gap: 8px; align-items: center; margin-top: 18px; }
+.setup ul { margin: 6px 0; padding-left: 20px; }
+.kv { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 4px 12px; font-size: 13px; margin-top: 8px; }
+.kv code { overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -118,6 +128,7 @@ const S = {
   revealed: {}, editing: null, editValue: "", secErr: null,
   add: { name: "", purpose: "", environment: "collaudo", value: "" },
   conn: null, connBusy: false, connErr: null, form: { psk: "", otp: "", password: "", code: "" }, changePw: false,
+  gs: { step: null, busy: false, err: null, imported: null, manual: false, change: false, form: {} },
 };
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -349,10 +360,11 @@ function accesso() {
   };
   return `<div class="card pad">
     <div class="row"><div class="grow" style="font-weight:600;font-size:15px">Accesso</div>
-      <a class="button" href="/api/config/export" download>Esporta per un collega</a>
+      <a class="button" href="/api/config/export" download>Esporta</a>
       <button onclick="document.getElementById('import').click()">Importa…</button>
       <input type="file" id="import" accept=".json,application/json" hidden onchange="importShared(this)"></div>
-    ${part("shared", "Configurazione condivisa", "Uguale per tutti i colleghi: è l'unica parte che esce con <b>Esporta per un collega</b>, senza segreti.")}
+    <div class="small faint" style="margin-top:4px">Con <b>Esporta</b> esce solo la configurazione condivisa, da passare a un collega: senza segreti e senza dati personali.</div>
+    ${part("shared", "Configurazione condivisa", "Uguale per tutti i colleghi: è l'unica parte che esce con <b>Esporta</b>, senza segreti.")}
     ${part("personal", "Configurazione personale", "Solo tua: chi sei, le tue cartelle, le tue preferenze.")}
     <div class="row"><button class="primary" onclick="saveConfig()">Salva</button>
       ${S.cfgMsg ? `<span class="small dim">${esc(S.cfgMsg)}</span>` : ""}</div>
@@ -435,13 +447,16 @@ function segreti() {
     ${S.secErr ? `<div class="err">${esc(S.secErr)}</div>` : ""}
   </div>`;
 }
-const setupNotice = () => !S.setup || S.setup.complete ? "" : `<div class="notice" style="margin-bottom:14px">
-  <b>Primo avvio:</b> prima di collegarti imposta quello che manca. Un collega ti può passare la sua configurazione condivisa
-  (<b>Esporta per un collega</b>, poi qui <b>Importa…</b>); i segreti li imposti tu.
-  <div class="small" style="margin-top:6px">Manca: ${S.setup.missing.map(esc).join(" · ")}</div></div>`;
+const guidedCard = () => !S.setup ? "" : `<div class="card pad">
+  <div class="row"><div class="grow" style="font-weight:600;font-size:15px">Configurazione guidata</div>
+    ${S.setup.open ? `<button class="primary" onclick="gsOpen(S.setup.resume)">Riprendi</button>` : ""}
+    <button onclick="gsOpen('benvenuto')">Rifai la configurazione guidata</button></div>
+  <p class="small dim" style="margin:6px 0 0">${S.setup.completed ? `Completata il ${when(S.setup.completed)}.` : "Non ancora completata."}
+    Rifarla ripropone ogni passo con i valori di adesso: i livelli già su contano come verificati, i passi saltati li puoi fare ora.</p>
+  ${S.setup.missing.length ? `<div class="small warn" style="margin-top:6px">Manca: ${S.setup.missing.map(esc).join(" · ")}</div>` : ""}</div>`;
 const configurazione = () => `<h1>Configurazione</h1>
   <div style="max-width:860px;display:grid;gap:14px">
-  ${setupNotice()}${accesso()}${segreti()}
+  ${guidedCard()}${accesso()}${segreti()}
   <div class="card pad">
     <div style="font-weight:600">Chiave della pagina</div>
     <p class="small dim" style="margin:6px 0 12px">Apre questa pagina e tutto quello che c'è dietro. Il browser la riceve solo da un link
@@ -459,11 +474,274 @@ async function regenerate() {
   render();
 }
 
+// ---- Configurazione guidata ----
+// What the shared configuration step asks with Compila a mano: only what the two levels need, and the PAC.
+const GS_SHARED = ["shared.level1.gateway", "shared.level1.group", "shared.level1.user_domain", "shared.level2.server",
+  "shared.level2.pins", "shared.pac_url"];
+// The Desk secret each Kibana step tests, as in guided_setup.py, with its label on the page.
+const KIBANA = { kibana_collaudo: ["collaudo", "KIBANA_API_KEY", "API key"], kibana_produzione: ["produzione", "PASSWORD_TIM", "Password TIM"] };
+const gsSteps = () => S.setup ? S.setup.steps : [];
+const gsStep = name => gsSteps().find(s => s.name === name) || {};
+const gsNext = () => (gsSteps()[gsSteps().findIndex(s => s.name === S.gs.step) + 1] || {}).name;
+const gsPrev = () => (gsSteps()[gsSteps().findIndex(s => s.name === S.gs.step) - 1] || {}).name;
+const gsField = path => (S.config && S.config.fields.find(f => f.path === path)) || { path, label: path, kind: "text" };
+const secretValue = (name, environment) => {
+  const s = S.secrets.find(x => x.name === name), v = s && s.values.find(x => (x.environment || null) === environment);
+  return v && v.set ? v : null;
+};
+function gsPrefill(step) {
+  const form = { psk: "", otp: "", password: "", code: "", secret: "" };
+  if (!S.config) return form;
+  const paths = [...GS_SHARED, "personal.matricola", "shared.environments.collaudo.kibana", "shared.environments.produzione.kibana"];
+  for (const p of paths) { const v = getPath(S.config, p); form[p] = Array.isArray(v) ? v.join("\n") : v ?? ""; }
+  return form;
+}
+function gsSet(step) { S.gs = { step, busy: false, err: null, imported: null, manual: false, change: false, form: gsPrefill(step) }; }
+function gsOpen(step) { gsSet(step); location.hash = "#/benvenuto"; }
+function gsGo(step) {
+  gsSet(step); render(); scrollTo(0, 0);
+  const field = [...document.querySelectorAll("input[data-gs]")].find(el => !el.value) || document.querySelector("[data-gs]");
+  if (field) field.focus();
+}
+// Runs one action of a step; the action returns the step to go to, or nothing to stay.
+async function gsRun(action) {
+  if (S.gs.busy) return;
+  S.gs.busy = true; S.gs.err = null; render();
+  let next = null;
+  try { next = await action(); } catch (e) { S.gs.err = e.message; S.gs.form.otp = S.gs.form.secret = ""; }
+  await Promise.all([loadConfig(), loadConnection()]);
+  S.gs.busy = false;
+  if (next) gsGo(next); else render();
+  const field = [...document.querySelectorAll("input[data-gs]")].find(el => !el.value);
+  if (!next && field) field.focus();
+}
+const ok = r => { if (r.error) throw new Error(r.error); return r; };
+function gsContinua() {
+  const name = S.gs.step, st = gsStep(name), f = S.gs.form, next = gsNext();
+  if (name === "benvenuto") return gsGo(next);
+  gsRun(async () => {
+    if (name === "condivisa") {
+      if (S.gs.imported) await api("POST", "/api/config/import", S.gs.imported);
+      else if (S.gs.manual) {
+        const body = {};
+        for (const p of GS_SHARED) setPath(body, p, gsField(p).kind === "text" ? f[p] : f[p].split("\n"));
+        await api("PUT", "/api/config", body);
+      } else if (st.state !== "done") throw new Error("Importa la configurazione di un collega, oppure compilala a mano");
+      const after = await api("GET", "/api/setup");
+      if (after.steps.find(s => s.name === "condivisa").state !== "done") {
+        await loadConfig();
+        Object.assign(S.gs, { imported: null, manual: true, form: gsPrefill(name) });
+        throw new Error("Manca ancora: " + after.missing.filter(m => /^[12]° livello/.test(m)).join(", "));
+      }
+      return next;
+    }
+    if (name === "matricola") {
+      if (!f["personal.matricola"].trim()) throw new Error("Scrivi la tua matricola");
+      await api("PUT", "/api/config", { personal: { matricola: f["personal.matricola"] } });
+      return next;
+    }
+    if (name === "psk") {
+      if (f.psk) await api("PUT", "/api/secrets/PSK_1_LIVELLO", { value: f.psk });
+      else if (!secretValue("PSK_1_LIVELLO", null)) throw new Error("Scrivi la PSK del 1° livello");
+      return next;
+    }
+    if (name === "level1" || name === "level2") {
+      if (st.state === "done") return next;
+      ok(await api("POST", `/api/setup/${name}/check`));
+      return null;
+    }
+    if (name === "gcloud") {
+      if (st.state === "done") return next;
+      throw new Error("Fai il login gcloud con il link e il codice, oppure Salta");
+    }
+    if (KIBANA[name]) {
+      const [environment, secret] = KIBANA[name], path = `shared.environments.${environment}.kibana`;
+      const hostChanged = f[path].trim() !== getPath(S.config, path);
+      if (!f[path].trim()) throw new Error("Scrivi l'host di Kibana");
+      if (hostChanged) await api("PUT", "/api/config", { shared: { environments: { [environment]: { kibana: f[path] } } } });
+      if (f.secret) await api("PUT", `/api/secrets/${secret}`, { environment, value: f.secret });
+      else if (!secretValue(secret, environment)) throw new Error(`Scrivi ${KIBANA[name][2]}`);
+      if (st.state === "done" && !hostChanged && !f.secret) return next;
+      ok(await api("POST", `/api/setup/kibana/${environment}`));
+      return next;
+    }
+    if (name === "riepilogo") {
+      await api("POST", "/api/setup/complete");
+      location.hash = "#/collegamento";
+      return null;
+    }
+  });
+}
+const gsAskPassword = () => S.gs.change || !secretValue("PASSWORD_2_LIVELLO", null)
+  || !!(S.conn && S.conn.step && S.conn.step.name === "level2" && S.conn.step.password);
+function gsLogin() {
+  const name = S.gs.step, f = S.gs.form;
+  gsRun(async () => {
+    const body = name === "level1" ? { otp: f.otp } : { otp: f.otp, password: gsAskPassword() ? f.password : "" };
+    ok(await api("POST", `/api/setup/${name}/login`, body));
+    S.gs.form.otp = S.gs.form.password = ""; S.gs.change = false;
+    return null;
+  });
+}
+const gsConnection = (path, body) => gsRun(async () => { ok(await api("POST", `/api/connection/${path}`, body)); return null; });
+function gsSkip() {
+  const next = gsNext();
+  if (S.gs.step === "gcloud" && S.conn && S.conn.step && S.conn.step.name === "gcloud")
+    return gsRun(async () => { await api("POST", "/api/connection/step", { skip: true }); return next; });
+  gsGo(next);
+}
+async function gsImport(input) {
+  const file = input.files[0]; input.value = "";
+  if (!file) return;
+  S.gs.err = null;
+  try {
+    let doc;
+    try { doc = JSON.parse(await file.text()); } catch { throw new Error("Il file non è JSON"); }
+    if (!doc || typeof doc.shared !== "object" || Array.isArray(doc.shared)) throw new Error("Non è una configurazione condivisa esportata da TIM Desk");
+    Object.assign(S.gs, { imported: doc, manual: false });
+  } catch (e) { S.gs.err = e.message; }
+  render();
+}
+// The shared values of a document (the configuration, or an imported file), only those set.
+function gsValues(doc) {
+  const rows = S.config.fields.filter(f => f.path.startsWith("shared.")).map(f => {
+    const v = getPath(doc, f.path); return [f.label, f.group, Array.isArray(v) ? v.join(", ") : v ?? ""];
+  }).filter(([, , v]) => v !== "");
+  return rows.length ? `<div class="kv">${rows.map(([l, g, v]) => `<span class="dim">${esc(g)} · ${esc(l)}</span><code>${esc(v)}</code>`).join("")}</div>`
+    : `<div class="small warn">Nessun valore.</div>`;
+}
+function gsInput(path, extra = "") {
+  const f = gsField(path), id = `gs-${path}`, req = f.mandatory || path === "personal.matricola";
+  const label = `${esc(f.label)}${req ? ` <span class="warn small">obbligatorio</span>` : path === "shared.pac_url" ? ` <span class="faint small">facoltativo</span>` : ""}`;
+  const input = f.kind === "text" ? `<input id="${id}" data-gs="${path}" value="${esc(S.gs.form[path])}" autocomplete="off" ${extra}>`
+    : `<textarea id="${id}" data-gs="${path}" rows="2" placeholder="uno per riga">${esc(S.gs.form[path])}</textarea>`;
+  return `<label class="field"><span class="small dim">${f.group === "Personale" ? "" : esc(f.group) + " · "}${label}</span>${input}</label>`;
+}
+// A Desk secret: "salvata · cambia" when it has a value not rejected since, the field otherwise.
+function gsSecret(name, environment, label, key = "secret") {
+  const v = secretValue(name, environment);
+  const rejected = v && v.last_rejected && v.last_rejected >= Math.max(v.set_at, v.last_used || 0);
+  if (v && !rejected && !S.gs.change) return `<div class="row small"><span class="dim">${esc(label)} salvata nel Desk il ${when(v.set_at)}</span>
+    <button class="ghost small" onclick="S.gs.change=true;render()">cambia</button></div>`;
+  return `<label class="field"><span class="small dim">${esc(label)}</span>
+    <input id="gs-${key}" type="password" data-gs="${key}" value="${esc(S.gs.form[key])}" autocomplete="new-password"></label>`;
+}
+const gsOtp = label => `<label class="small dim" for="gs-otp">${label}</label>
+  <div class="row" style="margin-top:4px"><input id="gs-otp" class="otp" data-gs="otp" inputmode="numeric" maxlength="8"
+    autocomplete="one-time-code" value="${esc(S.gs.form.otp)}">
+    <button class="primary" onclick="gsLogin()" ${S.gs.busy ? "disabled" : ""}>${S.gs.err ? "Riprova" : "Collega"}</button></div>`;
+const gsWaitingOtp = name => gsStep(name).state === "todo" && gsStep(name).free_check;
+function gsLevel(name) {
+  const st = gsStep(name), l = S.conn && S.conn.levels[name], sh = S.config.shared;
+  const n = name === "level1" ? "1° livello" : "2° livello";
+  if (S.gs.busy) return `<div class="notice"><span class="dot connecting"></span> Un momento: il Desk sta lavorando al ${n}…</div>`;
+  if (st.state === "done") {
+    const pac = name === "level1" && S.conn && S.conn.pac;
+    return `<div class="notice">✓ Il ${n} è su${l && l.address ? ` (<code>${esc(l.address)}</code>)` : ""} ed è verificato.</div>
+      ${pac && pac.error ? `<div class="small warn" style="margin-top:8px">PAC aziendale ${esc(pac.error)}</div>`
+        : pac && pac.at ? `<div class="small faint" style="margin-top:8px">PAC aziendale scaricato alle ${hhmmss(pac.at)}</div>` : ""}`;
+  }
+  if (st.state === "redo") return `<div class="notice">Hai cambiato i dati del ${n} dopo averlo collegato: <b>Continua</b> chiude
+    ${name === "level1" ? "il 2° e il 1° livello" : "il 2° livello"} e rifà la verifica, con una nuova OTP.</div>`;
+  if (!st.free_check) return name === "level1"
+    ? `<p>Prima una verifica gratuita: il Desk controlla che il nome del gateway <code>${esc(sh.level1.gateway)}</code> si risolva.
+       Non chiede un'OTP: un errore di battitura non ti costa un codice PingID.</p>
+       <p class="small dim">Ricorda: la VM TIM deve essere scollegata, il 1° livello accetta una sola sessione per utente.</p>`
+    : `<p>Prima una verifica gratuita: il Desk controlla che il server <code>${esc(sh.level2.server)}</code> risponda sulla porta 443
+       attraverso il 1° livello. Non chiede un'OTP.</p>`;
+  if (name === "level1") return `<div class="small" style="color:var(--ok);margin-bottom:10px">✓ Il nome del gateway si risolve.</div>
+    ${gsOtp("OTP PingID")}`;
+  const pw = gsAskPassword()
+    ? `<label class="field" style="margin-bottom:8px"><span class="small dim">Password del 2° livello</span>
+        <input id="gs-password" type="password" data-gs="password" value="${esc(S.gs.form.password)}" autocomplete="current-password"></label>
+       <div class="small faint" style="margin:-2px 0 10px">Si salva nei segreti del Desk solo quando il 2° livello la accetta.</div>`
+    : `<div class="row small" style="margin-bottom:10px"><span class="dim">Password salvata nel Desk</span>
+        <button class="ghost small" onclick="S.gs.change=true;render()">cambia</button></div>`;
+  return `<div class="small" style="color:var(--ok);margin-bottom:10px">✓ Il server risponde sulla porta 443.</div>
+    ${pw}${gsOtp("OTP PingID (una nuova, non quella del 1° livello)")}`;
+}
+function gsGcloud() {
+  const g = S.conn && S.conn.levels.gcloud, step = S.conn && S.conn.step;
+  if (gsStep("gcloud").state === "done") return `<div class="notice">✓ gcloud collegato come <b>${esc(g.account)}</b>.</div>`;
+  const intro = `<p>Il login gcloud serve a kubectl e ad Apigee. Si può saltare e fare più tardi da Collegamento.</p>`;
+  if (S.gs.busy) return intro + `<div class="notice"><span class="dot connecting"></span> Un momento…</div>`;
+  if (step && step.name === "gcloud") return intro + `<div class="small dim">1. Apri il link e accedi con l'account aziendale:</div>
+    <div class="small" style="margin:4px 0 8px;word-break:break-all"><a href="${esc(step.url)}" target="_blank" rel="noopener noreferrer">${esc(step.url)}</a></div>
+    <label class="small dim" for="gs-code">2. Incolla il codice che Google ti mostra</label>
+    <div class="row" style="margin-top:4px"><input id="gs-code" data-gs="code" autocomplete="off" value="${esc(S.gs.form.code)}">
+      <button class="primary" onclick="gsConnection('step',{code:S.gs.form.code})">Fatto</button></div>`;
+  return intro + (S.conn && S.conn.error ? `<div class="small warn" style="margin-bottom:8px">${esc(S.conn.error)}</div>` : "")
+    + `<button onclick="gsConnection('connect')">Avvia il login gcloud</button>`;
+}
+function gsKibana(name) {
+  const [environment, secret, label] = KIBANA[name], st = gsStep(name);
+  return `<p>Kibana ${environment}: il Desk fa una chiamata di prova leggera (lo stato di Kibana) con
+    ${environment === "collaudo" ? "l'API key" : `la password TIM e la tua matricola (<code>${esc(S.config.personal.matricola)}</code>)`}.
+    Si può saltare e impostare più tardi in Configurazione.</p>
+    ${st.state === "done" ? `<div class="notice" style="margin-bottom:10px">✓ La chiamata di prova è riuscita.</div>` : ""}
+    <div class="fields">${gsInput(`shared.environments.${environment}.kibana`)}${gsSecret(secret, environment, `${label} (${secret})`)}</div>`;
+}
+function gsBody(name) {
+  if (name === "benvenuto") return `<p>TIM Desk tiene il 1° e il 2° livello della rete TIM in un container sul tuo PC, con una corsia
+      per i tuoi client e una per l'agente, e questa pagina per collegarti e seguire quello che passa.</p>
+    <p>Tieni a portata di mano:</p>
+    <ul><li>la tua matricola;</li><li>la PSK del 1° livello;</li><li>la password del 2° livello;</li>
+      <li>l'app PingID sul telefono, per le OTP.</li></ul>
+    <div class="notice">La VM TIM deve essere scollegata: il 1° livello accetta una sola sessione per utente.</div>
+    <p class="small dim">Un passo alla volta; dove si può, il Desk verifica quello che scrivi prima di chiederti un'OTP.
+      Puoi sempre tornare indietro, o fare tutto a mano in Configurazione.</p>`;
+  if (name === "condivisa") {
+    const shown = S.gs.imported ? `<div class="small" style="font-weight:600;margin-top:14px">Valori del file: <b>Continua</b> li importa</div>${gsValues(S.gs.imported)}`
+      : S.gs.manual ? `<div class="fields" style="margin-top:14px">${GS_SHARED.map(p => gsInput(p)).join("")}</div>
+          <div class="small faint" style="margin-top:8px">Domini e reti dei livelli e gli host degli ambienti arrivano con un'importazione o da Configurazione.</div>`
+      : gsStep(name).state === "done" ? `<div class="small" style="font-weight:600;margin-top:14px">Valori di adesso</div>${gsValues(S.config)}` : "";
+    return `<p>Le impostazioni dei due livelli, uguali per tutti i colleghi. Il modo più semplice: fatti passare il file da un collega
+      (<b>Esporta</b> in Configurazione) e importalo.</p>
+      <div class="row"><button class="${S.gs.manual ? "" : "primary"}" onclick="document.getElementById('gs-import').click()">Importa…</button>
+        <input type="file" id="gs-import" accept=".json,application/json" hidden onchange="gsImport(this)">
+        <button onclick="Object.assign(S.gs,{manual:true,imported:null});render()">Compila a mano</button></div>${shown}`;
+  }
+  if (name === "matricola") return `<p>La tua matricola TIM: è l'utente del 1° e del 2° livello.</p><div class="fields">${gsInput("personal.matricola")}</div>`;
+  if (name === "psk") return `<p>La PSK del 1° livello. Si salva nei segreti del Desk (<code>PSK_1_LIVELLO</code>) e non te la chiede più.</p>
+    ${gsSecret("PSK_1_LIVELLO", null, "PSK del 1° livello", "psk")}`;
+  if (name === "level1" || name === "level2") return gsLevel(name);
+  if (name === "gcloud") return gsGcloud();
+  if (KIBANA[name]) return gsKibana(name);
+  const lines = gsSteps().slice(1, -1).map(s => `<div class="row" style="padding:7px 0;border-bottom:1px solid var(--border)">
+    <span class="grow">${esc(s.label)}</span>${s.state === "done" ? `<span style="color:var(--ok)">✓</span>`
+      : s.skippable ? `<span class="small dim">saltato: ${s.name === "gcloud" ? "fallo più tardi da Collegamento" : "impostalo più tardi in Configurazione"}</span>` : `<span class="small warn">da fare</span>`}</div>`);
+  return `${lines.join("")}<p class="small dim">I livelli restano su: la configurazione guidata non li scollega.</p>`;
+}
+function guided() {
+  if (!S.setup || !S.config) return `<div class="card pad dim">${S.container === "down" ? "Il Desk è spento." : "Caricamento…"}</div>`;
+  if (!S.gs.step) gsSet(S.setup.resume);
+  const name = S.gs.step, steps = gsSteps(), i = steps.findIndex(s => s.name === name), st = steps[i] || {};
+  const label = name === "riepilogo" ? "Vai al Collegamento" : ["level1", "level2"].includes(name) && st.state === "todo" && !st.free_check && S.gs.err ? "Riprova" : "Continua";
+  return `<div class="brand">TIM <b>Desk</b> <span class="dim" style="font-weight:400">· configurazione guidata</span></div>
+    <div class="steps">${steps.map((s, j) => `<span class="${j === i ? "cur" : s.state === "done" ? "ok" : ""}">${s.state === "done" && j !== i ? "✓ " : ""}${j + 1}. ${esc(s.label)}</span>`).join("")}</div>
+    <div class="card pad">
+      <h1>${name === "benvenuto" ? "Benvenuto in TIM Desk" : esc(st.label)}${st.mandatory ? "" : st.skippable ? ` <span class="small faint" style="font-weight:400">si può saltare</span>` : ""}</h1>
+      ${gsBody(name)}
+      ${S.gs.err ? `<div class="err">${esc(S.gs.err)}</div>` : ""}
+    </div>
+    <div class="bar">
+      ${i > 0 ? `<button onclick="gsGo(gsPrev())" ${S.gs.busy ? "disabled" : ""}>Indietro</button>` : ""}
+      <button class="ghost" onclick="location.hash='#/configurazione'">Configura a mano</button>
+      <span class="grow"></span>
+      ${st.skippable && st.state !== "done" ? `<button onclick="gsSkip()" ${S.gs.busy ? "disabled" : ""}>Salta</button>` : ""}
+      ${gsWaitingOtp(name) ? "" : `<button class="primary" onclick="gsContinua()" ${S.gs.busy ? "disabled" : ""}>${label}</button>`}
+    </div>`;
+}
+
 function render() {
   if (S.locked) { document.body.textContent = LOCKED; return; }
   const page = section(), known = SECTIONS.find(([k]) => k === page);
-  const body = { collegamento, conferme, registro, configurazione }[page] || (() => placeholder(known ? known[1] : "TIM Desk"));
   const active = document.activeElement, focus = active && active.id, caret = focus && active.selectionStart;
+  if (page === "benvenuto") {
+    // The guided setup takes the whole page: no navigation while it is open.
+    document.getElementById("app").innerHTML = `<main class="setup">${guided()}</main>`;
+  } else {
+  const body = { collegamento, conferme, registro, configurazione }[page] || (() => placeholder(known ? known[1] : "TIM Desk"));
   document.getElementById("app").innerHTML = `
   <div class="shell">
     <nav>
@@ -474,6 +752,7 @@ function render() {
     </nav>
     <main>${body()}</main>
   </div>`;
+  }
   renderRows();
   const el = focus && document.getElementById(focus);
   if (el) { el.focus(); try { el.setSelectionRange(caret, caret); } catch {} }
@@ -482,6 +761,7 @@ function render() {
 document.addEventListener("input", ev => {
   const t = ev.target;
   if (t.dataset.conn) { S.form[t.dataset.conn] = t.value; return; }
+  if (t.dataset.gs) { S.gs.form[t.dataset.gs] = t.value; return; }
   if (t.dataset.path) { S.draft[t.dataset.path] = t.value; return; }
   if (t.dataset.add) { S.add[t.dataset.add] = t.value; return; }
   if (t.id === "edit-value") { S.editValue = t.value; return; }
@@ -491,9 +771,15 @@ document.addEventListener("input", ev => {
 });
 document.addEventListener("keydown", ev => {
   if (ev.key === "Enter" && ev.target.dataset && ev.target.dataset.conn) { ev.preventDefault(); submitStep(); }
+  if (ev.key === "Enter" && ev.target.dataset && ev.target.dataset.gs && ev.target.tagName === "INPUT") {
+    ev.preventDefault();
+    if (ev.target.dataset.gs === "code") gsConnection("step", { code: S.gs.form.code });
+    else if (gsWaitingOtp(S.gs.step)) gsLogin(); else gsContinua();
+  }
 });
 addEventListener("hashchange", () => {
   S.revealed = {}; S.editing = null;
+  if (section() === "benvenuto" && !S.gs.step && S.setup) gsSet(S.setup.resume);
   render(); section() === "registro" ? toBottom() : scrollTo(0, 0);
 });
 setInterval(() => document.querySelectorAll("[data-since]").forEach(el => el.textContent = dur(Date.now() / 1000 - +el.dataset.since)), 1000);
@@ -504,8 +790,9 @@ function connect() {
   es.addEventListener("rows", async ev => {
     S.rows = JSON.parse(ev.data); S.container = "up";
     await Promise.all([loadConfig(true), loadConnection()]);
-    // A first start opens Configurazione, every time the page is opened, until nothing mandatory is missing.
-    if (!S.opened && S.setup && !S.setup.complete) location.hash = "#/configurazione";
+    // Every page open lands on the guided setup until it is completed, and again whenever mandatory data is
+    // missing; Configura a mano leaves it for this visit.
+    if (!S.opened && S.setup && S.setup.open) { gsSet(S.setup.resume); location.hash = "#/benvenuto"; }
     S.opened = true;
     render();
     if (section() === "registro") toBottom();
@@ -516,8 +803,13 @@ function connect() {
     section() === "registro" ? renderRows() : render();
     if (follow) toBottom();
   });
-  es.addEventListener("collegamento", ev => {
+  es.addEventListener("collegamento", async ev => {
     S.conn = JSON.parse(ev.data);
+    if (section() === "benvenuto") {
+      // A level that drops while the guided setup is open changes its steps.
+      if (!S.gs.busy) { S.setup = await api("GET", "/api/setup").catch(() => S.setup); render(); }
+      return;
+    }
     const follow = section() === "registro" && atBottom();
     render();
     if (follow) toBottom();

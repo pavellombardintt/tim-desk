@@ -10,6 +10,7 @@ from tim_desk.configuration import Configuration
 from tim_desk.connection import Connection
 from tim_desk.desk_secrets import DeskSecrets
 from tim_desk.events import Events
+from tim_desk.guided_setup import GuidedSetup
 from tim_desk.log import RequestLog
 from tim_desk.pac import CorporatePac
 from tim_desk.page import create_page
@@ -56,6 +57,10 @@ def create_desk(*, levels, upstreams, clock, secrets_dir, config_dir, page_origi
         desk_secrets=desk_secrets,
         configuration=configuration,
         connection=connection,
+        guided_setup=GuidedSetup(
+            connection=connection, configuration=configuration, desk_secrets=desk_secrets, registro=registro,
+            clock=clock, upstreams=upstreams,
+        ),
         clock=clock,
         origin=page_origin,
     )
