@@ -45,7 +45,7 @@ tokens) is Desk configuration, never code.
 - `scripts/start-desk.ps1`: the wrapper that runs the Desk (from **Avvia TIM Desk** or the tool-dashboard);
   `scripts/stop-desk.ps1`: stops it cleanly; `scripts/watchdog.ps1`: stops the container when the wrapper dies;
   `scripts/pino.ps1`: the scripts' log lines.
-- `scripts/open-desk.ps1`: opens the page in Chrome, already unlocked (see below).
+- `scripts/open-desk.ps1`: opens the page in the default browser, already unlocked (see below).
 - `scripts/desk-clients.ps1`: sets up the host's clients; run it yourself, never from the agent. It shows a
   checklist of the clients it can set up, each with what it does (`-Clients menu,…` chooses without asking).
   Today: `menu`, the Start menu folder **TIM Desk** with **Avvia TIM Desk**, **Arresta TIM Desk** and **Apri TIM
@@ -115,14 +115,15 @@ The same scripts, behind the dashboard's buttons. The entry in `%LOCALAPPDATA%\t
   "stopCommand": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
   "stopArgs": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "scripts\\stop-desk.ps1"],
   "openCommand": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-  "openArgs": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "scripts\\open-desk.ps1"]
+  "openArgs": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "scripts\\open-desk.ps1", "-Print"]
 }
 ```
 
 **Avvia** runs `start-desk.ps1`. **Arresta** and **Riavvia** run the `stopCommand`, `stop-desk.ps1`; the wrapper
 exits 0, so the ports are free when Riavvia starts it again. If the wrapper does not exit within 15 s, the dashboard
-kills its process tree. **Apri** runs the `openCommand`, `open-desk.ps1`: without it the dashboard would open the
-bare URL in its own browser, which has no page key.
+kills its process tree. **Apri** runs the `openCommand`, `open-desk.ps1 -Print`, which hands the dashboard a
+one-time link; the dashboard opens it in a new tab of the browser where you clicked Apri (Chrome, Edge, Firefox),
+and keeps it out of its log. Without the `openCommand` the dashboard would open the bare URL, which has no page key.
 
 ## Logs
 
@@ -143,9 +144,10 @@ with `podman exec tim-desk /opt/desk/bin/python -m tim_desk.page_key`.
 
 - A browser gets the cookie (`HttpOnly`, `SameSite=Strict`, valid until Rigenera, across Desk restarts) only from a
   one-time link `http://127.0.0.1:8479/login?code=…`, valid 60 s and used once. `open-desk.ps1` asks the Desk for
-  one with the page key (`GET /login/link`, `Authorization: Bearer <key>`) and opens it in Chrome (`-Browser`;
-  the default browser when Chrome is missing). The wrapper runs it at every start, **Apri** in the tool-dashboard
-  and the **Apri TIM Desk** shortcut whenever you want a new tab, without restarting the Desk. The cookie belongs
+  one with the page key (`GET /login/link`, `Authorization: Bearer <key>`) and opens it in the default browser
+  (`-Browser` names another one, `-Print` only writes the link). The wrapper runs it at every start, **Apri** in the
+  tool-dashboard (with `-Print`: the link opens in the browser where you clicked) and the **Apri TIM Desk**
+  shortcut whenever you want a new tab, without restarting the Desk. The cookie belongs
   to the browser that opened the link: another browser, or another Chrome instance such as a TIM Desk profile,
   needs its own. In the Desk's logs the code is masked.
 - Every `POST` needs the cookie and `Origin: http://127.0.0.1:8479`, else 403.

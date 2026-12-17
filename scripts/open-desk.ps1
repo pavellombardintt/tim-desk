@@ -6,7 +6,8 @@ param(
     [string]$Name = 'tim-desk',
     [int]$PagePort = 8479,
     [int]$WaitSeconds = 0,  # how long to wait for the Desk's server to come up
-    [string]$Browser = 'chrome.exe',  # App Paths name; the default browser when it is not installed
+    [string]$Browser = '',   # App Paths name (chrome.exe, msedge.exe, firefox.exe); empty: the Windows default browser
+    [switch]$Print,          # from Apri in the tool-dashboard: write the link on stdout, the dashboard's page opens it
     [switch]$Interactive     # from the shortcut: say it in a message box when the Desk is off
 )
 $ErrorActionPreference = 'Continue'
@@ -41,10 +42,22 @@ if ($LASTEXITCODE -ne 0 -or -not $key) { Fail 'Non riesco a leggere la chiave de
 $client.Headers['Authorization'] = "Bearer $($key.Trim())"
 try { $url = ($client.DownloadString("$base/login/link") | ConvertFrom-Json).url }
 catch { Fail "Il Desk non ha dato il link monouso: $($_.Exception.Message)" }
-# A named browser, not the default one, which may not reach 127.0.0.1 (Firefox, where Zscaler can lock the proxy).
-$exe = foreach ($root in 'HKCU:\SOFTWARE', 'HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node') {
-    $k = Get-ItemProperty "$root\Microsoft\Windows\CurrentVersion\App Paths\$Browser" -ErrorAction SilentlyContinue
-    if ($k -and $k.'(default)' -and (Test-Path $k.'(default)')) { $k.'(default)'; break }
+if ($Print) {
+    # The tool-dashboard keeps this line out of its log and opens it in the browser where Apri was clicked.
+    Write-Output $url
+    Say 'one-time link handed to the tool-dashboard'
+    exit 0
 }
-if ($exe) { Start-Process $exe -ArgumentList $url } else { Say "$Browser not found, using the default browser"; Start-Process $url }
+# The cookie goes to the browser that opens the link: the default one, unless -Browser names another.
+$exe = if ($Browser) {
+    foreach ($root in 'HKCU:\SOFTWARE', 'HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node') {
+        $k = Get-ItemProperty "$root\Microsoft\Windows\CurrentVersion\App Paths\$Browser" -ErrorAction SilentlyContinue
+        if ($k -and $k.'(default)' -and (Test-Path $k.'(default)')) { $k.'(default)'; break }
+    }
+}
+if ($exe) { Start-Process $exe -ArgumentList $url }
+else {
+    if ($Browser) { Say "$Browser not found, using the default browser" }
+    Start-Process $url
+}
 Say 'page opened with a one-time link'
