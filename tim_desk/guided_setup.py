@@ -4,7 +4,6 @@ saves each step's data through the configuration and the Desk secrets as Configu
 steps are done, runs the checks and the logins of the two levels, and sets the "completed" mark."""
 
 import base64
-import ssl
 from dataclasses import dataclass
 
 import httpx
@@ -16,7 +15,6 @@ from tim_desk.levels import LevelFailed
 from tim_desk.registro import DESK
 
 KIBANA_TIMEOUT = 15
-UNTRUSTED = "certificato non riconosciuto (il Desk non si fida ancora della CA di TIM)"
 DONE, TODO, REDO = "done", "todo", "redo"
 
 
@@ -43,6 +41,8 @@ STEPS = [
 # The Desk secret each Kibana step tests, per environment.
 KIBANA = {"collaudo": "KIBANA_API_KEY", "produzione": "PASSWORD_TIM"}
 _MATRICOLA = next(f for f in FIELDS if f.path == ("personal", "matricola"))
+# Not asked in the shared configuration step: the 2nd level step reads it from the server and asks to confirm it.
+_PINS = next(f for f in FIELDS if f.path == ("shared", "level2", "pins"))
 
 
 class GuidedSetup:
@@ -54,6 +54,7 @@ class GuidedSetup:
         self._clock = clock
         self._upstreams = upstreams
         self._free = {}  # level -> what its free check passed for (the gateway, the server)
+        self._server_pin = None  # the pin of the 2nd level server's certificate, seen by its free check
 
     def complete(self):
         """Vai al Collegamento, on the summary: sets the "completed" mark. The levels stay up."""
@@ -70,12 +71,16 @@ class GuidedSetup:
         """Returns the error to show, or None once the level may ask its OTP."""
         _known_level(level)
         self._free.pop(level, None)
+        if level == "level2":
+            self._server_pin = None
         try:
-            await self._connection.free_check(level)
+            pin = await self._connection.free_check(level)
         except LevelFailed as e:
             self._registro.add(DESK, f"Configurazione guidata: verifica del {LEVEL_LABELS[level]} non riuscita: {e}")
             return f"Verifica del {LEVEL_LABELS[level]} non riuscita: {e}"
         self._free[level] = self._free_target(level)
+        if level == "level2":
+            self._server_pin = pin
         return None
 
     async def login(self, level, given):
@@ -85,7 +90,12 @@ class GuidedSetup:
             return None
         if self._free.get(level) != self._free_target(level):
             raise StepError(f"Prima la verifica gratuita del {LEVEL_LABELS[level]}: premi Continua")
+        if level == "level2" and not self._pin_trusted():
+            raise StepError("Prima conferma il certificato del server del 2° livello")
         return await self._connection.level_login(level, given)
+
+    def _pin_trusted(self):
+        return self._server_pin is None or self._server_pin in self._configuration.read()["shared"]["level2"]["pins"]
 
     # ---- Kibana: a light call with the environment's secret, made by the Desk itself ----
 
@@ -113,8 +123,7 @@ class GuidedSetup:
             async with httpx.AsyncClient(transport=self._upstreams, timeout=KIBANA_TIMEOUT) as client:
                 r = await client.get(base.rstrip("/") + "/api/status", headers={"Authorization": authorization})
         except httpx.HTTPError as e:
-            why = UNTRUSTED if _untrusted(e) else f"non raggiungibile: {e or type(e).__name__}"
-            error = f"Kibana {environment}: {why}"
+            error = f"Kibana {environment}: non raggiungibile: {e or type(e).__name__}"
             self._registro.add(DESK, error)
             return error
         if r.status_code == 401:
@@ -146,12 +155,22 @@ class GuidedSetup:
             "missing": missing,
             "steps": [
                 {"name": s.name, "label": s.label, "mandatory": s.mandatory, "skippable": s.skippable,
-                 "state": states[s.name],
-                 **({"free_check": self._free.get(s.name) == self._free_target(s.name)} if s.name in LEVEL_LABELS
-                    else {})}
+                 "state": states[s.name], **self._level_details(s.name)}
                 for s in STEPS
             ],  # fmt: skip
         }
+
+    def _level_details(self, name):
+        if name not in LEVEL_LABELS:
+            return {}
+        details = {"free_check": self._free.get(name) == self._free_target(name)}
+        if name == "level2":
+            details.update(
+                server_pin=self._server_pin,
+                pin_trusted=self._pin_trusted(),
+                saved_pins=self._configuration.read()["shared"]["level2"]["pins"],
+            )
+        return details
 
     def missing(self):
         """The mandatory data: with the mark set, the guided setup opens again while any of it is missing."""
@@ -164,7 +183,7 @@ class GuidedSetup:
     def _states(self):
         doc = self._configuration.read()
         states = {
-            "condivisa": not self._configuration.missing(),
+            "condivisa": not [m for m in self._configuration.missing() if m != _PINS.name],
             "matricola": bool(doc["personal"]["matricola"]),
             "psk": self._value(PSK, None) is not None,
             "gcloud": self._connection.is_up("gcloud"),
@@ -195,12 +214,3 @@ class GuidedSetup:
 def _known_level(level):
     if level not in LEVEL_LABELS:
         raise StepError(f"Nessun livello {level!r}")
-
-
-def _untrusted(error):
-    seen = error
-    while seen is not None:
-        if isinstance(seen, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(seen):
-            return True
-        seen = seen.__cause__ or seen.__context__
-    return False

@@ -14,7 +14,7 @@ inside the container, `/var/log/charon.log`.
    "1° livello su (…)" and "PAC aziendale scaricato" (with **URL del PAC** set).
 3. **XAuth rejected**: with the VM `TIM` connected (or a wrong OTP), Connetti stops at the first rejection with
    "Il 1° livello ha rifiutato il login: OTP sbagliata, oppure il tuo utente è già collegato da un'altra parte (per
-   esempio la VM TIM)." In `/var/log/charon.log` there is one XAuth attempt only; the VM stays connected.
+   esempio con FortiClient)." In `/var/log/charon.log` there is one XAuth attempt only; the VM stays connected.
 4. **2nd level with the saved password**: only the OTP is asked; the light goes green; the Registro says
    "2° livello su (Ivanti)". GitLab answers from the container
    (`podman exec tim-desk curl -sSI https://<GitLab TIM>`).
@@ -39,11 +39,13 @@ inside the container, `/var/log/charon.log`.
    field. With the right gateway the OTP field appears and the level comes up.
 2. **Server not answering on 443**: with the 1st level up and a wrong 2nd level server (an address that does not
    answer), Continua on **2° livello** says "… non risponde sulla porta 443" and shows no OTP field. With the right
-   server the password and OTP fields appear.
+   server and no pin saved, the step shows the server's `pin-sha256:…`: it must be the one openconnect reports for
+   the same server (`openconnect --protocol=pulse <server>` through the 1st level prints it when it refuses the
+   certificate). **Conferma il certificato** saves it and the password and OTP fields appear.
 3. **Rejection on the spot**: a wrong OTP on the 1st level (or the VM `TIM` connected) keeps the setup on the step
    with the XAuth message, an empty OTP field and **Riprova**; a right OTP then brings the level up without a new
    free check.
 4. **Kibana**: Kibana collaudo with the right API key passes (the secret's last use is set); with a wrong key it says
-   "rifiutato" (401). If the TIM CA is not trusted in the container the step says "certificato non riconosciuto".
+   "rifiutato" (401). Its certificate is not verified (as in the VM): no "certificate" error ever shows.
 5. **Da rifare**: with both levels up, Indietro to the PSK, cambia, Continua: the 1° livello step says the check
    must be redone; Continua closes the 2nd and the 1st level (Registro: "… giù (dati cambiati)") and asks a new OTP.

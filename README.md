@@ -166,7 +166,8 @@ section. Connetti asks, one step at a time, only for what cannot be saved:
 2. the PingID OTP of the 1st level, for the user `<user domain>\<matricola>`. strongSwan tries user and OTP once:
    a rejection at XAuth stops Connetti with
    "Il 1° livello ha rifiutato il login: OTP sbagliata, oppure il tuo utente è già collegato da un'altra parte (per
-   esempio la VM TIM)." The 1st level takes one session per user: the Desk and the VM cannot be up together. Once
+   esempio con FortiClient)." The 1st level takes one session per user: the Desk and FortiClient cannot be up
+   together. Once
    the 1st level is up, the corporate PAC is downloaded from the shared configuration's **URL del PAC**;
 3. a new PingID OTP for the 2nd level, with the saved `PASSWORD_2_LIVELLO`. The password is asked only when it is
    missing or the 2nd level rejects it, and saved once accepted; a rejected OTP asks only a new OTP. A session left
@@ -190,21 +191,26 @@ Desk needs, one step at a time, with **Indietro**, **Continua**, **Salta** on th
 mano** (Configurazione, for this visit) on every step. Each Continua saves what was entered at once, as
 Configurazione does, with its Registro event; a skipped step is just data still missing.
 
-1. **Benvenuto**: what the Desk is, what to keep at hand, the TIM VM disconnected.
-2. **Configurazione condivisa**: **Importa…** shows the file's values for confirmation; **Compila a mano** asks only
-   what the two levels need and the URL of the PAC. Domains, networks and environment hosts come with an import or
-   from Configurazione.
+1. **Benvenuto**: what the Desk is, what to keep at hand, FortiClient disconnected.
+2. **Configurazione condivisa**: **Importa…** shows the file's values for confirmation; **Compila a mano** asks, in
+   two parts, only what the two levels need: the 1st level gateway, group and user domain, then the 2nd level server
+   and the URL of the PAC, each with where to find it (FortiClient, Ivanti Secure Access, Windows' proxy settings).
+   The certificate pin is not asked here. Domains, networks and environment hosts come with an import or from
+   Configurazione.
 3. **Matricola**, 4. **PSK del 1° livello**.
 5. **1° livello**: a free check first (the gateway's name resolves), and only then the OTP; 6. **2° livello**: a free
-   check first (the server answers on 443 through the 1st level), then password and OTP, the password saved only
-   once accepted. A failed check asks no OTP, so a typo costs no PingID code. A rejection (XAuth, password or OTP)
+   check first (the server answers on 443 through the 1st level, and the Desk reads its certificate), then password
+   and OTP, the password saved only once accepted. When no pin is saved, or the server's is another one, the step
+   shows the server's pin and asks to confirm it before the OTP; confirmed, it becomes the configuration's pin. A
+   failed check asks no OTP, so a typo costs no PingID code. A rejection (XAuth, password or OTP)
    stays on the step with **Riprova** and a new OTP. A level counts as checked while it is up with the data the
    configuration and the secrets hold now: going back and changing its data (gateway, PSK, password, matricola, …)
    makes it "da rifare", and Continua closes it (the 1st with the 2nd) and checks again.
 7. **gcloud**, 8. **Kibana collaudo**, 9. **Kibana produzione**: can be skipped. The Kibana steps make a test call to
    Kibana's status, from the Desk itself, with the API key (collaudo) or the matricola and `PASSWORD_TIM`
-   (produzione): a pass marks the secret's last use, a 401 its last rejection, a TIM certificate not trusted is
-   reported as such.
+   (produzione): a pass marks the secret's last use, a 401 its last rejection. As in the VM, the TIM hosts'
+   certificates are not verified: their private CA ("TI Trust Technologies Private CA") is not sent by the servers
+   nor in the Windows store, and Kibana collaudo's certificate does not carry its host name.
 10. **Riepilogo**: ✓ or "saltato" for each step; **Vai al Collegamento** sets the "completed" mark
     (`personal.guided_setup_completed` in `config.json`) and leaves the levels up: the setup never closes them.
 

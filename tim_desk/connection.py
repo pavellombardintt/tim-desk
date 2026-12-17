@@ -23,7 +23,7 @@ PSK, PASSWORD = "PSK_1_LIVELLO", "PASSWORD_2_LIVELLO"
 GOOGLE_APIS = "https://oauth2.googleapis.com/"
 XAUTH_REJECTED = (
     "Il 1° livello ha rifiutato il login: OTP sbagliata, oppure il tuo utente è già collegato da un'altra parte "
-    "(per esempio la VM TIM)."
+    "(per esempio con FortiClient)."
 )
 # Connetti needs everything mandatory in the configuration, and the matricola too.
 _MATRICOLA = next(f for f in FIELDS if f.path == ("personal", "matricola"))
@@ -93,7 +93,7 @@ class Connection:
         async with self._busy():
             if self._step is None:
                 self._error = None
-                self._settings()
+                self._settings((level,))
                 await self._next_step()
             if not self._step or self._step["name"] != _LOGIN_STEP[level]:
                 raise StepError(f"Il {LEVEL_LABELS[level]} non può chiedere l'OTP adesso")
@@ -127,19 +127,24 @@ class Connection:
     async def free_check(self, level):
         """The check before a level's OTP, which costs no PingID code: the 1st level gateway's name resolves, the 2nd
         level server answers on 443 through the 1st level. A level up with data changed since is closed first (the 1st
-        with the 2nd on it). Raises LevelFailed when the check fails."""
+        with the 2nd on it). Raises LevelFailed when the check fails; for the 2nd level returns the pin of the
+        server's certificate (None when the level is already checked)."""
         async with self._busy():
-            s = self._settings()
+            s = self._read_settings()
+            target = s["gateway"] if level == "level1" else s["server"]
+            if not target:
+                raise StepError(f"Manca in Configurazione: {LEVEL_LABELS[level]} · "
+                                + ("Gateway" if level == "level1" else "Server"))  # fmt: skip
             if self.checked(level):
-                return
+                return None
             if level == "level2" and not self.checked("level1"):
                 raise StepError("Prima il 1° livello")
             if self._state[level]["state"] != DOWN:
                 await self._close("dati cambiati", ("level2", "level1") if level == "level1" else ("level2",))
             if level == "level1":
-                await self._levels.level1_check(gateway=s["gateway"])
-            else:
-                await self._levels.level2_check(server=s["server"])
+                await self._levels.level1_check(gateway=target)
+                return None
+            return await self._levels.level2_check(server=target)
 
     async def stop(self):
         """On SIGTERM: whatever is in course, log off the 2nd level, then close the 1st."""
@@ -165,7 +170,7 @@ class Connection:
             self._step = None
 
     async def _level1(self, otp):
-        s = self._settings()
+        s = self._settings(("level1",))
         self._error = None
         self._set("level1", CONNECTING)
         try:
@@ -189,7 +194,7 @@ class Connection:
         await self._next_step()
 
     async def _level2(self, otp, typed):
-        s = self._settings()
+        s = self._settings(("level2",))
         password = typed or self._secret(PASSWORD)
         if not password:
             raise StepError("Scrivi la password del 2° livello")
@@ -288,11 +293,16 @@ class Connection:
     def _level2_step(self):
         return {"name": "level2", "password": self._password_rejected or not self._secret(PASSWORD)}
 
-    def _settings(self):
-        doc = self._configuration.read()
-        missing = self._configuration.missing() + ([_MATRICOLA.name] if not doc["personal"]["matricola"] else [])
+    def _settings(self, levels=("level1", "level2")):
+        """The settings, once nothing mandatory for the given levels is missing (Connetti needs both)."""
+        s = self._read_settings()
+        missing = self._configuration.missing(levels) + ([_MATRICOLA.name] if not s["matricola"] else [])
         if missing:
             raise StepError("Per collegarti manca in Configurazione: " + ", ".join(missing))
+        return s
+
+    def _read_settings(self):
+        doc = self._configuration.read()
         shared = doc["shared"]
         return {
             "gateway": shared["level1"]["gateway"], "group": shared["level1"]["group"],

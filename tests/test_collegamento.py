@@ -10,7 +10,7 @@ SHARED = {
 }
 XAUTH_REJECTED = (
     "Il 1° livello ha rifiutato il login: OTP sbagliata, oppure il tuo utente è già collegato da un'altra parte "
-    "(per esempio la VM TIM)."
+    "(per esempio con FortiClient)."
 )
 
 

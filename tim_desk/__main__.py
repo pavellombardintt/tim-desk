@@ -51,7 +51,9 @@ async def main():
     page_origin = os.environ.get("TIM_DESK_PAGE_ORIGIN", f"http://127.0.0.1:{PAGE_PORT}")
     desk = create_desk(
         levels=LevelsSupervisor(),
-        upstreams=httpx.AsyncHTTPTransport(),
+        # The TIM hosts' certificates are not verified, as in the VM: their private CA is not public and Kibana's
+        # certificate does not even carry its host name.
+        upstreams=httpx.AsyncHTTPTransport(verify=False),
         clock=SystemClock(),
         secrets_dir=SECRETS_DIR,
         config_dir=CONFIG_DIR,

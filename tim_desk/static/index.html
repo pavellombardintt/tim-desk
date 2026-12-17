@@ -363,8 +363,8 @@ function accesso() {
       <a class="button" href="/api/config/export" download>Esporta</a>
       <button onclick="document.getElementById('import').click()">Importa…</button>
       <input type="file" id="import" accept=".json,application/json" hidden onchange="importShared(this)"></div>
-    <div class="small faint" style="margin-top:4px">Con <b>Esporta</b> esce solo la configurazione condivisa, da passare a un collega: senza segreti e senza dati personali.</div>
-    ${part("shared", "Configurazione condivisa", "Uguale per tutti i colleghi: è l'unica parte che esce con <b>Esporta</b>, senza segreti.")}
+    <div class="small faint" style="margin-top:4px">Con <b>Esporta</b> esce solo la configurazione condivisa: senza segreti e senza dati personali.</div>
+    ${part("shared", "Configurazione condivisa", "I dati dei due livelli, degli ambienti e della rete aziendale: è l'unica parte che esce con <b>Esporta</b>, senza segreti.")}
     ${part("personal", "Configurazione personale", "Solo tua: chi sei, le tue cartelle, le tue preferenze.")}
     <div class="row"><button class="primary" onclick="saveConfig()">Salva</button>
       ${S.cfgMsg ? `<span class="small dim">${esc(S.cfgMsg)}</span>` : ""}</div>
@@ -475,9 +475,21 @@ async function regenerate() {
 }
 
 // ---- Configurazione guidata ----
-// What the shared configuration step asks with Compila a mano: only what the two levels need, and the PAC.
-const GS_SHARED = ["shared.level1.gateway", "shared.level1.group", "shared.level1.user_domain", "shared.level2.server",
-  "shared.level2.pins", "shared.pac_url"];
+// What the shared configuration step asks with Compila a mano, in two parts: only what the two levels need, and the
+// PAC. The pin of the 2nd level is not asked: the 2nd level step reads it from the server.
+const GS_PARTS = [
+  ["shared.level1.gateway", "shared.level1.group", "shared.level1.user_domain"],
+  ["shared.level2.server", "shared.pac_url"],
+];
+const GS_SHARED = GS_PARTS.flat();
+// Where each value is, on a PC set up the usual way. No values here: they are configuration, never code.
+const GS_HELP = {
+  "shared.level1.gateway": "In FortiClient apri il profilo VPN del 1° livello (Modifica): è il campo <b>Remote Gateway</b>. Un nome come <code>vpn.esempio.it</code>.",
+  "shared.level1.group": "Nello stesso profilo: <b>Advanced Settings › Phase 1 › Local ID</b>. Una parola, di solito in maiuscolo. Se non la trovi, chiedila a chi ti ha configurato FortiClient.",
+  "shared.level1.user_domain": "Se in FortiClient il tuo utente è scritto <code>DOMINIO\\matricola</code>, la parte prima della barra. Altrimenti lascia vuoto.",
+  "shared.level2.server": "In Ivanti Secure Access apri la connessione del 2° livello: è il <b>Server URL</b>, senza <code>https://</code>. Un nome o un indirizzo come <code>10.0.0.1</code>.",
+  "shared.pac_url": "Impostazioni di Windows › Rete e Internet › Proxy: l'indirizzo in <b>Usa script di installazione</b>. Se non c'è, lascia vuoto.",
+};
 // The Desk secret each Kibana step tests, as in guided_setup.py, with its label on the page.
 const KIBANA = { kibana_collaudo: ["collaudo", "KIBANA_API_KEY", "API key"], kibana_produzione: ["produzione", "PASSWORD_TIM", "Password TIM"] };
 const gsSteps = () => S.setup ? S.setup.steps : [];
@@ -496,8 +508,17 @@ function gsPrefill(step) {
   for (const p of paths) { const v = getPath(S.config, p); form[p] = Array.isArray(v) ? v.join("\n") : v ?? ""; }
   return form;
 }
-function gsSet(step) { S.gs = { step, busy: false, err: null, imported: null, manual: false, change: false, form: gsPrefill(step) }; }
+function gsSet(step) {
+  // A shared configuration left half done reopens on Compila a mano.
+  const half = step === "condivisa" && gsStep(step).state !== "done" && S.config && GS_SHARED.some(p => getPath(S.config, p));
+  S.gs = { step, busy: false, err: null, imported: null, manual: half ? 1 : false, change: false, form: gsPrefill(step) };
+}
 function gsOpen(step) { gsSet(step); location.hash = "#/benvenuto"; }
+// Indietro: the 2nd part of Compila a mano goes back to the 1st, any other step to the step before.
+function gsBack() {
+  if (S.gs.step === "condivisa" && S.gs.manual === 2) { Object.assign(S.gs, { manual: 1, err: null }); return render(); }
+  gsGo(gsPrev());
+}
 function gsGo(step) {
   gsSet(step); render(); scrollTo(0, 0);
   const field = [...document.querySelectorAll("input[data-gs]")].find(el => !el.value) || document.querySelector("[data-gs]");
@@ -523,15 +544,21 @@ function gsContinua() {
     if (name === "condivisa") {
       if (S.gs.imported) await api("POST", "/api/config/import", S.gs.imported);
       else if (S.gs.manual) {
-        const body = {};
-        for (const p of GS_SHARED) setPath(body, p, gsField(p).kind === "text" ? f[p] : f[p].split("\n"));
+        const part = GS_PARTS[S.gs.manual - 1], body = {};
+        // The Server URL as Ivanti shows it, pasted whole, is fine too.
+        f["shared.level2.server"] = f["shared.level2.server"].trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+        for (const p of part) setPath(body, p, f[p]);
         await api("PUT", "/api/config", body);
-      } else if (st.state !== "done") throw new Error("Importa la configurazione di un collega, oppure compilala a mano");
+        const empty = part.filter(p => gsField(p).mandatory && !f[p].trim()).map(p => gsField(p).label);
+        if (empty.length) throw new Error("Scrivi: " + empty.join(", "));
+        if (S.gs.manual === 1) { S.gs.manual = 2; return null; }
+      } else if (st.state !== "done") throw new Error("Importa un file di configurazione, oppure compilala a mano");
       const after = await api("GET", "/api/setup");
       if (after.steps.find(s => s.name === "condivisa").state !== "done") {
         await loadConfig();
-        Object.assign(S.gs, { imported: null, manual: true, form: gsPrefill(name) });
-        throw new Error("Manca ancora: " + after.missing.filter(m => /^[12]° livello/.test(m)).join(", "));
+        const pins = gsField("shared.level2.pins"), missing = after.missing.filter(m => /^[12]° livello/.test(m) && !m.endsWith(pins.label));
+        Object.assign(S.gs, { imported: null, manual: missing.some(m => m.startsWith("1°")) ? 1 : 2, form: gsPrefill(name) });
+        throw new Error("Manca ancora: " + missing.join(", "));
       }
       return next;
     }
@@ -615,7 +642,8 @@ function gsInput(path, extra = "") {
   const label = `${esc(f.label)}${req ? ` <span class="warn small">obbligatorio</span>` : path === "shared.pac_url" ? ` <span class="faint small">facoltativo</span>` : ""}`;
   const input = f.kind === "text" ? `<input id="${id}" data-gs="${path}" value="${esc(S.gs.form[path])}" autocomplete="off" ${extra}>`
     : `<textarea id="${id}" data-gs="${path}" rows="2" placeholder="uno per riga">${esc(S.gs.form[path])}</textarea>`;
-  return `<label class="field"><span class="small dim">${f.group === "Personale" ? "" : esc(f.group) + " · "}${label}</span>${input}</label>`;
+  return `<label class="field"><span class="small dim">${f.group === "Personale" ? "" : esc(f.group) + " · "}${label}</span>${input}
+    ${GS_HELP[path] ? `<span class="small faint">${GS_HELP[path]}</span>` : ""}</label>`;
 }
 // A Desk secret: "salvata · cambia" when it has a value not rejected since, the field otherwise.
 function gsSecret(name, environment, label, key = "secret") {
@@ -646,19 +674,31 @@ function gsLevel(name) {
   if (!st.free_check) return name === "level1"
     ? `<p>Prima una verifica gratuita: il Desk controlla che il nome del gateway <code>${esc(sh.level1.gateway)}</code> si risolva.
        Non chiede un'OTP: un errore di battitura non ti costa un codice PingID.</p>
-       <p class="small dim">Ricorda: la VM TIM deve essere scollegata, il 1° livello accetta una sola sessione per utente.</p>`
+       <p class="small dim">Ricorda: FortiClient deve essere scollegato, il 1° livello accetta una sola sessione per utente.</p>`
     : `<p>Prima una verifica gratuita: il Desk controlla che il server <code>${esc(sh.level2.server)}</code> risponda sulla porta 443
-       attraverso il 1° livello. Non chiede un'OTP.</p>`;
+       attraverso il 1° livello e legge il suo certificato. Non chiede un'OTP.</p>`;
   if (name === "level1") return `<div class="small" style="color:var(--ok);margin-bottom:10px">✓ Il nome del gateway si risolve.</div>
     ${gsOtp("OTP PingID")}`;
+  const answers = `<div class="small" style="color:var(--ok);margin-bottom:10px">✓ Il server risponde sulla porta 443.</div>`;
+  if (!st.pin_trusted) return answers + `<p>${st.saved_pins.length
+      ? `<span class="warn">Il certificato del server non è quello salvato</span> (<code>${esc(st.saved_pins.join(", "))}</code>).
+         Se il server ha cambiato certificato, conferma il nuovo; altrimenti controlla il server al passo 2.`
+      : `Questo è il certificato che il server presenta. Confermalo: il Desk lo salva in Configurazione e da allora si collega
+         solo a un server con lo stesso certificato.`}</p>
+    <div class="kv"><span class="dim">Pin del certificato</span><code>${esc(st.server_pin)}</code></div>
+    <div style="margin-top:12px"><button class="primary" onclick="gsTrustPin()" ${S.gs.busy ? "disabled" : ""}>Conferma il certificato</button></div>`;
   const pw = gsAskPassword()
     ? `<label class="field" style="margin-bottom:8px"><span class="small dim">Password del 2° livello</span>
         <input id="gs-password" type="password" data-gs="password" value="${esc(S.gs.form.password)}" autocomplete="current-password"></label>
        <div class="small faint" style="margin:-2px 0 10px">Si salva nei segreti del Desk solo quando il 2° livello la accetta.</div>`
     : `<div class="row small" style="margin-bottom:10px"><span class="dim">Password salvata nel Desk</span>
         <button class="ghost small" onclick="S.gs.change=true;render()">cambia</button></div>`;
-  return `<div class="small" style="color:var(--ok);margin-bottom:10px">✓ Il server risponde sulla porta 443.</div>
+  return answers + `${st.server_pin ? `<div class="small faint" style="margin:-4px 0 10px">Certificato del server: <code>${esc(st.server_pin)}</code>, salvato.</div>` : ""}
     ${pw}${gsOtp("OTP PingID (una nuova, non quella del 1° livello)")}`;
+}
+function gsTrustPin() {
+  const pin = gsStep("level2").server_pin;
+  gsRun(async () => { await api("PUT", "/api/config", { shared: { level2: { pins: [pin] } } }); return null; });
 }
 function gsGcloud() {
   const g = S.conn && S.conn.levels.gcloud, step = S.conn && S.conn.step;
@@ -686,20 +726,27 @@ function gsBody(name) {
       per i tuoi client e una per l'agente, e questa pagina per collegarti e seguire quello che passa.</p>
     <p>Tieni a portata di mano:</p>
     <ul><li>la tua matricola;</li><li>la PSK del 1° livello;</li><li>la password del 2° livello;</li>
-      <li>l'app PingID sul telefono, per le OTP.</li></ul>
-    <div class="notice">La VM TIM deve essere scollegata: il 1° livello accetta una sola sessione per utente.</div>
+      <li>l'app PingID sul telefono, per le OTP;</li>
+      <li>FortiClient e Ivanti Secure Access, se non hai un file di configurazione da importare: le impostazioni dei
+        due livelli si copiano da lì.</li></ul>
+    <div class="notice">FortiClient deve essere scollegato: il 1° livello accetta una sola sessione per utente.</div>
     <p class="small dim">Un passo alla volta; dove si può, il Desk verifica quello che scrivi prima di chiederti un'OTP.
       Puoi sempre tornare indietro, o fare tutto a mano in Configurazione.</p>`;
   if (name === "condivisa") {
+    const PART = [["1° livello", "Copia i valori del profilo VPN del 1° livello in FortiClient."],
+      ["2° livello e rete aziendale", "Il server da Ivanti Secure Access; il PAC dalle impostazioni proxy di Windows. Il certificato del server lo legge il Desk al passo 2° livello."]];
     const shown = S.gs.imported ? `<div class="small" style="font-weight:600;margin-top:14px">Valori del file: <b>Continua</b> li importa</div>${gsValues(S.gs.imported)}`
-      : S.gs.manual ? `<div class="fields" style="margin-top:14px">${GS_SHARED.map(p => gsInput(p)).join("")}</div>
-          <div class="small faint" style="margin-top:8px">Domini e reti dei livelli e gli host degli ambienti arrivano con un'importazione o da Configurazione.</div>`
+      : S.gs.manual ? `<div style="font-weight:600;margin-top:16px">${S.gs.manual}/2 · ${PART[S.gs.manual - 1][0]}</div>
+          <div class="small dim">${PART[S.gs.manual - 1][1]}</div>
+          <div class="fields" style="margin-top:10px">${GS_PARTS[S.gs.manual - 1].map(p => gsInput(p)).join("")}</div>
+          ${S.gs.manual === 2 ? `<div class="small faint" style="margin-top:8px">Domini e reti dei livelli e gli host degli ambienti arrivano con un'importazione o da Configurazione.</div>` : ""}`
       : gsStep(name).state === "done" ? `<div class="small" style="font-weight:600;margin-top:14px">Valori di adesso</div>${gsValues(S.config)}` : "";
-    return `<p>Le impostazioni dei due livelli, uguali per tutti i colleghi. Il modo più semplice: fatti passare il file da un collega
-      (<b>Esporta</b> in Configurazione) e importalo.</p>
+    return `<p>Le impostazioni dei due livelli.</p>
+      <ul><li>Se hai un file esportato da TIM Desk (<b>Esporta</b> in Configurazione), importalo.</li>
+        <li>Altrimenti compilale a mano, in due parti: sotto ogni campo c'è dove trovarlo.</li></ul>
       <div class="row"><button class="${S.gs.manual ? "" : "primary"}" onclick="document.getElementById('gs-import').click()">Importa…</button>
         <input type="file" id="gs-import" accept=".json,application/json" hidden onchange="gsImport(this)">
-        <button onclick="Object.assign(S.gs,{manual:true,imported:null});render()">Compila a mano</button></div>${shown}`;
+        <button onclick="Object.assign(S.gs,{manual:1,imported:null,err:null});render()">Compila a mano</button></div>${shown}`;
   }
   if (name === "matricola") return `<p>La tua matricola TIM: è l'utente del 1° e del 2° livello.</p><div class="fields">${gsInput("personal.matricola")}</div>`;
   if (name === "psk") return `<p>La PSK del 1° livello. Si salva nei segreti del Desk (<code>PSK_1_LIVELLO</code>) e non te la chiede più.</p>
@@ -725,7 +772,7 @@ function guided() {
       ${S.gs.err ? `<div class="err">${esc(S.gs.err)}</div>` : ""}
     </div>
     <div class="bar">
-      ${i > 0 ? `<button onclick="gsGo(gsPrev())" ${S.gs.busy ? "disabled" : ""}>Indietro</button>` : ""}
+      ${i > 0 ? `<button onclick="gsBack()" ${S.gs.busy ? "disabled" : ""}>Indietro</button>` : ""}
       <button class="ghost" onclick="location.hash='#/configurazione'">Configura a mano</button>
       <span class="grow"></span>
       ${st.skippable && st.state !== "done" ? `<button onclick="gsSkip()" ${S.gs.busy ? "disabled" : ""}>Salta</button>` : ""}

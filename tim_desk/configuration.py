@@ -153,9 +153,13 @@ class Configuration:
             self._write(doc)
         return changed
 
-    def missing(self):
+    def missing(self, levels=None):
+        """The mandatory fields not set: all of them, or only those of the given levels ("level1", "level2")."""
         doc = self.read()
-        return [f.name for f in FIELDS if f.mandatory and not _get(doc, f.path)]
+        return [
+            f.name for f in FIELDS
+            if f.mandatory and (levels is None or f.path[1] in levels) and not _get(doc, f.path)
+        ]  # fmt: skip
 
     def shared(self):
         return {"shared": self.read()["shared"]}

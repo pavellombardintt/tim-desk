@@ -30,6 +30,7 @@ class FakeLevels:
         self.gcloud = deque()
         self.level1_checks = deque()
         self.level2_checks = deque()
+        self.server_pin = "pin-sha256:abc="  # what the 2nd level server's certificate gives
         self.gcloud_url = "https://accounts.google.com/o/oauth2/auth?client_id=prova"
 
     def names(self):
@@ -48,7 +49,7 @@ class FakeLevels:
 
     async def level2_check(self, **settings):
         self.calls.append(("level2_check", settings))
-        return self._outcome(self.level2_checks, None)
+        return self._outcome(self.level2_checks, self.server_pin)
 
     async def level1_up(self, **settings):
         self.calls.append(("level1_up", settings))

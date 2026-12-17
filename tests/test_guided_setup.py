@@ -146,6 +146,47 @@ async def test_a_2nd_level_server_that_does_not_answer_on_443_asks_no_otp(desk):
     assert ("level2_check", {"server": "10.1.2.3"}) in desk.levels.calls
 
 
+WITHOUT_PINS = {**SHARED, "level2": {"server": "10.1.2.3"}}
+
+
+async def test_without_pins_the_1st_level_comes_up_and_the_2nd_level_check_shows_the_servers_pin_to_confirm(desk):
+    desk.levels.server_pin = "pin-sha256:visto="
+    async with desk.unlocked_browser() as browser:
+        await browser.put(
+            "/api/config", json={"shared": WITHOUT_PINS, "personal": {"matricola": "u000001"}}, headers=POST
+        )
+        await browser.put("/api/secrets/PSK_1_LIVELLO", json={"value": "psk-di-prova"}, headers=POST)
+        shared_done = await _setup(browser)
+        await _post(browser, "level1/check")
+        level1 = await _post(browser, "level1/login", {"otp": "111111"})
+        checked = await _post(browser, "level2/check")
+        unconfirmed = await _post(browser, "level2/login", {"otp": "222222", "password": "pw"}, status=400)
+        await browser.put("/api/config", json={"shared": {"level2": {"pins": ["pin-sha256:visto="]}}}, headers=POST)
+        confirmed = await _setup(browser)
+        up = await _post(browser, "level2/login", {"otp": "222222", "password": "pw"})
+
+    assert _states(shared_done)["condivisa"] == "done"
+    assert _states(level1)["level1"] == "done"
+    assert _step(checked, "level2")["free_check"] is True
+    assert _step(checked, "level2")["server_pin"] == "pin-sha256:visto="
+    assert _step(checked, "level2")["pin_trusted"] is False
+    assert unconfirmed["error"] == "Prima conferma il certificato del server del 2° livello"
+    assert _step(confirmed, "level2")["pin_trusted"] is True
+    assert _states(up)["level2"] == "done"
+    assert dict(desk.levels.calls)["level2_up"]["pins"] == ["pin-sha256:visto="]
+
+
+async def test_a_server_pin_other_than_the_saved_one_is_not_trusted(desk):
+    desk.levels.server_pin = "pin-sha256:diverso="
+    async with desk.unlocked_browser() as browser:
+        await _level1_up(browser)
+        checked = await _post(browser, "level2/check")
+
+    assert _step(checked, "level2")["server_pin"] == "pin-sha256:diverso="
+    assert _step(checked, "level2")["pin_trusted"] is False
+    assert _step(checked, "level2")["saved_pins"] == ["pin-sha256:abc="]
+
+
 async def _levels_up(browser):
     await _level1_up(browser)
     await _post(browser, "level2/check")
@@ -303,24 +344,3 @@ async def test_the_kibana_steps_test_the_secret_200_marks_its_use_and_401_its_re
     assert _secret_value(secrets, "PASSWORD_TIM")["last_used"] is None
     assert rows[-2:] == ["Kibana collaudo: chiamata di prova riuscita", "Kibana produzione: PASSWORD_TIM rifiutato"]
     assert "chiave-evo" not in str(rows) and "password-tim" not in str(rows)
-
-
-async def test_a_kibana_with_a_certificate_not_trusted_says_so(desk):
-    def untrusted(request):
-        raise httpx.ConnectError(
-            "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate",
-            request=request,
-        )
-
-    desk.upstreams.add("kibana-coll.example.test", untrusted)
-    async with desk.unlocked_browser() as browser:
-        await browser.put("/api/config", json={"shared": KIBANA_SHARED}, headers=POST)
-        await browser.put(
-            "/api/secrets/KIBANA_API_KEY", json={"environment": "collaudo", "value": "chiave-evo"}, headers=POST
-        )
-        failed = await _post(browser, "kibana/collaudo")
-
-    assert failed["error"] == (
-        "Kibana collaudo: certificato non riconosciuto (il Desk non si fida ancora della CA di TIM)"
-    )
-    assert _states(failed)["kibana_collaudo"] == "todo"

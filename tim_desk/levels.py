@@ -9,11 +9,13 @@ import asyncio
 import base64
 import contextlib
 import email.utils
+import hashlib
 import logging
 import os
 import re
 import shutil
 import signal
+import ssl
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -93,17 +95,27 @@ class LevelsSupervisor:
             raise LevelFailed(f"il nome {gateway} non si risolve: {e.strerror or e}") from None
 
     async def level2_check(self, *, server):
-        """The 2nd level server answers on 443, through the 1st level."""
+        """The 2nd level server answers on 443, through the 1st level; returns the pin of its certificate, as
+        openconnect's --servercert takes it. The certificate is not verified here: the user confirms the pin."""
         _check_safe(server=server)
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
         try:
-            _, writer = await asyncio.wait_for(asyncio.open_connection(server, 443), CHECK_TIMEOUT)
+            _, writer = await asyncio.wait_for(asyncio.open_connection(server, 443, ssl=context), CHECK_TIMEOUT)
         except TimeoutError:
             raise LevelFailed(f"{server} non risponde sulla porta 443 in {CHECK_TIMEOUT} s") from None
-        except OSError as e:
+        except (OSError, ssl.SSLError) as e:
             raise LevelFailed(f"{server} non risponde sulla porta 443: {e.strerror or e}") from None
-        writer.close()
-        with contextlib.suppress(OSError):
-            await writer.wait_closed()
+        try:
+            der = writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
+        finally:
+            writer.close()
+            with contextlib.suppress(OSError, ssl.SSLError):
+                await writer.wait_closed()
+        if not der:
+            raise LevelFailed(f"{server} non ha presentato un certificato")
+        return certificate_pin(der)
 
     # ---- 1st level: strongSwan, IKEv1 aggressive + XAuth ----
 
@@ -422,6 +434,36 @@ def _restore_resolv():
         shutil.copyfile(RESOLV_BASE, RESOLV)
     else:
         shutil.copyfile(RESOLV, RESOLV_BASE)
+
+
+def certificate_pin(der):
+    """openconnect's pin of a certificate: "pin-sha256:" and the Base64 SHA-256 of its SubjectPublicKeyInfo."""
+    certificate = _der_element(der, 0)[1]
+    tbs = _der_children(certificate)[0][1]
+    fields = _der_children(tbs)
+    if fields[0][0] == 0xA0:  # the optional [0] version
+        fields = fields[1:]
+    # serialNumber, signature, issuer, validity, subject, then subjectPublicKeyInfo
+    spki = fields[5][2]
+    return "pin-sha256:" + base64.b64encode(hashlib.sha256(spki).digest()).decode()
+
+
+def _der_children(content):
+    """(tag, content, whole element) of each DER element in the content of a SEQUENCE."""
+    out, at = [], 0
+    while at < len(content):
+        tag, inner, end = _der_element(content, at)
+        out.append((tag, inner, content[at:end]))
+        at = end
+    return out
+
+
+def _der_element(der, at):
+    tag, length, at = der[at], der[at + 1], at + 2
+    if length & 0x80:
+        size = length & 0x7F
+        length, at = int.from_bytes(der[at:at + size], "big"), at + size
+    return tag, der[at:at + length], at + length
 
 
 def _swanctl_secret(value):
