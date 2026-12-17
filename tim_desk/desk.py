@@ -33,6 +33,14 @@ class Desk:
     connection: Connection
     upstreams: httpx.AsyncBaseTransport
     clock: object
+    events: Events
+    host_clients: HostClients
+
+    def closing(self):
+        """On SIGTERM, first: the requests that wait (an open page's stream, the helper's poll) end now, so the
+        listeners close without waiting for them."""
+        self.events.close()
+        self.host_clients.close()
 
     async def stop(self):
         await self.connection.stop()
@@ -47,6 +55,7 @@ def create_desk(
     desk_secrets = DeskSecrets(secrets_dir, clock)
     configuration = Configuration(config_dir)
     pac = CorporatePac(upstreams, clock)
+    host_clients = HostClients(registro, clock)
     connection = Connection(
         levels=levels,
         registro=registro,
@@ -67,7 +76,7 @@ def create_desk(
             connection=connection, configuration=configuration, desk_secrets=desk_secrets, registro=registro,
             clock=clock, upstreams=upstreams,
         ),
-        host_clients=HostClients(registro, clock),
+        host_clients=host_clients,
         clock=clock,
         origin=page_origin,
     )
@@ -81,4 +90,6 @@ def create_desk(
         connection=connection,
         upstreams=upstreams,
         clock=clock,
+        events=events,
+        host_clients=host_clients,
     )

@@ -37,10 +37,16 @@ class HostClients:
         self._ids = itertools.count(1)
         self._polling = 0
         self._seen = None
+        self._closed = False
         self._lock = asyncio.Lock()
 
     def present(self):
         return self._polling > 0 or (self._seen is not None and self._clock.now() - self._seen < SEEN_FOR)
+
+    def close(self):
+        """The Desk is stopping: a helper's wait ends now, not at POLL_WAIT."""
+        self._closed = True
+        self._arrived.set()
 
     # ---- the page's side ----
 
@@ -87,6 +93,8 @@ class HostClients:
         try:
             deadline = asyncio.get_running_loop().time() + POLL_WAIT
             while not self._pending:
+                if self._closed:
+                    return None
                 self._arrived.clear()
                 left = deadline - asyncio.get_running_loop().time()
                 if left <= 0:

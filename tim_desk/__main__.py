@@ -72,8 +72,11 @@ async def main():
         lanes.append(await serve(handler, host, port))
     log.info("user lane on %d, forwards on %s", USER_LANE_PORT, ", ".join(map(str, desk.user_lane.forwards)) or "none")
 
+    loop = asyncio.get_running_loop()
+
     def on_signal(sig, frame):
         log.info("got signal %d, closing the listeners", sig)
+        loop.call_soon_threadsafe(desk.closing)
         for s in servers:
             s.should_exit = True
         for lane in lanes:

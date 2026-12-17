@@ -163,6 +163,7 @@ class Harness:
     new_browser: Callable[[], httpx.AsyncClient]
     page_app: object
     stop: Callable[[], Awaitable[None]]  # what __main__ does on SIGTERM, once the listeners are closed
+    closing: Callable[[], None]  # what __main__ does on SIGTERM first: the long requests end, the listeners can close
 
     def through_user_lane(self, **kwargs):
         """A client that has the user lane as its proxy, as git or Postman on the host."""
@@ -291,4 +292,5 @@ async def desk(tmp_path, desk_config):
         yield Harness(
             levels, upstreams, network, clock, page, agent, user, _port(lane),
             {port: _port(server) for port, server in forwards.items()}, tmp_path, new_browser, d.page, d.stop,
+            d.closing,
         )  # fmt: skip

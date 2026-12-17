@@ -18,6 +18,10 @@ $deskClients = (Join-Path $PSScriptRoot 'desk-clients.ps1').Replace("'", "''")
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
 function PageKey {
+    # Only once the Desk answers: while it starts, a podman exec every few seconds would slow podman run down.
+    $wc = New-Object Net.WebClient
+    $wc.Proxy = $null
+    try { $null = $wc.DownloadString("$base/healthz") } catch { return }
     $out = & $Podman exec $Name /opt/desk/bin/python -m tim_desk.page_key 2>$null
     $key = @($out)[0]
     if ($LASTEXITCODE -eq 0 -and $key) { $key.Trim() }

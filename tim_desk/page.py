@@ -244,9 +244,10 @@ def create_page(
                     try:
                         item = await asyncio.wait_for(queue.get(), HEARTBEAT)
                     except TimeoutError:
-                        item = None
-                    # Checked at every wake-up: after Rigenera an open page gets nothing more.
-                    if not page_key.cookie_matches(cookie):
+                        item = ()
+                    # None: the Desk is stopping, the page reconnects to the next one on its own. Checked at every
+                    # wake-up: after Rigenera an open page gets nothing more.
+                    if item is None or not page_key.cookie_matches(cookie):
                         return
                     yield _sse(*item) if item else ": \n\n"
 

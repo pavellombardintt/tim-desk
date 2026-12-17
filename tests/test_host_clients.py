@@ -91,3 +91,16 @@ async def test_the_host_side_wants_the_page_key_and_the_page_side_its_cookie(des
 
     assert no_key.status_code == wrong_key.status_code == 401
     assert page_side.status_code == 403
+
+
+async def test_on_arresta_the_helpers_wait_and_the_open_pages_stream_end_at_once(desk):
+    async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream, desk.new_browser() as host:
+        await stream.next()
+        poll = asyncio.create_task(host.get("/host/work", headers={"Authorization": f"Bearer {desk.page_key()}"}))
+        await asyncio.sleep(0.05)
+        desk.closing()
+        answered = await asyncio.wait_for(poll, 1)
+        end = await stream.next(timeout=1)
+
+    assert answered.status_code == 204
+    assert end is None
