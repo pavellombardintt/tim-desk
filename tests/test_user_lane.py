@@ -217,6 +217,20 @@ async def test_an_expired_kube_token_marks_gcloud_as_expired_on_the_page(desk):
     assert connection["levels"]["gcloud"]["state"] == "expired"
 
 
+async def test_kube_token_is_503_with_the_1st_level_down_and_gcloud_stays_logged_in(desk):
+    await _connetti(desk)
+    async with desk.unlocked_browser() as browser:
+        await browser.post("/api/connection/close", json={"step": "level1"}, headers=POST)
+        desk.levels.calls.clear()
+
+        r = await desk.user_lane.get("/kube/token")
+        connection = (await browser.get("/api/connection")).json()
+
+    assert (r.status_code, r.text) == (503, "TIM Desk: 1° livello giù\n")
+    assert desk.levels.calls == []
+    assert connection["levels"]["gcloud"]["state"] == "up"
+
+
 async def test_each_configured_cluster_gets_a_tcp_forward_from_8482_to_its_endpoint(desk):
     desk.network.add("10.32.0.5", 443, _echo)
     await _connetti(desk)

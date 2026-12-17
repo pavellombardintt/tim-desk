@@ -216,6 +216,11 @@ class UserLane:
             reason = f"{LEVEL_LABELS[level]} giù"
             raise _Refused(503, f"TIM Desk: {reason}\n", f"503 {reason}")
 
+    def _level_up_for_google(self):
+        if not self._connection.is_up("level1"):
+            reason = f"{LEVEL_LABELS['level1']} giù"
+            raise _Refused(503, f"TIM Desk: {reason}\n", f"503 {reason}")
+
     # ---- the lane's own answers ----
 
     async def _own(self, method, path, writer, row):
@@ -243,6 +248,8 @@ class UserLane:
         if gcloud["state"] != UP:
             raise _Refused(503, "TIM Desk: gcloud non collegato: fai il login gcloud da Collegamento\n",
                            "503 gcloud non collegato")  # fmt: skip
+        # Google's APIs are reached through the 1st level only: without it the login is not expired, just unreachable.
+        self._level_up_for_google()
         try:
             return await ask(https_proxy=self._pac.https_proxy(GOOGLE_APIS), **settings)
         except LevelFailed as e:

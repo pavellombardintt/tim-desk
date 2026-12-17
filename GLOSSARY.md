@@ -27,13 +27,19 @@ only for what cannot be saved (the OTPs, the gcloud code). Page label: "Connetti
 _Avoid_: login on its own (each level has its own), dial
 
 **Close**:
-Taking down, on the user's request, the 2nd level and then the 1st, with the Desk left running. Page label:
-"Scollega".
+Taking down, on the user's request, everything the Desk holds: the gcloud login, then the 2nd level, then the 1st,
+with the Desk left running. Page label: "Scollega tutto".
 _Avoid_: disconnect, stop (that is Arresta, which stops the whole Desk)
 
+**Close a step**:
+Taking down, on the user's request, one of the 1st level, the 2nd level or the gcloud login, together with what
+cannot stay up without it (the 2nd level on the 1st). Closing the gcloud login is a real logout: coming back needs a
+new Google link and code. Page label: "Scollega", on that step.
+_Avoid_: disconnect a level, logout on its own
+
 **Reconnect**:
-Bringing back up, on the user's request, the levels that dropped, asking only for what cannot be saved (the OTPs);
-the Desk never does it on its own. Page label: "Ricollega".
+Bringing back up, on the user's request, what dropped (a level, or the gcloud login once expired), asking only for
+what cannot be saved (the OTPs, the gcloud code); the Desk never does it on its own. Page label: "Ricollega".
 _Avoid_: retry, auto-reconnect
 
 ### Lanes

@@ -199,26 +199,95 @@ async def test_the_gcloud_check_marks_an_expired_login_and_ricollega_asks_a_new_
     assert desk.levels.names() == ["gcloud_login_start", "gcloud_login_finish"]
 
 
-async def test_scollega_closes_the_2nd_level_then_the_1st(desk):
+async def test_scollega_logs_off_gcloud_with_the_2nd_level_then_closes_the_1st(desk):
     async with desk.unlocked_browser() as browser:
         await _connected(browser)
         desk.levels.calls.clear()
         closed = await _post(browser, "close")
         rows = await _registro(browser)
 
-    assert desk.levels.names() == ["level2_down", "level1_down"]
+    assert desk.levels.calls == [
+        ("level2_down", {}), ("gcloud_logout", {"https_proxy": None, "revoke": True}), ("level1_down", {}),
+    ]  # fmt: skip
     assert _states(closed) == {"level1": "down", "level2": "down", "gcloud": "down"}
-    assert rows[-2:] == ["2° livello giù (Scollega)", "1° livello giù (Scollega)"]
+    assert rows[-3:] == ["2° livello giù (Scollega)", "gcloud: logout (Scollega)", "1° livello giù (Scollega)"]
 
 
-async def test_stopping_the_desk_logs_off_the_2nd_level_then_closes_the_1st(desk):
+async def test_scollega_on_the_2nd_level_leaves_gcloud_logged_in_and_connetti_asks_only_its_otp(desk):
+    async with desk.unlocked_browser() as browser:
+        await _connected(browser)
+        desk.levels.calls.clear()
+        closed = await _post(browser, "close", {"step": "level2"})
+        again = await _post(browser, "connect")
+        up = await _post(browser, "step", {"otp": "333333"})
+        rows = await _registro(browser)
+
+    assert _states(closed) == {"level1": "up", "level2": "down", "gcloud": "up"}
+    assert again["step"] == {"name": "level2", "password": False}
+    assert up["step"] is None
+    assert _states(up) == {"level1": "up", "level2": "up", "gcloud": "up"}
+    assert desk.levels.names() == ["level2_down", "level2_up"]
+    assert "2° livello giù (Scollega)" in rows
+
+
+async def test_scollega_on_the_1st_level_closes_the_2nd_too_and_leaves_gcloud_logged_in(desk):
+    async with desk.unlocked_browser() as browser:
+        await _connected(browser)
+        desk.levels.calls.clear()
+        closed = await _post(browser, "close", {"step": "level1"})
+
+    assert desk.levels.names() == ["level2_down", "level1_down"]
+    assert _states(closed) == {"level1": "down", "level2": "down", "gcloud": "up"}
+
+
+async def test_scollega_on_gcloud_logs_it_off_and_leaves_the_levels_up(desk):
+    async with desk.unlocked_browser() as browser:
+        await _connected(browser)
+        desk.levels.calls.clear()
+        closed = await _post(browser, "close", {"step": "gcloud"})
+        again = await _post(browser, "connect")
+        rows = await _registro(browser)
+
+    assert desk.levels.calls[0] == ("gcloud_logout", {"https_proxy": None, "revoke": True})
+    assert _states(closed) == {"level1": "up", "level2": "up", "gcloud": "down"}
+    assert again["step"] == {"name": "gcloud", "url": desk.levels.gcloud_url}
+    assert "gcloud: logout (Scollega)" in rows
+
+
+async def test_without_the_1st_level_the_gcloud_logout_only_deletes_the_credentials_in_the_desk(desk):
+    async with desk.unlocked_browser() as browser:
+        await _connected(browser)
+        await _post(browser, "close", {"step": "level1"})
+        desk.levels.calls.clear()
+        closed = await _post(browser, "close", {"step": "gcloud"})
+        rows = await _registro(browser)
+
+    assert desk.levels.calls == [("gcloud_logout", {"https_proxy": None, "revoke": False})]
+    assert _states(closed)["gcloud"] == "down"
+    assert rows[-1] == "gcloud: logout (Scollega), credenziali cancellate solo nel Desk: revoca non arrivata a Google"
+
+
+async def test_scollega_on_a_step_that_is_not_up_does_nothing(desk):
+    async with desk.unlocked_browser() as browser:
+        await _configure(browser)
+        await _post(browser, "connect")
+        await _post(browser, "step", {"otp": "111111"})
+        desk.levels.calls.clear()
+        r = await browser.post("/api/connection/close", json={"step": "level2"}, headers=POST)
+
+    assert r.status_code == 400
+    assert r.json()["error"] == "Niente da scollegare: il 2° livello non è su"
+    assert desk.levels.calls == []
+
+
+async def test_stopping_the_desk_logs_off_gcloud_and_the_2nd_level_then_closes_the_1st(desk):
     async with desk.unlocked_browser() as browser:
         await _connected(browser)
     desk.levels.calls.clear()
 
     await desk.stop()
 
-    assert desk.levels.names() == ["level2_down", "level1_down"]
+    assert desk.levels.names() == ["level2_down", "gcloud_logout", "level1_down"]
 
 
 async def test_connetti_says_what_is_missing_in_the_configuration(desk):

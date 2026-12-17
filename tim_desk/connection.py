@@ -15,6 +15,7 @@ from tim_desk.registro import DESK
 
 LEVELS = ("level1", "level2", "gcloud")
 LEVEL_LABELS = {"level1": "1° livello", "level2": "2° livello"}
+_STEP_NAMES = {"level1": "il 1° livello", "level2": "il 2° livello", "gcloud": "gcloud"}
 # The Connetti step each level's login answers.
 _LOGIN_STEP = {"level1": "otp1", "level2": "level2"}
 DOWN, CONNECTING, UP, EXPIRED = "down", "connecting", "up", "expired"
@@ -156,10 +157,20 @@ class Connection:
         elif name == "gcloud":
             await self._gcloud(_text(given, "code", "Incolla il codice che Google ti mostra"))
 
-    async def close(self):
-        """Scollega: the 2nd level, then the 1st; the Desk stays up."""
+    async def close(self, step=None):
+        """Scollega: everything (the gcloud logout, the 2nd level, then the 1st), or one step with what cannot stay up
+        without it (the 2nd level on the 1st); gcloud stays logged in when only levels close. The Desk stays up."""
         async with self._busy():
-            await self._close("Scollega")
+            if step is None:
+                await self._close("Scollega")
+            elif step not in LEVELS:
+                raise StepError("Scollega conosce il 1° livello, il 2° livello e gcloud")
+            elif not self.is_up(step):
+                raise StepError(f"Niente da scollegare: {_STEP_NAMES[step]} non è su")
+            elif step == "gcloud":
+                await self._logout_gcloud("Scollega")
+            else:
+                await self._close("Scollega", ("level2", "level1") if step == "level1" else ("level2",), gcloud=False)
 
     async def free_check(self, level):
         """The check before a level's OTP, which costs no PingID code: the 1st level gateway's name resolves, the 2nd
@@ -177,14 +188,16 @@ class Connection:
             if level == "level2" and not self.checked("level1"):
                 raise StepError("Prima il 1° livello")
             if self._state[level]["state"] != DOWN:
-                await self._close("dati cambiati", ("level2", "level1") if level == "level1" else ("level2",))
+                await self._close(
+                    "dati cambiati", ("level2", "level1") if level == "level1" else ("level2",), gcloud=False
+                )
             if level == "level1":
                 await self._levels.level1_check(gateway=target)
                 return None
             return await self._levels.level2_check(server=target)
 
     async def stop(self):
-        """On SIGTERM: whatever is in course, log off the 2nd level, then close the 1st."""
+        """On SIGTERM: whatever is in course, log off gcloud and the 2nd level, then close the 1st."""
         await self._close("arresto del Desk")
         self._changed()
 
@@ -286,18 +299,33 @@ class Connection:
         self._registro.add(DESK, f"gcloud: login fatto come {account}")
         self._step = None
 
-    async def _close(self, why, levels=("level2", "level1")):
+    async def _close(self, why, levels=("level2", "level1"), gcloud=True):
         if self._step and self._step["name"] == "gcloud":
             await self._levels.gcloud_login_cancel()
         self._step = self._error = None
-        for level in levels:
-            label = LEVEL_LABELS[level]
-            was = self._state[level]["state"]
-            await getattr(self._levels, f"{level}_down")()
-            self._set(level, DOWN)
-            if was != DOWN:
-                self._registro.add(DESK, f"{label} giù ({why})")
+        # The gcloud logout reaches Google through the 1st level only: it goes along with the 2nd level's logoff, and
+        # Arresta stays within its time.
+        first = [self._close_level(levels[0], why)] + ([self._logout_gcloud(why)] if gcloud else [])
+        await asyncio.gather(*first)
+        for level in levels[1:]:
+            await self._close_level(level, why)
+
+    async def _close_level(self, level, why):
+        was = self._state[level]["state"]
+        await getattr(self._levels, f"{level}_down")()
+        self._set(level, DOWN)
+        if was != DOWN:
+            self._registro.add(DESK, f"{LEVEL_LABELS[level]} giù ({why})")
+
+    async def _logout_gcloud(self, why):
+        if self._state["gcloud"]["state"] not in (UP, EXPIRED):
+            return
+        revoked = await self._levels.gcloud_logout(
+            https_proxy=self._pac.https_proxy(GOOGLE_APIS), revoke=self.is_up("level1")
+        )
         self._set("gcloud", DOWN)
+        self._registro.add(DESK, f"gcloud: logout ({why})" if revoked else
+                           f"gcloud: logout ({why}), credenziali cancellate solo nel Desk: revoca non arrivata a Google")  # fmt: skip
 
     # ---- helpers ----
 

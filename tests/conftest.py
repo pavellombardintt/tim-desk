@@ -80,6 +80,11 @@ class FakeLevels:
     async def gcloud_login_cancel(self):
         self.calls.append(("gcloud_login_cancel", {}))
 
+    async def gcloud_logout(self, **settings):
+        """True when Google revoked the login, as the real one with the 1st level up."""
+        self.calls.append(("gcloud_logout", settings))
+        return settings["revoke"]
+
     async def gcloud_token(self, **settings):
         self.calls.append(("gcloud_token", settings))
         return self._outcome(self.tokens, GcloudToken(token="ya29.token-di-prova", expiry="2027-01-15T10:00:00Z"))

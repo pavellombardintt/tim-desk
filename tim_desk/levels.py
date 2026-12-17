@@ -33,6 +33,7 @@ LEVEL1_TIMEOUT = 30
 LEVEL2_TIMEOUT = 90
 LOGOFF_WAIT = 7  # each level gets this much (plus 2 s) to close on SIGTERM, within the 20 s __main__ gives them
 GCLOUD_TIMEOUT = 60
+GCLOUD_LOGOUT_TIMEOUT = 8  # alongside the 2nd level's logoff, within the 20 s of Arresta
 CHECK_TIMEOUT = 10  # the free checks of the guided setup, before an OTP
 PROMPT_QUIET = 0.3  # a line ending with ":" and no output after it for this long is openconnect asking
 
@@ -318,6 +319,25 @@ class LevelsSupervisor:
         if proc is not None:
             await _end(proc)
 
+    async def gcloud_logout(self, *, https_proxy, revoke):
+        """Logs gcloud off: Google revokes the login (only when `revoke`, with the 1st level up), else the credentials
+        go only from the container, as gcloud keeps them when the revocation fails. True when Google revoked it."""
+        await self.gcloud_login_cancel()
+        if revoke:
+            env = dict(os.environ)
+            if https_proxy:
+                env["HTTPS_PROXY"] = env["HTTP_PROXY"] = https_proxy
+            rc, out = await _run("gcloud", "auth", "revoke", "--all", "--quiet", timeout=GCLOUD_LOGOUT_TIMEOUT, env=env)
+            _log_lines("gcloud", out)
+            if rc == 0:
+                return True
+        config = Path(os.environ.get("CLOUDSDK_CONFIG") or Path.home() / ".config" / "gcloud")
+        for name in ("credentials.db", "access_tokens.db"):
+            (config / name).unlink(missing_ok=True)
+        shutil.rmtree(config / "legacy_credentials", ignore_errors=True)
+        await _run("gcloud", "config", "unset", "account")
+        return False
+
     # ---- what the user lane asks gcloud, once logged in ----
 
     async def gcloud_token(self, *, https_proxy):
@@ -455,9 +475,9 @@ async def _gcloud_proxy(https_proxy):
             await _run("gcloud", "config", "unset", f"proxy/{key}")
 
 
-async def _run(*argv, timeout=30):
+async def _run(*argv, timeout=30, env=None):
     proc = await asyncio.create_subprocess_exec(
-        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
+        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=env
     )
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout)

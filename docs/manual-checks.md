@@ -26,11 +26,17 @@ inside the container, `/var/log/charon.log`.
    level comes up and the Registro says "2° livello: uccisa la sessione rimasta sul server (aperta … fa, da …)".
 8. **gcloud**: the link opens Google's login; the code brings gcloud up with the account shown. With **Salta**
    gcloud stays "non collegato" and both levels stay up.
-9. **Scollega**: the 2nd level, then the 1st, go down; the Registro says "2° livello giù (Scollega)" then
-   "1° livello giù (Scollega)". The Ivanti portal (or the next Connetti, which must not report "Session limit
-   reached") shows no session left.
-10. **Arresta**: with both levels up, **Arresta TIM Desk**: the container stops within 30 s, the log shows the
-    openconnect logoff before the 1st level closes, and the next Connetti does not meet "Session limit reached".
+9. **Scollega tutto**: gcloud logs off and the 2nd level goes down, then the 1st; the Registro says
+   "2° livello giù (Scollega)", "gcloud: logout (Scollega)", "1° livello giù (Scollega)" (the first two in either
+   order). `podman exec tim-desk gcloud auth list` shows no account. The Ivanti portal (or the next Connetti, which
+   must not report "Session limit reached") shows no session left.
+10. **Scollega on one step**: on the 2nd level, only the 2nd goes down, gcloud says "in attesa del 2° livello" and
+    Connetti asks only the 2nd level OTP. On the 1st level, the 2nd goes down with it and gcloud stays logged in. On
+    gcloud with the 1st level down, the Registro says "credenziali cancellate solo nel Desk: revoca non arrivata a
+    Google" and `gcloud auth list` shows no account.
+11. **Arresta**: with both levels and gcloud up, **Arresta TIM Desk**: the container stops within 30 s, the log shows
+    `gcloud auth revoke` and the openconnect logoff before the 1st level closes, and the next Connetti does not meet
+    "Session limit reached".
 
 ## Configurazione guidata (issue #21)
 

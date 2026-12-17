@@ -155,7 +155,7 @@ function lightText(k) {
   if (k === "proxy") return S.container === "up" ? "corsia agente e corsia utente in ascolto" : "spento";
   const l = level(k);
   if (!l) return k === "gcloud" ? "non collegato" : "spento";
-  if (l.state === "up") return since(l.since) + (l.account ? ` · ${esc(l.account)}` : "");
+  if (l.state === "up") return since(l.since) + (l.account ? ` · ${esc(l.account)}` : "") + (k === "gcloud" ? gcloudWaits() : "");
   if (l.state === "connecting") return k === "gcloud" ? "login in corso…" : "in collegamento…";
   if (l.state === "expired") return `scaduto${l.error ? ` · ${esc(l.error)}` : ""}`;
   return k === "gcloud" ? "non collegato" : "spento";
@@ -217,6 +217,22 @@ const TECH = {
 };
 const anyUp = () => S.conn && ["level1", "level2"].some(k => S.conn.levels[k].state !== "down");
 const nextLevel = () => S.conn && ["level1", "level2", "gcloud"].find(k => S.conn.levels[k].state !== "up");
+// gcloud logged in serves kubectl only with both levels up.
+const gcloudWaits = () => { const down = ["level1", "level2"].find(k => S.conn.levels[k].state !== "up");
+  return down ? ` · in attesa del ${down === "level1" ? "1°" : "2°"} livello` : ""; };
+// What it takes to come back after closing these steps.
+function comeBack(ks) {
+  const otps = ["level1", "level2"].filter(k => ks.includes(k) && S.conn.levels[k].state === "up").length;
+  const parts = [otps && `${otps} OTP`, ks.includes("gcloud") && ["up", "expired"].includes(S.conn.levels.gcloud.state) && "un nuovo codice gcloud"].filter(Boolean);
+  return parts.length ? ` Per tornare: ${parts.join(" e ")}.` : "";
+}
+const CLOSE_ASK = {
+  level1: () => `Scollegare il 1° livello?${S.conn.levels.level2.state === "up" ? " Chiude anche il 2°." : ""}${comeBack(["level1", "level2"])}`,
+  level2: () => `Scollegare il 2° livello?${comeBack(["level2"])}`,
+  gcloud: () => `Fare il logout di gcloud?${comeBack(["gcloud"])}`,
+};
+const closeStep = k => { if (confirm(CLOSE_ASK[k]())) connAction("close", { step: k }); };
+const closeAll = () => { if (confirm(`Scollegare tutto? Logout di gcloud, poi il 2° e il 1° livello.${comeBack(["level1", "level2", "gcloud"])}`)) connAction("close"); };
 async function loadConnection() {
   try { S.conn = await api("GET", "/api/connection"); } catch (e) { S.connErr = e.message; }
 }
@@ -276,6 +292,8 @@ function layerAction(k) {
   if (step && STEP_LEVEL[step.name] === k) return stepFields(step) + tech;
   if (!step && k === nextLevel() && ["down", "expired"].includes(level(k).state))
     return `<button class="primary" onclick="connAction('connect')" ${S.connBusy ? "disabled" : ""}>${level(k).state === "expired" ? "Ricollega" : "Connetti"}</button>` + tech;
+  if (level(k).state === "up")
+    return `<button onclick="closeStep('${k}')" ${S.connBusy ? "disabled" : ""}>Scollega</button>` + tech;
   return tech;
 }
 const collegamento = () => {
@@ -288,8 +306,8 @@ const collegamento = () => {
       <div><div style="font-weight:600">${n}</div><div class="small dim">${lightText(k)}</div></div>
       <div>${layerAction(k)}</div></div>`).join("")}
   </div>
-  ${anyUp() ? `<div style="margin-top:14px"><button onclick="if(confirm('Scollegare il 2° e il 1° livello?'))connAction('close')" ${S.connBusy ? "disabled" : ""}>Scollega</button>
-    <span class="small faint">chiude il 2° livello, poi il 1°; il Desk resta acceso</span></div>` : ""}
+  ${anyUp() || (S.conn && ["up", "expired"].includes(S.conn.levels.gcloud.state)) ? `<div style="margin-top:14px"><button onclick="closeAll()" ${S.connBusy ? "disabled" : ""}>Scollega tutto</button>
+    <span class="small faint">logout di gcloud, poi chiude il 2° livello e il 1°; il Desk resta acceso</span></div>` : ""}
   </div>`;
 };
 

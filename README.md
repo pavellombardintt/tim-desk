@@ -18,7 +18,8 @@ tokens) is Desk configuration, never code.
 - `tim_desk/`: the Python (Starlette) application. `desk.py` builds the listeners over the levels supervisor, the TIM
   upstreams, the network and the clock; `__main__.py` serves them (the page and the agent lane with uvicorn, the user
   lane and its forwards as plain TCP) and, on SIGTERM or SIGINT, closes the listeners, logs
-  off the 2nd level, closes the 1st and exits 0, well within the container's 30 s `--stop-timeout`. In the container
+  off gcloud and the 2nd level, closes the 1st and exits 0, well within the container's 30 s `--stop-timeout`. In the
+  container
   the listeners bind only the container's address on the podman network, never an address a level adds.
   - `page.py`: the page listener, its one-time links, the cookie and the `Origin` check, and the APIs of
     Collegamento and Configurazione; `static/index.html`: the
@@ -212,9 +213,14 @@ section. Connetti asks, one step at a time, only for what cannot be saved:
 
 Each level shows its state and how long it has been up; the lights at the bottom of the navigation (Container, 1°
 livello, 2° livello, gcloud, Proxy) say the same from any section, and a `!` on Collegamento means a step waits for
-you. **Scollega** logs off the 2nd level, then closes the 1st, and leaves the Desk running. Levels up and down,
-rejections and the killed session are Desk events in the Registro. On SIGTERM (Arresta) the Desk does the same as
-Scollega before exiting. The page says "2° livello"; Ivanti appears only in technical details and events.
+you. **Scollega tutto** logs off gcloud and the 2nd level, then closes the 1st, and leaves the Desk running.
+**Scollega** on one step that is up closes only that step and what cannot stay up without it: the 1st level takes the
+2nd with it, and gcloud stays logged in ("in attesa del … livello") until its own Scollega. The gcloud logout revokes
+the login at Google; with the 1st level down Google cannot be reached, and the credentials are deleted only in the
+Desk, as the Registro says. Each Scollega asks first, saying what it takes to come back. Levels up and down,
+rejections, the gcloud logout and the killed session are Desk events in the Registro. On SIGTERM (Arresta) the Desk
+does the same as Scollega tutto before exiting. The page says "2° livello"; Ivanti appears only in technical details
+and events.
 
 Drops and Ricollega of the 1st and 2nd level come with issue #11. The gcloud login is checked every 5 minutes (and at
 each agent-lane `/status` and kubectl token): when Google refuses its refresh the light turns yellow, "scaduto", and
