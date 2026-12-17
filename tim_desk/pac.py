@@ -1,5 +1,5 @@
 """The corporate PAC: downloaded at Connetti, once the 1st level is up, it says for each URL whether to leave directly
-or through a corporate proxy. The gcloud login reads it now; the user lane will."""
+or through a corporate proxy. The gcloud login and the user lane read it."""
 
 import logging
 
@@ -9,6 +9,28 @@ import pacparser
 DOWNLOAD_TIMEOUT = 20
 
 log = logging.getLogger("tim_desk.pac")
+
+# pacparser holds one parsed PAC for the whole process: the (text, my_ip) it holds, so that each URL asked does not
+# parse it again.
+_loaded = None
+
+
+def _find_proxy(text, my_ip, url, host):
+    global _loaded
+    if _loaded != (text, my_ip):
+        if _loaded is not None:
+            _loaded = None
+            pacparser.cleanup()
+        pacparser.init()
+        if my_ip:
+            pacparser.setmyip(my_ip)
+        try:
+            pacparser.parse_pac_string(text)
+        except Exception:
+            pacparser.cleanup()
+            raise
+        _loaded = (text, my_ip)
+    return pacparser.find_proxy(url, host)
 
 
 class CorporatePac:
@@ -43,14 +65,7 @@ class CorporatePac:
             return [None]
         host = httpx.URL(url).host
         try:
-            pacparser.init()
-            try:
-                if self._my_ip:
-                    pacparser.setmyip(self._my_ip)
-                pacparser.parse_pac_string(self._text)
-                answer = pacparser.find_proxy(url, host)
-            finally:
-                pacparser.cleanup()
+            answer = _find_proxy(self._text, self._my_ip, url, host)
         except Exception as e:
             log.warning("the PAC gives no answer for %s: %s", host, e)
             return [None]

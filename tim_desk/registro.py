@@ -7,6 +7,7 @@ from collections import deque
 LIMIT = 10_000
 
 DESK = "desk"
+USER_LANE = "user lane"
 
 
 class Registro:
@@ -16,8 +17,8 @@ class Registro:
         self._rows = deque(maxlen=LIMIT)
         self._ids = itertools.count(1)
 
-    def add(self, kind, text):
-        row = {"id": next(self._ids), "at": self._clock.now(), "kind": kind, "text": text}
+    def add(self, kind, text, **details):
+        row = {"id": next(self._ids), "at": self._clock.now(), "kind": kind, "text": text, **details}
         self._rows.append(row)
         self._events.publish("registro", row)
         return row

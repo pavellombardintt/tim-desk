@@ -1,0 +1,93 @@
+import asyncio
+import contextlib
+
+ORIGIN = "http://127.0.0.1:8479"
+POST = {"Origin": ORIGIN}
+CATALOG = [
+    {"name": "git", "label": "Proxy git per GitLab TIM", "description": "…", "installed": False, "can_add": True},
+    {"name": "kube", "label": "Contesti kube attraverso il Desk", "description": "…", "installed": True,
+     "can_add": True},
+]  # fmt: skip
+
+
+@contextlib.asynccontextmanager
+async def _helper(desk, outcome=lambda job: {"ok": True, "output": "fatto"}):
+    """Plays host-helper.ps1 on the host: takes each job and answers it with the catalog after it."""
+    jobs = []
+
+    async def run():
+        async with desk.new_browser() as host:
+            key = {"Authorization": f"Bearer {desk.page_key()}"}
+            while True:
+                r = await host.get("/host/work", headers=key)
+                if r.status_code == 204:
+                    continue
+                job = r.json()
+                jobs.append(job)
+                await host.post(f"/host/work/{job['id']}", json={**outcome(job), "clients": CATALOG}, headers=key)
+
+    task = asyncio.create_task(run())
+    try:
+        yield jobs
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+async def _clients(browser):
+    """The page's list, once the helper has shown up."""
+    for _ in range(100):
+        r = (await browser.get("/api/clients")).json()
+        if r["helper"]:
+            return r
+        await asyncio.sleep(0.01)
+    raise AssertionError("no helper")
+
+
+async def test_without_the_helper_on_the_host_the_page_says_how_to_start_it(desk):
+    async with desk.unlocked_browser() as browser:
+        listed = (await browser.get("/api/clients")).json()
+        r = await browser.post("/api/clients/add", json={"clients": ["git"]}, headers=POST)
+
+    assert listed["helper"] is False
+    assert listed["clients"] == []
+    assert listed["message"] == r.json()["error"]
+    assert r.status_code == 503
+    assert "Avvia TIM Desk" in r.json()["error"]
+
+
+async def test_the_page_sets_up_and_removes_clients_through_the_helper_on_the_host(desk):
+    async with desk.unlocked_browser() as browser, _helper(desk) as jobs:
+        listed = await _clients(browser)
+        added = await browser.post("/api/clients/add", json={"clients": ["git", "kube"]}, headers=POST)
+        removed = await browser.post("/api/clients/remove", json={"clients": ["kube"]}, headers=POST)
+        rows = [r["text"] for r in (await browser.get("/api/registro")).json()["rows"]]
+
+    assert listed == {"helper": True, "clients": CATALOG}
+    assert [(j["action"], j["clients"]) for j in jobs] == [("list", []), ("add", ["git", "kube"]), ("remove", ["kube"])]
+    assert added.json() == {"ok": True, "output": "fatto", "clients": CATALOG}
+    assert removed.status_code == 200
+    assert rows[-2:] == ["Client configurati sull'host: git, kube", "Client rimossi dall'host: kube"]
+
+
+async def test_a_failure_on_the_host_comes_back_to_the_page_and_into_the_registro(desk):
+    failing = lambda job: {"ok": job["action"] == "list", "output": "kube: kubectl non è nel PATH"}  # noqa: E731
+    async with desk.unlocked_browser() as browser, _helper(desk, failing):
+        await _clients(browser)
+        r = await browser.post("/api/clients/add", json={"clients": ["kube"]}, headers=POST)
+        rows = [r["text"] for r in (await browser.get("/api/registro")).json()["rows"]]
+
+    assert r.json()["ok"] is False
+    assert r.json()["output"] == "kube: kubectl non è nel PATH"
+    assert rows[-1] == "Client sull'host: configurazione non riuscita (kube)"
+
+
+async def test_the_host_side_wants_the_page_key_and_the_page_side_its_cookie(desk):
+    async with desk.new_browser() as stranger:
+        no_key = await stranger.get("/host/work")
+        wrong_key = await stranger.get("/host/work", headers={"Authorization": "Bearer sbagliata"})
+        page_side = await stranger.post("/api/clients/add", json={"clients": ["git"]}, headers=POST)
+
+    assert no_key.status_code == wrong_key.status_code == 401
+    assert page_side.status_code == 403

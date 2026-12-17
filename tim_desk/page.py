@@ -7,12 +7,13 @@ from importlib import resources
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from tim_desk.configuration import FIELDS, ConfigError
 from tim_desk.connection import Busy, StepError
 from tim_desk.desk_secrets import SecretError, per_environment
+from tim_desk.host_clients import NO_HELPER, HostError
 from tim_desk.registro import DESK
 
 LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard"
@@ -21,6 +22,8 @@ COOKIE_MAX_AGE = 400 * 24 * 3600  # the longest a browser keeps a cookie: in pra
 LINK_TTL = 60
 HEARTBEAT = 15
 OPEN_PATHS = {"/healthz", "/login", "/login/link"}
+# Asked by the Desk's own processes on the host with the page key as a Bearer token, never by a browser.
+HOST_PATHS = "/host/"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 # A navigation from the page itself, not a redirect: a SameSite=Strict cookie is not sent on a redirect chain that
@@ -60,7 +63,9 @@ class _OneTimeLinks:
         self._codes = {c: exp for c, exp in self._codes.items() if exp > now}
 
 
-def create_page(*, page_key, registro, events, desk_secrets, configuration, connection, guided_setup, clock, origin):
+def create_page(
+    *, page_key, registro, events, desk_secrets, configuration, connection, guided_setup, host_clients, clock, origin
+):
     links = _OneTimeLinks(clock)
     page_html = resources.files("tim_desk").joinpath("static/index.html").read_text(encoding="utf-8")
 
@@ -70,8 +75,7 @@ def create_page(*, page_key, registro, events, desk_secrets, configuration, conn
 
     async def new_one_time_link(request):
         # Asked by the Desk's own processes on the host (wrapper, shortcut), which hold the page key.
-        scheme, _, presented = request.headers.get("authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not presented or not page_key.matches(presented):
+        if not _bearer_matches(request, page_key):
             return _locked(401)
         return JSONResponse({"url": f"{origin}/login?code={links.new()}"})
 
@@ -188,6 +192,33 @@ def create_page(*, page_key, registro, events, desk_secrets, configuration, conn
     async def connection_read(request):
         return JSONResponse(connection.snapshot())
 
+    async def clients_list(request):
+        if not host_clients.present():
+            return JSONResponse({"helper": False, "clients": [], "message": NO_HELPER})
+        try:
+            result = await host_clients.run("list")
+        except HostError as e:
+            return JSONResponse({"error": str(e)}, status_code=503)
+        return JSONResponse({"helper": True, "clients": result["clients"]})
+
+    async def clients_action(request):
+        body = await _json(request)
+        try:
+            result = await host_clients.run(request.path_params["action"], body.get("clients") or [])
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        except HostError as e:
+            return JSONResponse({"error": str(e)}, status_code=503)
+        return JSONResponse(result)
+
+    async def host_work(request):
+        job = await host_clients.next_job()
+        return JSONResponse(job) if job else Response(status_code=204)
+
+    async def host_work_done(request):
+        found = host_clients.finish(request.path_params["job"], await _json(request))
+        return JSONResponse({"ok": found}, status_code=200 if found else 404)
+
     def connection_action(action):
         async def endpoint(request):
             body = await _json(request)
@@ -248,6 +279,10 @@ def create_page(*, page_key, registro, events, desk_secrets, configuration, conn
             Route("/api/connection/connect", connection_action(lambda _: connection.connect()), methods=["POST"]),
             Route("/api/connection/step", connection_action(connection.submit), methods=["POST"]),
             Route("/api/connection/close", connection_action(lambda _: connection.close()), methods=["POST"]),
+            Route("/api/clients", clients_list),
+            Route("/api/clients/{action:str}", clients_action, methods=["POST"]),
+            Route("/host/work", host_work),
+            Route("/host/work/{job:int}", host_work_done, methods=["POST"]),
             Route("/api/stream", stream),
             Route("/api/page-key/regenerate", regenerate, methods=["POST"]),
         ]
@@ -257,6 +292,11 @@ def create_page(*, page_key, registro, events, desk_secrets, configuration, conn
 
 def _set_cookie(response, page_key):
     response.set_cookie(COOKIE, page_key.cookie(), max_age=COOKIE_MAX_AGE, path="/", httponly=True, samesite="strict")
+
+
+def _bearer_matches(request, page_key):
+    scheme, _, presented = request.headers.get("authorization", "").partition(" ")
+    return scheme.lower() == "bearer" and bool(presented) and page_key.matches(presented)
 
 
 async def _json(request):
@@ -278,6 +318,10 @@ class _BehindPageKey:
             return await self.app(scope, receive, send)
         request = Request(scope)
         changes = request.method not in SAFE_METHODS
+        if scope["path"].startswith(HOST_PATHS):
+            if not _bearer_matches(request, self.page_key):
+                return await _locked(401)(scope, receive, send)
+            return await self.app(scope, receive, send)
         if scope["path"] in OPEN_PATHS and not changes:
             return await self.app(scope, receive, send)
         cookie = request.cookies.get(COOKIE)

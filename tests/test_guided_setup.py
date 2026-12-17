@@ -12,7 +12,7 @@ SHARED = {
 }
 STEPS = [
     "benvenuto", "condivisa", "matricola", "psk", "level1", "level2", "gcloud", "kibana_collaudo",
-    "kibana_produzione", "riepilogo",
+    "kibana_produzione", "client", "riepilogo",
 ]  # fmt: skip
 
 
@@ -80,7 +80,7 @@ async def test_each_saved_step_moves_the_resume_to_the_first_step_not_done(desk)
     assert _states(again) == {
         "benvenuto": "done", "condivisa": "done", "matricola": "done", "psk": "done", "level1": "todo",
         "level2": "todo", "gcloud": "todo", "kibana_collaudo": "todo", "kibana_produzione": "todo",
-        "riepilogo": "todo",
+        "client": "todo", "riepilogo": "todo",
     }  # fmt: skip
 
 
@@ -267,8 +267,9 @@ async def test_the_optional_steps_can_be_skipped_and_the_end_leaves_the_levels_u
     assert early["error"].startswith("La configurazione guidata non è finita: manca ")
     assert summary["resume"] == "gcloud"
     assert {k: v for k, v in _states(summary).items() if v != "done"} == {
-        "gcloud": "todo", "kibana_collaudo": "todo", "kibana_produzione": "todo", "riepilogo": "todo"
-    }
+        "gcloud": "todo", "kibana_collaudo": "todo", "kibana_produzione": "todo", "client": "todo",
+        "riepilogo": "todo",
+    }  # fmt: skip
     assert done["completed"] == desk.clock.now()
     assert done["open"] is False
     assert later["open"] is False
@@ -289,6 +290,22 @@ async def test_with_the_mark_set_a_missing_psk_opens_the_guided_setup_again_from
     assert lost["completed"] is not None
     assert lost["missing"] == ["Segreto PSK_1_LIVELLO"]
     assert lost["resume"] == "psk"
+
+
+async def test_the_client_step_can_be_skipped_and_is_done_once_gitlab_or_a_cluster_is_set(desk):
+    async with desk.unlocked_browser() as browser:
+        first = await _setup(browser)
+        await browser.put("/api/config", json={"shared": {"clients": {"gitlab": "gitlab.example.test"}}}, headers=POST)
+        with_gitlab = await _setup(browser)
+        clients = {"gitlab": "", "kube_clusters": ["collaudo=progetto-coll/europe-west4/cluster-coll"]}
+        await browser.put("/api/config", json={"shared": {"clients": clients}}, headers=POST)
+        with_cluster = await _setup(browser)
+
+    assert _step(first, "client") == {
+        "name": "client", "label": "Client", "mandatory": False, "skippable": True, "state": "todo"
+    }  # fmt: skip
+    assert _states(with_gitlab)["client"] == "done"
+    assert _states(with_cluster)["client"] == "done"
 
 
 KIBANA_SHARED = {

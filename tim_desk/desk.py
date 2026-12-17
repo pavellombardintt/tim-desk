@@ -1,4 +1,5 @@
-"""The Desk: three ASGI listeners over the levels supervisor, the TIM upstreams and the clock."""
+"""The Desk: the page and the agent lane (ASGI) and the user lane with its forwards (TCP), over the levels supervisor,
+the TIM upstreams, the network and the clock."""
 
 from dataclasses import dataclass
 
@@ -11,11 +12,13 @@ from tim_desk.connection import Connection
 from tim_desk.desk_secrets import DeskSecrets
 from tim_desk.events import Events
 from tim_desk.guided_setup import GuidedSetup
+from tim_desk.host_clients import HostClients
 from tim_desk.log import RequestLog
 from tim_desk.pac import CorporatePac
 from tim_desk.page import create_page
 from tim_desk.page_key import PageKey
 from tim_desk.registro import DESK, Registro
+from tim_desk.user_lane import UserLane
 
 PAGE_PORT = 8479
 AGENT_LANE_PORT = 8480
@@ -26,7 +29,7 @@ USER_LANE_PORT = 8481
 class Desk:
     page: ASGIApp
     agent_lane: ASGIApp
-    user_lane: ASGIApp
+    user_lane: UserLane  # its `handle` listens on 8481, each of its `forwards` on its port
     connection: Connection
     upstreams: httpx.AsyncBaseTransport
     clock: object
@@ -35,19 +38,22 @@ class Desk:
         await self.connection.stop()
 
 
-def create_desk(*, levels, upstreams, clock, secrets_dir, config_dir, page_origin=f"http://127.0.0.1:{PAGE_PORT}"):
+def create_desk(
+    *, levels, upstreams, network, clock, secrets_dir, config_dir, page_origin=f"http://127.0.0.1:{PAGE_PORT}"
+):
     events = Events()
     registro = Registro(clock, events)
     registro.add(DESK, "Desk avviato")
     desk_secrets = DeskSecrets(secrets_dir, clock)
     configuration = Configuration(config_dir)
+    pac = CorporatePac(upstreams, clock)
     connection = Connection(
         levels=levels,
         registro=registro,
         events=events,
         desk_secrets=desk_secrets,
         configuration=configuration,
-        pac=CorporatePac(upstreams, clock),
+        pac=pac,
         clock=clock,
     )
     page = create_page(
@@ -61,13 +67,17 @@ def create_desk(*, levels, upstreams, clock, secrets_dir, config_dir, page_origi
             connection=connection, configuration=configuration, desk_secrets=desk_secrets, registro=registro,
             clock=clock, upstreams=upstreams,
         ),
+        host_clients=HostClients(registro, clock),
         clock=clock,
         origin=page_origin,
     )
     return Desk(
         page=RequestLog(page, "page"),
         agent_lane=RequestLog(Starlette(), "agent lane"),
-        user_lane=RequestLog(Starlette(), "user lane"),
+        user_lane=UserLane(
+            connection=connection, configuration=configuration, pac=pac, levels=levels, network=network,
+            registro=registro, clock=clock,
+        ),  # fmt: skip
         connection=connection,
         upstreams=upstreams,
         clock=clock,

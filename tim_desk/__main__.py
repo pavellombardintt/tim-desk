@@ -1,4 +1,4 @@
-"""Runs the Desk: the page, the agent lane and the user lane in one process, until SIGTERM or SIGINT."""
+"""Runs the Desk: the page, the agent lane, the user lane and its forwards in one process, until SIGTERM or SIGINT."""
 
 import asyncio
 import contextlib
@@ -17,6 +17,7 @@ from tim_desk.desk import AGENT_LANE_PORT, PAGE_PORT, USER_LANE_PORT, create_des
 from tim_desk.levels import LevelsSupervisor
 from tim_desk.log import setup as setup_log
 from tim_desk.secrets_file import SECRETS_DIR
+from tim_desk.user_lane import Network, serve
 
 LEVELS_STOP_TIMEOUT = 20  # under the container's --stop-timeout of 30 s, which ends in SIGKILL
 
@@ -24,7 +25,7 @@ log = logging.getLogger("tim_desk")
 
 
 class _Server(uvicorn.Server):
-    # Three servers in one process: the signals are handled once, in main(), not by each server.
+    # Two servers in one process: the signals are handled once, in main(), not by each server.
     @contextlib.contextmanager
     def capture_signals(self):
         yield
@@ -54,6 +55,7 @@ async def main():
         # The TIM hosts' certificates are not verified, as in the VM: their private CA is not public and Kibana's
         # certificate does not even carry its host name.
         upstreams=httpx.AsyncHTTPTransport(verify=False),
+        network=Network(),
         clock=SystemClock(),
         secrets_dir=SECRETS_DIR,
         config_dir=CONFIG_DIR,
@@ -63,13 +65,19 @@ async def main():
     servers = [
         _server(desk.page, host, PAGE_PORT),
         _server(desk.agent_lane, host, AGENT_LANE_PORT),
-        _server(desk.user_lane, host, USER_LANE_PORT),
     ]
+    # The user lane and its forwards are plain TCP: CONNECT opens a tunnel, a forward carries TLS untouched.
+    lanes = [await serve(desk.user_lane.handle, host, USER_LANE_PORT)]
+    for port, handler in desk.user_lane.forwards.items():
+        lanes.append(await serve(handler, host, port))
+    log.info("user lane on %d, forwards on %s", USER_LANE_PORT, ", ".join(map(str, desk.user_lane.forwards)) or "none")
 
     def on_signal(sig, frame):
         log.info("got signal %d, closing the listeners", sig)
         for s in servers:
             s.should_exit = True
+        for lane in lanes:
+            lane.close()
 
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, on_signal)

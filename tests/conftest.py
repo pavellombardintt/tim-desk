@@ -1,4 +1,5 @@
-"""The one seam of the Desk: its three listeners driven in-process, with fakes at the edge of the world."""
+"""The one seam of the Desk: its three listeners driven in-process, with fakes at the edge of the world. The user lane
+and its forwards are TCP listeners (CONNECT is a tunnel, not an HTTP request): they run on loopback ports."""
 
 import asyncio
 import contextlib
@@ -11,9 +12,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tim_desk.desk import AGENT_LANE_PORT, PAGE_PORT, USER_LANE_PORT, create_desk
-from tim_desk.levels import Level1Up, Level2Up
+from tim_desk.desk import AGENT_LANE_PORT, PAGE_PORT, create_desk
+from tim_desk.levels import GcloudToken, GkeCluster, Level1Up, Level2Up
 from tim_desk.page_key import read_page_key
+from tim_desk.user_lane import serve
 
 PAGE_ORIGIN = f"http://127.0.0.1:{PAGE_PORT}"
 
@@ -30,6 +32,8 @@ class FakeLevels:
         self.gcloud = deque()
         self.level1_checks = deque()
         self.level2_checks = deque()
+        self.tokens = deque()
+        self.clusters = deque()
         self.server_pin = "pin-sha256:abc="  # what the 2nd level server's certificate gives
         self.gcloud_url = "https://accounts.google.com/o/oauth2/auth?client_id=prova"
 
@@ -76,6 +80,14 @@ class FakeLevels:
     async def gcloud_login_cancel(self):
         self.calls.append(("gcloud_login_cancel", {}))
 
+    async def gcloud_token(self, **settings):
+        self.calls.append(("gcloud_token", settings))
+        return self._outcome(self.tokens, GcloudToken(token="ya29.token-di-prova", expiry="2027-01-15T10:00:00Z"))
+
+    async def gke_cluster(self, **settings):
+        self.calls.append(("gke_cluster", settings))
+        return self._outcome(self.clusters, GkeCluster(endpoint="10.32.0.5", ca="Q0EtZGktcHJvdmE="))
+
 
 class FakeUpstreams(httpx.AsyncBaseTransport):
     """The TIM hosts the Desk calls out to. A host answers only once a test gives it a handler."""
@@ -91,6 +103,36 @@ class FakeUpstreams(httpx.AsyncBaseTransport):
         if handler is None:
             raise httpx.ConnectError(f"no fake upstream for {request.url.host}", request=request)
         return handler(request)
+
+
+class FakeNetwork:
+    """The TCP connections the user lane opens, to a host or to a corporate proxy. A host:port answers only once a
+    test gives it a handler, an asyncio stream handler that plays the server on a loopback port."""
+
+    def __init__(self):
+        self.handlers = {}
+        self.servers = {}
+        self.opened = []
+
+    def add(self, host, port, handler):
+        self.handlers[(host, port)] = handler
+
+    async def open_connection(self, host, port):
+        self.opened.append(f"{host}:{port}")
+        handler = self.handlers.get((host, port))
+        if handler is None:
+            raise ConnectionRefusedError(f"no fake host {host}:{port}")
+        if (host, port) not in self.servers:
+            self.servers[(host, port)] = await asyncio.start_server(handler, "127.0.0.1", 0)
+        return await asyncio.open_connection("127.0.0.1", _port(self.servers[(host, port)]))
+
+    async def close(self):
+        for server in self.servers.values():
+            server.close()
+
+
+def _port(server):
+    return server.sockets[0].getsockname()[1]
 
 
 class FakeClock:
@@ -110,14 +152,34 @@ class FakeClock:
 class Harness:
     levels: FakeLevels
     upstreams: FakeUpstreams
+    network: FakeNetwork
     clock: FakeClock
     page: httpx.AsyncClient
     agent_lane: httpx.AsyncClient
-    user_lane: httpx.AsyncClient
+    user_lane: httpx.AsyncClient  # the user lane's own endpoints (/kube/…), asked directly
+    user_lane_port: int
+    forward_ports: dict  # the forward's port in the Desk (8482, …) -> its loopback port here
     secrets_dir: Path
     new_browser: Callable[[], httpx.AsyncClient]
     page_app: object
     stop: Callable[[], Awaitable[None]]  # what __main__ does on SIGTERM, once the listeners are closed
+
+    def through_user_lane(self, **kwargs):
+        """A client that has the user lane as its proxy, as git or Postman on the host."""
+        return httpx.AsyncClient(proxy=f"http://127.0.0.1:{self.user_lane_port}", trust_env=False, **kwargs)
+
+    async def tunnel(self, target, user_agent="git/2.47.1"):
+        """CONNECT target on the user lane: the status line, the body of a refusal, and the open stream."""
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.user_lane_port)
+        writer.write(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nUser-Agent: {user_agent}\r\n\r\n".encode())
+        await writer.drain()
+        head = (await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)).decode()
+        status = head.split("\r\n")[0]
+        body = ""
+        if " 200 " not in status:
+            body = (await asyncio.wait_for(reader.read(), 5)).decode()
+            writer.close()
+        return status, body, reader, writer
 
     def page_key(self):
         # What the wrapper and the "Apri TIM Desk" shortcut get with `podman exec`.
@@ -196,17 +258,37 @@ class EventStream:
 
 
 @pytest.fixture
-async def desk(tmp_path):
-    levels, upstreams, clock = FakeLevels(), FakeUpstreams(), FakeClock()
+def desk_config():
+    """The config.json the Desk finds at its start: none, unless a test module says otherwise."""
+    return None
+
+
+@pytest.fixture
+async def desk(tmp_path, desk_config):
+    levels, upstreams, network, clock = FakeLevels(), FakeUpstreams(), FakeNetwork(), FakeClock()
+    if desk_config is not None:
+        (tmp_path / "config").mkdir()
+        (tmp_path / "config" / "config.json").write_text(json.dumps(desk_config), encoding="utf-8")
     d = create_desk(
-        levels=levels, upstreams=upstreams, clock=clock, secrets_dir=tmp_path, config_dir=tmp_path / "config"
-    )
+        levels=levels, upstreams=upstreams, network=network, clock=clock, secrets_dir=tmp_path,
+        config_dir=tmp_path / "config",
+    )  # fmt: skip
     async with contextlib.AsyncExitStack() as stack:
         page = await stack.enter_async_context(_client(d.page, PAGE_PORT))
         agent = await stack.enter_async_context(_client(d.agent_lane, AGENT_LANE_PORT))
-        user = await stack.enter_async_context(_client(d.user_lane, USER_LANE_PORT))
+        lane = await serve(d.user_lane.handle, "127.0.0.1", 0)
+        forwards = {port: await serve(handler, "127.0.0.1", 0) for port, handler in d.user_lane.forwards.items()}
+        for server in (lane, *forwards.values()):
+            stack.callback(server.close)
+        stack.push_async_callback(network.close)
+        user = await stack.enter_async_context(
+            httpx.AsyncClient(base_url=f"http://127.0.0.1:{_port(lane)}", trust_env=False)
+        )
 
         def new_browser():
             return _client(d.page, PAGE_PORT)
 
-        yield Harness(levels, upstreams, clock, page, agent, user, tmp_path, new_browser, d.page, d.stop)
+        yield Harness(
+            levels, upstreams, network, clock, page, agent, user, _port(lane),
+            {port: _port(server) for port, server in forwards.items()}, tmp_path, new_browser, d.page, d.stop,
+        )  # fmt: skip

@@ -1,0 +1,91 @@
+# The helper of TIM Desk on the host: started by start-desk.ps1, it ends with it. The Desk in its container cannot touch
+# the host, so "Client sull'host" on the page goes through here: it takes one job at a time from the Desk
+# (GET /host/work, with the page key), runs desk-clients.ps1 and gives back how it went with the clients' state after
+# it (POST /host/work/<id>). The page key stays in this process's memory, read with podman exec as open-desk.ps1 does,
+# and read again after Rigenera.
+param(
+    [string]$Name = 'tim-desk',
+    [int]$PagePort = 8479,
+    [int]$UserLanePort = 8481,
+    [int]$ParentPid = 0,  # the wrapper: the helper ends when it does
+    [string]$Podman = 'podman.exe'
+)
+$ErrorActionPreference = 'Continue'
+. (Join-Path $PSScriptRoot 'pino.ps1')
+function Say($m, $level = 'info') { Write-Pino -Name host-helper -Msg $m -Level $level }
+$base = "http://127.0.0.1:$PagePort"
+$deskClients = (Join-Path $PSScriptRoot 'desk-clients.ps1').Replace("'", "''")
+$powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+
+function PageKey {
+    $out = & $Podman exec $Name /opt/desk/bin/python -m tim_desk.page_key 2>$null
+    $key = @($out)[0]
+    if ($LASTEXITCODE -eq 0 -and $key) { $key.Trim() }
+}
+
+function Desk([string]$path, [string]$body) {
+    $wc = New-Object Net.WebClient
+    $wc.Proxy = $null  # 127.0.0.1, never through the corporate proxy or Zscaler
+    $wc.Encoding = [Text.Encoding]::UTF8
+    $wc.Headers['Authorization'] = "Bearer $script:key"
+    if (-not $body) { return $wc.DownloadString("$base$path") }
+    $wc.Headers['Content-Type'] = 'application/json'
+    $wc.UploadString("$base$path", 'POST', $body)
+}
+
+# desk-clients.ps1 in a console of its own, in UTF-8: its messages come back with their accents.
+function DeskClients([string]$arguments) {
+    $psi = New-Object Diagnostics.ProcessStartInfo $powershell
+    $psi.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command `"[Console]::OutputEncoding = [Text.Encoding]::UTF8; " +
+                     "& '$deskClients' -PagePort $PagePort -UserLanePort $UserLanePort $arguments; exit `$LASTEXITCODE`""
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+    $p = [Diagnostics.Process]::Start($psi)
+    $err = $p.StandardError.ReadToEndAsync()
+    $out = $p.StandardOutput.ReadToEnd()
+    $p.WaitForExit()
+    [pscustomobject]@{ Code = $p.ExitCode; Output = ($out + $err.Result).Trim() }
+}
+
+function Run($job) {
+    # The names come from the Desk, which takes only [a-z0-9-]+.
+    $names = ($job.clients | ForEach-Object { "'$_'" }) -join ','
+    $run = switch ($job.action) {
+        'add' { DeskClients "-Clients $names" }
+        'remove' { DeskClients "-Remove -Clients $names" }
+        default { $null }
+    }
+    $list = DeskClients '-List'
+    $json = @($list.Output -split "`r?`n" | Where-Object { $_.StartsWith('[') })[-1]
+    $state = if ($json) { @($json | ConvertFrom-Json) } else { @() }
+    $done = if ($run) { $run } else { $list }
+    $output = if ($run) { $run.Output } elseif ($list.Code) { $list.Output } else { '' }
+    @{ ok = ($done.Code -eq 0); output = $output; clients = [object[]]$state } | ConvertTo-Json -Depth 4 -Compress
+}
+
+$key = $null
+$lastError = $null
+while (-not $ParentPid -or (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) {
+    if (-not $key) {
+        $key = PageKey
+        if (-not $key) { Start-Sleep -Seconds 2; continue }
+        Say 'ready: the page can set up the clients on the host'
+    }
+    try { $text = Desk '/host/work'; $lastError = $null }
+    catch [Net.WebException] {
+        # 401: the page key was regenerated. Anything else: the Desk is not up (yet, or any more).
+        if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { $key = $null }
+        elseif ($_.Exception.Message -ne $lastError) { $lastError = $_.Exception.Message; Say "the Desk does not answer: $lastError" 'warn' }
+        Start-Sleep -Seconds 2
+        continue
+    }
+    if (-not $text) { continue }
+    $job = $text | ConvertFrom-Json
+    Say "job $($job.id): $($job.action) $($job.clients -join ',')"
+    try { $null = Desk "/host/work/$($job.id)" (Run $job) }
+    catch { Say "job $($job.id): no answer to the Desk: $($_.Exception.Message)" 'warn' }
+}

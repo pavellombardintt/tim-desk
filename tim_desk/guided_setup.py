@@ -36,6 +36,7 @@ STEPS = [
     _Step("gcloud", "gcloud", skippable=True),
     _Step("kibana_collaudo", "Kibana collaudo", skippable=True),
     _Step("kibana_produzione", "Kibana produzione", skippable=True),
+    _Step("client", "Client", skippable=True),
     _Step("riepilogo", "Riepilogo"),
 ]
 # The Desk secret each Kibana step tests, per environment.
@@ -189,6 +190,8 @@ class GuidedSetup:
             "gcloud": self._connection.is_up("gcloud"),
             **{f"kibana_{e}": bool(doc["shared"]["environments"][e]["kibana"]) and self._kibana_checked(e)
                for e in KIBANA},
+            # What desk-clients.ps1 needs for git and kube; the browsers and Postman need nothing of the Desk.
+            "client": any(doc["shared"]["clients"].values()),
         }  # fmt: skip
         states = {k: DONE if v else TODO for k, v in states.items()}
         for level in LEVEL_LABELS:

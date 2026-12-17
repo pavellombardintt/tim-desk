@@ -1,7 +1,7 @@
 """The levels supervisor: owns the 1st level (strongSwan), the 2nd level (openconnect --protocol=pulse, Ivanti) and the
-gcloud login inside the container. It only runs one login, one logoff or one free check (of the guided setup) when
-asked, and says how it went; the steps of Connetti are the Desk's (`connection.py`). In the tests a fake stands in for
-it, with the same methods and answers.
+gcloud login inside the container. It only runs one login, one logoff, one free check (of the guided setup) or one
+gcloud question (of the user lane: the token, a cluster's endpoint and CA) when asked, and says how it went; the steps
+of Connetti are the Desk's (`connection.py`). In the tests a fake stands in for it, with the same methods and answers.
 
 Not covered by the tests: checked by hand on the TIM network (docs/manual-checks.md)."""
 
@@ -10,6 +10,7 @@ import base64
 import contextlib
 import email.utils
 import hashlib
+import json
 import logging
 import os
 import re
@@ -59,8 +60,20 @@ class Level2Up:
     killed: KilledSession | None = None
 
 
+@dataclass(frozen=True)
+class GcloudToken:
+    token: str
+    expiry: str  # RFC 3339, as kubectl's ExecCredential wants it
+
+
+@dataclass(frozen=True)
+class GkeCluster:
+    endpoint: str  # the address `gcloud container clusters get-credentials` would write
+    ca: str  # the cluster's CA certificate, base64 of its PEM
+
+
 class LevelFailed(Exception):
-    """A level or the gcloud login did not come up; the text says why, for the page."""
+    """A level or the gcloud login did not come up, or gcloud did not answer; the text says why, for the page."""
 
 
 class XauthRejected(LevelFailed):
@@ -304,6 +317,50 @@ class LevelsSupervisor:
         proc, self._gcloud = self._gcloud, None
         if proc is not None:
             await _end(proc)
+
+    # ---- what the user lane asks gcloud, once logged in ----
+
+    async def gcloud_token(self, *, https_proxy):
+        """The gcloud user's access token, refreshed by gcloud when near its expiry."""
+        out = await _gcloud_json(https_proxy, "config", "config-helper", "--format=json")
+        try:
+            return GcloudToken(out["credential"]["access_token"], out["credential"]["token_expiry"])
+        except (KeyError, TypeError):
+            raise LevelFailed("gcloud config config-helper non ha dato un token") from None
+
+    async def gke_cluster(self, *, project, location, name, https_proxy):
+        out = await _gcloud_json(
+            https_proxy, "container", "clusters", "describe", name, f"--location={location}", f"--project={project}",
+            "--format=json",
+        )  # fmt: skip
+        try:
+            return GkeCluster(out["endpoint"], out["masterAuth"]["clusterCaCertificate"])
+        except (KeyError, TypeError):
+            raise LevelFailed(f"gcloud non dà endpoint e CA del cluster {name}") from None
+
+
+async def _gcloud_json(https_proxy, *args):
+    """A gcloud command's JSON answer. Its token refresh reaches oauth2.googleapis.com, which only the corporate proxy
+    reaches: gcloud's proxy/* settings do not cover it, the environment does."""
+    env = dict(os.environ)
+    if https_proxy:
+        env["HTTPS_PROXY"] = env["HTTP_PROXY"] = https_proxy
+    proc = await asyncio.create_subprocess_exec(
+        "gcloud", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env
+    )
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), GCLOUD_TIMEOUT)
+    except TimeoutError:
+        await _end(proc)
+        raise LevelFailed(f"gcloud non ha risposto in {GCLOUD_TIMEOUT} s") from None
+    if proc.returncode:
+        text = err.decode(errors="replace")
+        _log_lines("gcloud", text)
+        raise LevelFailed(_last_line(text))
+    try:
+        return json.loads(out)
+    except ValueError:
+        raise LevelFailed(f"gcloud {args[0]} non ha risposto in JSON") from None
 
 
 async def _dialogue(proc, password, otp):

@@ -54,6 +54,21 @@ Say "watchdog pid $($created.ProcessId), session $session, log $watchdogLog"
 # goes to this console (the shortcut's window, or the tool-dashboard's log).
 Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$open`" -Name $Name -PagePort $PagePort -WaitSeconds 120"
 
+# The helper on the host: "Client sull'host" on the page sets up git, kube, the browser profiles and the Start menu
+# through it. It ends when this wrapper does.
+$helper = Join-Path $PSScriptRoot 'host-helper.ps1'
+Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$helper`" -Name $Name -PagePort $PagePort -UserLanePort $UserLanePort -ParentPid $PID -Podman `"$podman`""
+
+# The user lane's TCP forwards, one per Kubernetes cluster of the configuration, from 8482: the Desk opens them at its
+# start, so their ports are published now; a cluster added later needs a restart.
+$forwards = @()
+$configFile = Join-Path $ConfigDir 'config.json'
+if (Test-Path $configFile) {
+    try { $clusters = @((Get-Content -Raw -Encoding UTF8 $configFile | ConvertFrom-Json).shared.clients.kube_clusters | Where-Object { $_ }) }
+    catch { $clusters = @(); Say "config.json not readable, no kube forwards: $($_.Exception.Message)" 'warn' }
+    for ($i = 0; $i -lt $clusters.Count; $i++) { $forwards += @('-p', "127.0.0.1:$(8482 + $i):$(8482 + $i)") }
+}
+
 # The page key and the Desk secrets live in the volume, reachable from the host only with podman. The configuration
 # (config.json, written by the page) lives in $ConfigDir on the host, mounted on /config. NET_ADMIN and the tun
 # device: the 1st level's IPsec policies and routes, the 2nd level's tun1.
@@ -64,6 +79,7 @@ New-Item -ItemType Directory -Force $ConfigDir | Out-Null
     -v "${ConfigDir}:/config" `
     -e "TIM_DESK_PAGE_ORIGIN=http://127.0.0.1:$PagePort" `
     -p "127.0.0.1:${PagePort}:8479" -p "127.0.0.1:${AgentLanePort}:8480" -p "127.0.0.1:${UserLanePort}:8481" `
+    @forwards `
     $Image
 $code = $LASTEXITCODE
 Say "podman run exited with $code"

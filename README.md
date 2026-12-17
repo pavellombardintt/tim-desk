@@ -1,21 +1,23 @@
 # TIM Desk
 
-A podman container `tim-desk` that holds the 1st level, the 2nd level and the gcloud login, with three local
-entry points on `127.0.0.1` only:
+A podman container `tim-desk` that holds the 1st level, the 2nd level and the gcloud login, with local entry points on
+`127.0.0.1` only:
 
 | Port   | Listener    | Today                                         |
 |--------|-------------|-----------------------------------------------|
-| `8479` | page        | the page behind the page key (see below), with Collegamento and Configurazione; `GET /healthz` without it: 200 as soon as the server is up, whatever the levels |
+| `8479` | page        | the page behind the page key (see below), with Collegamento, Registro and Configurazione; `GET /healthz` without it: 200 as soon as the server is up, whatever the levels |
 | `8480` | agent lane  | nothing yet                                    |
-| `8481` | user lane   | nothing yet                                    |
+| `8481` | user lane   | the proxy for your own clients, `/kube/token`, `/kube/clusters` (see User lane below) |
+| `8482`… | kube forwards | one TCP forward per Kubernetes cluster of the configuration, in order |
 
 The spec is issue #2; terms follow [GLOSSARY.md](GLOSSARY.md). All access data (matricola, PSK, hosts, paths,
 tokens) is Desk configuration, never code.
 
 ## Layout
 
-- `tim_desk/`: the Python (Starlette) application. `desk.py` builds the three listeners over the levels supervisor,
-  the TIM upstreams and the clock; `__main__.py` serves them and, on SIGTERM or SIGINT, closes the listeners, logs
+- `tim_desk/`: the Python (Starlette) application. `desk.py` builds the listeners over the levels supervisor, the TIM
+  upstreams, the network and the clock; `__main__.py` serves them (the page and the agent lane with uvicorn, the user
+  lane and its forwards as plain TCP) and, on SIGTERM or SIGINT, closes the listeners, logs
   off the 2nd level, closes the 1st and exits 0, well within the container's 30 s `--stop-timeout`. In the container
   the listeners bind only the container's address on the podman network, never an address a level adds.
   - `page.py`: the page listener, its one-time links, the cookie and the `Origin` check, and the APIs of
@@ -25,21 +27,24 @@ tokens) is Desk configuration, never code.
   - `guided_setup.py`: the guided setup (see Configurazione guidata below): which steps are done, the free checks
     and the logins of the levels, the Kibana test call, the "completed" mark.
   - `levels.py`: the levels supervisor: the 1st level with strongSwan, the 2nd level with
-    `openconnect --protocol=pulse`, the gcloud login, the free checks before an OTP; one at a time, as
-    `connection.py` asks.
+    `openconnect --protocol=pulse`, the gcloud login, the free checks before an OTP, and what the user lane asks
+    gcloud (the token, a cluster's endpoint and CA); one at a time, as `connection.py` and `user_lane.py` ask.
     `container/`: what it needs in the image (charon's configuration, the 2nd level's routing scripts).
   - `pac.py`: the corporate PAC, downloaded at Connetti and read with `pacparser`.
+  - `user_lane.py`: the user lane and its kube forwards (see User lane below).
+  - `host_clients.py`: Client sull'host: the jobs the page gives `host-helper.ps1` on the host.
   - `events.py`: what an open page is told as it happens (Registro rows, Collegamento changes), over `/api/stream`.
   - `page_key.py`: the page key in `secrets.json` of the `tim-desk-secrets` volume (`/var/lib/tim-desk`);
     `python -m tim_desk.page_key` prints it. `secrets_file.py` reads and writes that file (`0600`).
   - `desk_secrets.py`: the Desk secrets, in the same `secrets.json`: one value per environment, or one value for
     a network secret.
   - `configuration.py`: the configuration in `config.json`, split into shared and personal (see below).
-  - `registro.py`: the Registro, in memory, in time order.
-  - `log.py`: the pino log lines and the request log of the three listeners.
-- `tests/`: `pytest` through the one seam: the three listeners driven in-process, with a fake levels supervisor,
-  fake upstream TIM hosts and a fake clock (`tests/conftest.py`). The real strongSwan, openconnect and gcloud are
-  checked by hand on the TIM network: [docs/manual-checks.md](docs/manual-checks.md).
+  - `registro.py`: the Registro, in memory, in time order: Desk events and user lane connections.
+  - `log.py`: the pino log lines and the request log of the page and the agent lane.
+- `tests/`: `pytest` through the one seam: the listeners driven in-process (the user lane and its forwards on
+  loopback ports, CONNECT being a tunnel), with a fake levels supervisor, fake upstream TIM hosts, a fake TCP network
+  and a fake clock (`tests/conftest.py`). The real strongSwan, openconnect and gcloud, and the host-side PowerShell,
+  are checked by hand: [docs/manual-checks.md](docs/manual-checks.md).
 - `scripts/prepare-machine.ps1`: gets the podman machine ready, for the build and for every start: exports the
   Zscaler root CA from the Windows store into `certs\` (ignored by git) if missing, starts the machine if needed,
   installs the CA in it (only when it changed), sets its `eth0` to MTU 1500 and creates the podman network
@@ -49,14 +54,31 @@ tokens) is Desk configuration, never code.
   `scripts/stop-desk.ps1`: stops it cleanly; `scripts/watchdog.ps1`: stops the container when the wrapper dies;
   `scripts/pino.ps1`: the scripts' log lines.
 - `scripts/open-desk.ps1`: opens the page in the default browser, already unlocked (see below).
-- `scripts/desk-clients.ps1`: sets up the host's clients; run it yourself, never from the agent. It shows a
-  checklist of the clients it can set up, each with what it does (`-Clients menu,…` chooses without asking).
-  Today: `menu`, the Start menu folder **TIM Desk** with **Avvia TIM Desk**, **Arresta TIM Desk** and **Apri TIM
-  Desk**. `-Remove` lists only what is set up on this PC, also what the prototype's version set (`git`: the git
-  proxy towards the user lane; `kube`: the contexts, clusters and user `tim-desk`; `browser-<name>`: a TIM Desk
-  browser profile, its shortcut and, with the last one, the PAC), lets you tick what to remove and asks to confirm.
-  The configuration, the logs and the `tim-desk-secrets` volume always stay. Close a TIM Desk profile before
-  removing it.
+- `scripts/desk-clients.ps1`: sets up the host's clients; run by you (or by the page through `host-helper.ps1`),
+  never by the agent. Without parameters it shows a checklist of the clients it can set up, each with what it does
+  and "già configurato" when present; `-Clients menu,git,…` chooses without asking, `-List` prints the catalog as
+  JSON. Running it again rewrites what is there.
+  - `menu`: the Start menu folder **TIM Desk** with **Avvia TIM Desk**, **Arresta TIM Desk** and **Apri TIM Desk**.
+  - `git`: `http.https://<GitLab>/.proxy = http://127.0.0.1:8481`, only for the configuration's GitLab host (a
+    changed host replaces the old entry); every other remote is untouched.
+  - `kube`: the user `tim-desk` with the exec plugin `scripts/kube-token.ps1` (which asks `/kube/token`), and per
+    cluster of the configuration a context `tim-desk-<name>` (for example `tim-desk-collaudo`): server
+    `https://127.0.0.1:<forward>`, `tls-server-name` and CA of the cluster, from `/kube/clusters`. Needs the Desk up
+    with the gcloud login.
+  - `browser-<name>`: one per Chromium browser found (Edge, Chrome): a TIM Desk profile, a separate Chromium instance
+    with its own `--user-data-dir` under `%LOCALAPPDATA%\tim-desk\browsers\<name>` and `--proxy-pac-url=data:…`
+    with a PAC that sends the 1st and 2nd level domains and `10.*` to the user lane and everything else direct, and
+    the shortcut **TIM Desk - Edge** (or Chrome) in the Start menu. Chrome applies the PAC only to the process it
+    starts, and the system proxy is Zscaler's: the everyday profiles, the Chrome policies and the system proxy are
+    never touched. With the Desk off, TIM sites give a proxy error and the rest works. A domain added later needs
+    the profile set up again.
+
+  `-Remove` lists only what is set up on this PC (also what the prototype's version set, such as a Firefox
+  profile), lets you tick what to remove and asks to confirm. The configuration, the logs and the
+  `tim-desk-secrets` volume always stay. Close a TIM Desk profile before removing it.
+- `scripts/host-helper.ps1`: the helper on the host, started by `start-desk.ps1` and ending with it: it takes the
+  page's Client sull'host jobs from the Desk (`GET /host/work`, `POST /host/work/<id>`, with the page key as a Bearer
+  token, read with `podman exec` and again after Rigenera) and runs `desk-clients.ps1` in its own console.
 
 ## Build
 
@@ -66,10 +88,10 @@ tokens) is Desk configuration, never code.
 
 ## Start and stop
 
-Once, create the Start menu shortcuts:
+Once, create the Start menu shortcuts (later, the page's Client sull'host does the rest):
 
 ```powershell
-.\scripts\desk-clients.ps1
+.\scripts\desk-clients.ps1 -Clients menu
 ```
 
 - **Avvia TIM Desk** runs `start-desk.ps1` in a minimized window, "TIM Desk - chiudi questa finestra per
@@ -86,9 +108,11 @@ Once, create the Start menu shortcuts:
 2. if a container `tim-desk` is already running, opens the page and exits 0: a second `podman run --replace`
    would kill the running Desk;
 3. creates the watchdog through WMI, outside the wrapper's process tree;
-4. starts `open-desk.ps1`, which waits for the Desk and opens the page, already unlocked;
+4. starts `open-desk.ps1`, which waits for the Desk and opens the page, already unlocked, and `host-helper.ps1`,
+   the helper on the host for Client sull'host;
 5. runs `podman run --rm --init --replace --name tim-desk --label tim-desk.session=<guid> --stop-timeout 30` in the
-   foreground, with `NET_ADMIN` and `/dev/net/tun` for the levels, the three ports published on `127.0.0.1`, the
+   foreground, with `NET_ADMIN` and `/dev/net/tun` for the levels, the three ports and one port per Kubernetes
+   cluster of `config.json` (from `8482`) published on `127.0.0.1`, the
    volume `tim-desk-secrets` on `/var/lib/tim-desk` and `%LOCALAPPDATA%\tim-desk` (created if missing) on `/config`.
 
 When the wrapper dies without the stop command (its window closed, its tree killed, or the tool-dashboard dead),
@@ -133,9 +157,11 @@ and keeps it out of its log. Without the `openCommand` the dashboard would open 
 Everything the Desk and its scripts write is one pino JSON line per event (`level`, `time`, `pid`, `hostname`,
 `name`, `msg`), the format TIM Release Desk and the ticket board write and the tool-dashboard formats. `name` says
 who wrote it: `desk` (the application in the container), `wrapper`, `machine`, `open-desk`, `stop-desk`,
-`watchdog <session>`. Each request to the three listeners is an `incoming request` and a `request completed` line
-sharing a `reqId`, with `listener` set to `page`, `agent lane` or `user lane`; the dashboard hides its own checks of
-`/healthz`. Only podman's own messages, if any, stay plain text.
+`host-helper`, `watchdog <session>`. Each request to the page and the agent lane is an `incoming request` and a
+`request completed` line sharing a `reqId`, with `listener` set to `page` or `agent lane`; the dashboard hides its own
+checks of `/healthz`. Each user lane connection, forwards included, is one `user lane connection` line with
+`client`, `target`, `outcome`, `bytesOut`, `bytesIn` and `duration`. Only podman's own messages, if any, stay plain
+text.
 
 ## The page and its key
 
@@ -211,7 +237,10 @@ Configurazione does, with its Registro event; a skipped step is just data still 
    (produzione): a pass marks the secret's last use, a 401 its last rejection. As in the VM, the TIM hosts'
    certificates are not verified: their private CA ("TI Trust Technologies Private CA") is not sent by the servers
    nor in the Windows store, and Kibana collaudo's certificate does not carry its host name.
-10. **Riepilogo**: ✓ or "saltato" for each step; **Vai al Collegamento** sets the "completed" mark
+10. **Client**: can be skipped. The GitLab host and the Kubernetes clusters (see Configurazione), then **Client
+    sull'host** (see below) to set up git, kube, the browser profiles and the Start menu on this PC; it saves the
+    step's fields first. It also says how to point Postman at the user lane. Done once either field is set.
+11. **Riepilogo**: ✓ or "saltato" for each step; **Vai al Collegamento** sets the "completed" mark
     (`personal.guided_setup_completed` in `config.json`) and leaves the levels up: the setup never closes them.
 
 The page opens on it every time until the mark is set, and again, from the first step not done, whenever mandatory
@@ -229,7 +258,9 @@ guided setup instead (see above).
 - **Accesso**: the configuration, in `%LOCALAPPDATA%\tim-desk\config.json` on the host, written only by the page.
   The **shared configuration** (1st level gateway, group, user domain, domains and networks; 2nd level server,
   certificate pins, domains and networks; the URL of the corporate PAC; the hosts and the Kibana host of collaudo and
-  produzione) is the same for every colleague;
+  produzione; the **Client** group: the GitLab host and the Kubernetes clusters, one per line as
+  `name=project/location/cluster`, the values of `gcloud container clusters get-credentials`) is the same for every
+  colleague;
   the **personal configuration** (matricola, Postman folders, chat folders, chat model) is yours. Mandatory: the 1st
   level gateway and group, the 2nd level server and at least one pin. Connetti needs the matricola too. **Esporta** downloads only the
   shared part, without secrets or personal data; **Importa…** replaces the shared part with such a file and leaves
@@ -243,9 +274,42 @@ guided setup instead (see above).
   secrets (client secrets, …) are added with a name and a purpose. The
   eye shows a value on the page and hides it again, without any event. Values come only from `8479`, behind the
   page key, never from `8480` or `8481`.
+- **Client sull'host**: what `desk-clients.ps1` sets up on this PC (Start menu, git, kube, TIM Desk browser
+  profiles), with its state; tick and **Configura** or **Rimuovi…** (with a confirmation). The Desk in its container
+  cannot touch the host: `host-helper.ps1`, started with the Desk by the wrapper, runs the script and the page shows
+  its messages. Each setup or removal is a Desk event in the Registro. Without the helper (the Desk started some
+  other way) the page says so; the script still works from PowerShell.
 
 Every change to the configuration or to a secret is a Desk event in the Registro, with the names of what changed and
 never the values. The prototype's `desk.env` is gone: its values are this configuration and these secrets.
+
+## User lane
+
+`127.0.0.1:8481`, for your own clients: git, kubectl and Lens, the TIM Desk browser profiles, Postman. No
+authentication, no guard, no confirmations: the agent stays off it by rule.
+
+- `CONNECT host:port` goes through in TLS passthrough (the Desk never sees paths or bodies); plain `http://` too.
+  Each host leaves the container directly or through a corporate proxy, as the corporate PAC says (read in Latin-1,
+  with `myIpAddress()` the 1st level's address): its exits in order until one answers, `DIRECT` as the last. With
+  the 1st level down the PAC is not used.
+- A `407` from a corporate proxy becomes a `502` that says the proxy wants TIM credentials the Desk does not send:
+  never a login dialog.
+- A host of a level that is down, by the domains and networks of that level in the shared configuration (a network
+  matches an address only, not a name), gets an immediate `503` "TIM Desk: 2° livello giù" (or 1°). Everything else,
+  internet included, is unaffected.
+- `GET /kube/token`: an `ExecCredential` (`client.authentication.k8s.io/v1`) with the gcloud token, from
+  `gcloud config config-helper`; `503` without the gcloud login. `GET /kube/clusters`: for each configured cluster,
+  its forward port, endpoint and CA, from `gcloud container clusters describe` (asked once per Desk run).
+- The kube forwards: one TCP listener per cluster of the configuration at the Desk's start, from `8482` in order,
+  to the cluster's endpoint on 443. kubectl and Lens talk TLS to the cluster through it, shell and port-forward
+  included. A cluster added later needs a restart of the Desk.
+- One Registro row per connection (client from the User-Agent, `host:porta`, outcome, bytes in and out, duration)
+  under the **corsia utente** filter, off by default.
+
+**Postman** on the host: Settings › Proxy › *Use custom proxy configuration*, HTTP and HTTPS, server `127.0.0.1`,
+port `8481`, no authentication; Settings › General › *SSL certificate verification* off (the TIM CA is private).
+All of Postman's traffic then goes through the Desk: internet hosts leave as the PAC says, so they keep working, but
+with the Desk off Postman reaches nothing until you turn the proxy off.
 
 ## Tests
 

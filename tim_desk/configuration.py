@@ -5,6 +5,7 @@ personal part belongs to one user."""
 import ipaddress
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,6 +16,22 @@ GUIDED_SETUP_COMPLETED = ("personal", "guided_setup_completed")
 CONFIG_DIR = os.environ.get("TIM_DESK_CONFIG_DIR", "/config")
 # Their hosts come from the configuration; each Desk secret has one value per environment.
 ENVIRONMENTS = ("collaudo", "produzione")
+# A Kubernetes cluster of the user lane: name=project/location/cluster, as `gcloud container clusters get-credentials`
+# takes them. The name makes the kube context tim-desk-<name>.
+_CLUSTER = re.compile(r"([a-z0-9][a-z0-9-]*)=([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)")
+
+
+@dataclass(frozen=True)
+class KubeCluster:
+    name: str
+    project: str
+    location: str
+    cluster: str
+
+
+def kube_clusters(doc):
+    """The Kubernetes clusters of a configuration (as `Configuration.read` gives it), in order."""
+    return [KubeCluster(*m.groups()) for v in doc["shared"]["clients"]["kube_clusters"] if (m := _CLUSTER.fullmatch(v))]
 
 
 @dataclass(frozen=True)
@@ -22,7 +39,7 @@ class Field:
     path: tuple
     group: str
     label: str
-    kind: str  # "text", "list" (one value per line) or "networks" (address ranges, one per line)
+    kind: str  # "text", "list" (one value per line), "networks" (address ranges) or "clusters" (KubeCluster lines)
     mandatory: bool = False
 
     @property
@@ -50,6 +67,8 @@ FIELDS = [
     Field(("shared", "level2", "networks"), "2° livello", "Reti", "networks"),
     Field(("shared", "pac_url"), "Rete aziendale", "URL del PAC", "text"),
     *(f for name in ENVIRONMENTS for f in _environment(name)),
+    Field(("shared", "clients", "gitlab"), "Client", "Host di GitLab", "text"),
+    Field(("shared", "clients", "kube_clusters"), "Client", "Cluster Kubernetes", "clusters"),
     Field(("personal", "matricola"), "Personale", "Matricola", "text"),
     Field(("personal", "postman_folders"), "Personale", "Cartelle Postman", "list"),
     Field(("personal", "chat_folders"), "Personale", "Cartelle della chat", "list"),
@@ -89,6 +108,13 @@ def _clean(field, value):
                 ipaddress.ip_network(v, strict=False)
             except ValueError:
                 raise ConfigError(f"{field.name}: {v} non è una rete (per esempio 10.0.0.0/8)") from None
+    if field.kind == "clusters":
+        for v in values:
+            if not _CLUSTER.fullmatch(v):
+                raise ConfigError(
+                    f"{field.name}: {v} non è nome=progetto/location/cluster "
+                    "(per esempio collaudo=mio-progetto/europe-west4/mio-cluster)"
+                )
     return values
 
 

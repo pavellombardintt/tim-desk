@@ -41,6 +41,7 @@ button.ghost:hover { color: var(--fg); }
 input { font: inherit; background: var(--code-bg); color: var(--fg); border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm); padding: 8px 10px; width: 100%; }
 input:focus { outline: 2px solid var(--accent-border); border-color: var(--accent); }
+input[type=checkbox] { width: auto; flex: none; accent-color: var(--accent); }
 .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
 .dim { color: var(--fg-dim); } .faint { color: var(--fg-faint); } .small { font-size: 12px; }
 .row { display: flex; align-items: center; gap: 10px; } .grow { flex: 1; min-width: 0; }
@@ -117,8 +118,9 @@ const SECTIONS = [
   ["transaction", "Transaction", true], ["chiamate", "Chiamate", true], ["configurazione", "Configurazione"],
 ];
 const LIGHTS = [["container", "Container"], ["level1", "1° livello"], ["level2", "2° livello"], ["gcloud", "gcloud"], ["proxy", "Proxy"]];
-// Kinds of Registro rows: only the Desk's own events so far; the agent lane, the calls and the user lane add theirs.
-const KINDS = [["desk", "eventi del Desk", true]];
+// Kinds of Registro rows: the Desk's own events and the user lane's connections (off by default: the user's own traffic
+// would flood the rest); the agent lane and the calls add theirs.
+const KINDS = [["desk", "eventi del Desk", true], ["user lane", "corsia utente", false]];
 
 const S = {
   container: "connecting", rows: [], q: "", from: "", to: "",
@@ -128,6 +130,7 @@ const S = {
   revealed: {}, editing: null, editValue: "", secErr: null,
   add: { name: "", purpose: "", environment: "collaudo", value: "" },
   conn: null, connBusy: false, connErr: null, form: { psk: "", otp: "", password: "", code: "" }, changePw: false,
+  hc: { loaded: false, busy: false, helper: false, clients: [], chosen: {}, err: null, output: null },
   gs: { step: null, busy: false, err: null, imported: null, manual: false, change: false, form: {} },
 };
 
@@ -343,10 +346,11 @@ async function importShared(input) {
   } catch (e) { S.cfgErr = e.message; }
   render();
 }
+const PLACEHOLDER = { networks: "uno per riga, per esempio 10.0.0.0/8", clusters: "uno per riga: nome=progetto/location/cluster" };
 function fieldHtml(f) {
   const id = `f-${f.path}`, v = esc(S.draft[f.path] ?? ""), req = f.mandatory ? ` <span class="warn small">obbligatorio</span>` : "";
   const input = f.kind === "text" ? `<input id="${id}" data-path="${f.path}" value="${v}" autocomplete="off">`
-    : `<textarea id="${id}" data-path="${f.path}" rows="3" placeholder="uno per riga${f.kind === "networks" ? ", per esempio 10.0.0.0/8" : ""}">${v}</textarea>`;
+    : `<textarea id="${id}" data-path="${f.path}" rows="3" placeholder="${PLACEHOLDER[f.kind] || "uno per riga"}">${v}</textarea>`;
   return `<label class="field"><span class="small dim">${esc(f.label)}${req}</span>${input}</label>`;
 }
 function accesso() {
@@ -447,6 +451,51 @@ function segreti() {
     ${S.secErr ? `<div class="err">${esc(S.secErr)}</div>` : ""}
   </div>`;
 }
+// ---- Client sull'host: desk-clients.ps1 run by the helper on the host, which the wrapper starts with the Desk ----
+async function loadClients() {
+  if (S.hc.busy) return;
+  Object.assign(S.hc, { busy: true, err: null }); render();
+  try { const r = await api("GET", "/api/clients"); Object.assign(S.hc, { helper: r.helper, clients: r.clients, message: r.message }); }
+  catch (e) { S.hc.err = e.message; }
+  Object.assign(S.hc, { busy: false, loaded: true }); render();
+}
+async function hostClients(action) {
+  const chosen = S.hc.clients.filter(c => S.hc.chosen[c.name] && (action === "add" ? c.can_add : c.installed));
+  if (!chosen.length) { S.hc.err = action === "add" ? "Spunta almeno un client da configurare" : "Spunta almeno un client configurato"; return render(); }
+  if (action === "remove" && !confirm(`Rimuovo da questo PC:\n\n${chosen.map(c => "- " + c.label).join("\n")}\n\nConfigurazione, log e segreti restano.`)) return;
+  Object.assign(S.hc, { busy: true, err: null, output: null }); render();
+  try {
+    // In the guided setup the step's fields are saved first: git and the browser profiles read the saved configuration.
+    if (section() === "benvenuto" && S.gs.step === "client") await gsSaveClients();
+    const r = await api("POST", `/api/clients/${action}`, { clients: chosen.map(c => c.name) });
+    Object.assign(S.hc, { clients: r.clients, output: r.output, chosen: {} });
+    if (!r.ok) S.hc.err = `${action === "add" ? "Configurazione" : "Rimozione"} non riuscita del tutto: vedi i messaggi dell'host.`;
+  } catch (e) { S.hc.err = e.message; }
+  S.hc.busy = false; render();
+}
+function hostClientsCard() {
+  const h = S.hc;
+  if (!h.loaded && !h.busy && S.container === "up") setTimeout(loadClients);
+  const list = !h.loaded ? `<div class="small dim"><span class="dot connecting"></span> Chiedo all'host cosa c'è già…</div>`
+    : !h.helper ? `<div class="small warn">${esc(h.message)}</div>`
+    : h.clients.map(c => `<label class="row" style="align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
+        <input type="checkbox" data-hc="${esc(c.name)}" ${h.chosen[c.name] ? "checked" : ""} ${h.busy ? "disabled" : ""}
+          onchange="S.hc.chosen[this.dataset.hc]=this.checked" style="margin-top:3px">
+        <span class="grow"><b>${esc(c.label)}</b> <span class="small ${c.installed ? "" : "faint"}" style="${c.installed ? "color:var(--ok)" : ""}">${c.installed ? "✓ configurato" : "non configurato"}</span>
+          <div class="small dim">${esc(c.description)}</div></span></label>`).join("");
+  return `<div class="row"><div class="grow" style="font-weight:600;font-size:15px">Client sull'host</div>
+      <button class="ghost small" onclick="loadClients()" ${h.busy ? "disabled" : ""}>aggiorna</button></div>
+    <p class="small dim" style="margin:6px 0 8px">Quello che <code>scripts\\desk-clients.ps1</code> imposta su questo PC, fatto da qui:
+      lo esegue l'aiutante sull'host, partito con il Desk. Git e i profili dei browser leggono la configurazione salvata; kube chiede al
+      Desk endpoint e CA dei cluster, con il login gcloud fatto. Rifarlo riscrive ciò che c'è già.</p>
+    ${list}
+    ${h.loaded && h.helper ? `<div class="row" style="margin-top:10px">
+      <button class="primary" onclick="hostClients('add')" ${h.busy ? "disabled" : ""}>Configura</button>
+      <button onclick="hostClients('remove')" ${h.busy ? "disabled" : ""}>Rimuovi…</button>
+      ${h.busy ? `<span class="small dim"><span class="dot connecting"></span> L'host sta lavorando…</span>` : ""}</div>` : ""}
+    ${h.err ? `<div class="err">${esc(h.err)}</div>` : ""}
+    ${h.output ? `<pre class="small" style="white-space:pre-wrap;margin:10px 0 0;max-height:240px;overflow:auto">${esc(h.output)}</pre>` : ""}`;
+}
 const guidedCard = () => !S.setup ? "" : `<div class="card pad">
   <div class="row"><div class="grow" style="font-weight:600;font-size:15px">Configurazione guidata</div>
     ${S.setup.open ? `<button class="primary" onclick="gsOpen(S.setup.resume)">Riprendi</button>` : ""}
@@ -456,7 +505,7 @@ const guidedCard = () => !S.setup ? "" : `<div class="card pad">
   ${S.setup.missing.length ? `<div class="small warn" style="margin-top:6px">Manca: ${S.setup.missing.map(esc).join(" · ")}</div>` : ""}</div>`;
 const configurazione = () => `<h1>Configurazione</h1>
   <div style="max-width:860px;display:grid;gap:14px">
-  ${guidedCard()}${accesso()}${segreti()}
+  ${guidedCard()}${accesso()}<div class="card pad">${hostClientsCard()}</div>${segreti()}
   <div class="card pad">
     <div style="font-weight:600">Chiave della pagina</div>
     <p class="small dim" style="margin:6px 0 12px">Apre questa pagina e tutto quello che c'è dietro. Il browser la riceve solo da un link
@@ -489,7 +538,11 @@ const GS_HELP = {
   "shared.level1.user_domain": "Se in FortiClient il tuo utente è scritto <code>DOMINIO\\matricola</code>, la parte prima della barra. Altrimenti lascia vuoto.",
   "shared.level2.server": "In Ivanti Secure Access apri la connessione del 2° livello: è il <b>Server URL</b>, senza <code>https://</code>. Un nome o un indirizzo come <code>10.0.0.1</code>.",
   "shared.pac_url": "Impostazioni di Windows › Rete e Internet › Proxy: l'indirizzo in <b>Usa script di installazione</b>. Se non c'è, lascia vuoto.",
+  "shared.clients.gitlab": "Il nome del GitLab TIM, senza <code>https://</code>: git passa dal Desk solo per lui, gli altri remote restano come sono.",
+  "shared.clients.kube_clusters": "Uno per riga, <code>nome=progetto/location/cluster</code>: gli stessi valori di <code>gcloud container clusters get-credentials &lt;cluster&gt; --region &lt;location&gt; --project &lt;progetto&gt;</code>. Il nome dà il contesto <code>tim-desk-&lt;nome&gt;</code> (per esempio <code>tim-desk-collaudo</code>). Endpoint e CA li chiede il Desk a gcloud; ogni cluster ha un inoltro dalla porta 8482, aperto al prossimo avvio del Desk.",
 };
+// The client step: what desk-clients.ps1 needs for git and kube.
+const GS_CLIENTS = ["shared.clients.gitlab", "shared.clients.kube_clusters"];
 // The Desk secret each Kibana step tests, as in guided_setup.py, with its label on the page.
 const KIBANA = { kibana_collaudo: ["collaudo", "KIBANA_API_KEY", "API key"], kibana_produzione: ["produzione", "PASSWORD_TIM", "Password TIM"] };
 const gsSteps = () => S.setup ? S.setup.steps : [];
@@ -504,7 +557,7 @@ const secretValue = (name, environment) => {
 function gsPrefill(step) {
   const form = { psk: "", otp: "", password: "", code: "", secret: "" };
   if (!S.config) return form;
-  const paths = [...GS_SHARED, "personal.matricola", "shared.environments.collaudo.kibana", "shared.environments.produzione.kibana"];
+  const paths = [...GS_SHARED, ...GS_CLIENTS, "personal.matricola", "shared.environments.collaudo.kibana", "shared.environments.produzione.kibana"];
   for (const p of paths) { const v = getPath(S.config, p); form[p] = Array.isArray(v) ? v.join("\n") : v ?? ""; }
   return form;
 }
@@ -592,6 +645,11 @@ function gsContinua() {
       ok(await api("POST", `/api/setup/kibana/${environment}`));
       return next;
     }
+    if (name === "client") {
+      if (!GS_CLIENTS.some(p => f[p].trim())) throw new Error("Scrivi l'host di GitLab o un cluster, oppure Salta");
+      await gsSaveClients();
+      return next;
+    }
     if (name === "riepilogo") {
       await api("POST", "/api/setup/complete");
       location.hash = "#/collegamento";
@@ -641,7 +699,7 @@ function gsInput(path, extra = "") {
   const f = gsField(path), id = `gs-${path}`, req = f.mandatory || path === "personal.matricola";
   const label = `${esc(f.label)}${req ? ` <span class="warn small">obbligatorio</span>` : path === "shared.pac_url" ? ` <span class="faint small">facoltativo</span>` : ""}`;
   const input = f.kind === "text" ? `<input id="${id}" data-gs="${path}" value="${esc(S.gs.form[path])}" autocomplete="off" ${extra}>`
-    : `<textarea id="${id}" data-gs="${path}" rows="2" placeholder="uno per riga">${esc(S.gs.form[path])}</textarea>`;
+    : `<textarea id="${id}" data-gs="${path}" rows="2" placeholder="${PLACEHOLDER[f.kind] || "uno per riga"}">${esc(S.gs.form[path])}</textarea>`;
   return `<label class="field"><span class="small dim">${f.group === "Personale" ? "" : esc(f.group) + " · "}${label}</span>${input}
     ${GS_HELP[path] ? `<span class="small faint">${GS_HELP[path]}</span>` : ""}</label>`;
 }
@@ -721,6 +779,20 @@ function gsKibana(name) {
     ${st.state === "done" ? `<div class="notice" style="margin-bottom:10px">✓ La chiamata di prova è riuscita.</div>` : ""}
     <div class="fields">${gsInput(`shared.environments.${environment}.kibana`)}${gsSecret(secret, environment, `${label} (${secret})`)}</div>`;
 }
+const gsSaveClients = () => api("PUT", "/api/config", { shared: { clients: {
+  gitlab: S.gs.form["shared.clients.gitlab"], kube_clusters: S.gs.form["shared.clients.kube_clusters"].split("\n") } } });
+function gsClient() {
+  return `<p>I tuoi client (git, kubectl e Lens, il browser, Postman) entrano nella rete TIM dalla corsia utente,
+      <code>127.0.0.1:8481</code>, senza conferme. Qui scrivi cosa serve per git e kube, poi configura i client su questo PC
+      qui sotto.</p>
+    <div class="fields">${GS_CLIENTS.map(p => gsInput(p)).join("")}</div>
+    <div style="margin-top:14px">${hostClientsCard()}</div>
+    <p class="small dim" style="margin-top:12px"><b>Browser</b>: il profilo TIM Desk manda al Desk solo i domini del 1° e del
+      2° livello (in Configurazione) e <code>10.*</code>; il resto esce come sempre. Niente da scrivere qui.</p>
+    <p class="small dim"><b>Postman</b>: in Settings › Proxy scegli <i>Use custom proxy configuration</i>, HTTP e HTTPS,
+      server <code>127.0.0.1</code> porta <code>8481</code>; in Settings › General togli <i>SSL certificate verification</i>
+      (i certificati TIM non sono pubblici). Niente da salvare nel Desk.</p>`;
+}
 function gsBody(name) {
   if (name === "benvenuto") return `<p>TIM Desk tiene il 1° e il 2° livello della rete TIM in un container sul tuo PC, con una corsia
       per i tuoi client e una per l'agente, e questa pagina per collegarti e seguire quello che passa.</p>
@@ -754,6 +826,7 @@ function gsBody(name) {
   if (name === "level1" || name === "level2") return gsLevel(name);
   if (name === "gcloud") return gsGcloud();
   if (KIBANA[name]) return gsKibana(name);
+  if (name === "client") return gsClient();
   const lines = gsSteps().slice(1, -1).map(s => `<div class="row" style="padding:7px 0;border-bottom:1px solid var(--border)">
     <span class="grow">${esc(s.label)}</span>${s.state === "done" ? `<span style="color:var(--ok)">✓</span>`
       : s.skippable ? `<span class="small dim">saltato: ${s.name === "gcloud" ? "fallo più tardi da Collegamento" : "impostalo più tardi in Configurazione"}</span>` : `<span class="small warn">da fare</span>`}</div>`);

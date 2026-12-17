@@ -49,3 +49,29 @@ inside the container, `/var/log/charon.log`.
    "rifiutato" (401). Its certificate is not verified (as in the VM): no "certificate" error ever shows.
 5. **Da rifare**: with both levels up, Indietro to the PSK, cambia, Continua: the 1° livello step says the check
    must be redone; Continua closes the 2nd and the 1st level (Registro: "… giù (dati cambiati)") and asks a new OTP.
+
+## User lane and clients (issue #13)
+
+With the image rebuilt, the Client group filled (GitLab host, `collaudo=<project>/<location>/<cluster>`), the Desk
+started from **Avvia TIM Desk** after that, both levels and gcloud up. In Configurazione › Client sull'host the list
+comes from the host (the wrapper's window shows `host-helper` lines).
+
+1. **Client sull'host**: tick git, kube and the browsers, **Configura**: the messages come back, the Registro has
+   "Client configurati sull'host: …". `git config --global --get-regexp proxy` shows only
+   `http.https://<GitLab>/.proxy http://127.0.0.1:8481`; `kubectl config get-contexts` shows `tim-desk-collaudo`.
+2. **git**: `git fetch` and `git push --dry-run` on a repo of the TIM GitLab work; a GitHub remote still goes
+   direct (nothing in the Registro with the **corsia utente** filter on).
+3. **Lens**: with `tim-desk-collaudo`, the views of an evo namespace, a pod's logs, a shell and a port-forward
+   work. `kubectl --context tim-desk-collaudo -n <evo namespace> get pods` too. With gcloud not logged in, kubectl
+   says "TIM Desk non ha dato il token gcloud: …".
+4. **Edge, Desk on**: **TIM Desk - Edge** opens Kibana evo and GitLab; an internet site works; the everyday Edge is
+   unchanged (`edge://net-internals/#proxy` there still shows the system's settings).
+5. **Edge, Desk off**: Kibana and GitLab give a proxy error at once; internet sites still work.
+6. **Level down**: with only the 1st level up (Scollega, then Connetti and stop at the 2nd level OTP), GitLab in
+   the TIM Desk profile answers "TIM Desk: 2° livello giù" (curl through `-x http://127.0.0.1:8481` shows the 503).
+7. **407**: a host the PAC sends to a corporate proxy that asks for credentials gives a 502 with the explanation,
+   no login dialog.
+8. **Rigenera**: after Rigenera in Configurazione, Client sull'host still answers within a few seconds (the helper
+   reads the new key).
+9. **Rimuovi…**: removing the browser profiles and kube from the page leaves the everyday profiles and the other
+   kube contexts as they were; Configurazione and secrets stay.

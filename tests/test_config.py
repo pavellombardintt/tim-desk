@@ -20,6 +20,7 @@ SHARED = {
         "collaudo": {"hosts": ["evo.example.test"], "kibana": "kibana-coll.example.test"},
         "produzione": {"hosts": ["green.example.test"], "kibana": "kibana-prod.example.test"},
     },
+    "clients": {"gitlab": "gitlab.example.test", "kube_clusters": ["collaudo=progetto-coll/europe-west4/cluster-coll"]},
 }
 PERSONAL = {
     "matricola": "u000001",
@@ -38,6 +39,7 @@ async def test_a_first_start_has_an_empty_configuration(desk):
         "level2": {"server": "", "pins": [], "domains": [], "networks": []},
         "pac_url": "",
         "environments": {"collaudo": {"hosts": [], "kibana": ""}, "produzione": {"hosts": [], "kibana": ""}},
+        "clients": {"gitlab": "", "kube_clusters": []},
     }
     assert r.json()["personal"] == {"matricola": "", "postman_folders": [], "chat_folders": [], "chat_model": ""}
 
@@ -69,6 +71,16 @@ async def test_a_network_that_is_not_an_address_range_is_refused_and_nothing_is_
     assert r.status_code == 400
     assert "10.0.0.0/33" in r.json()["error"]
     assert after.json()["shared"]["level1"]["gateway"] == ""
+
+
+async def test_a_kubernetes_cluster_that_is_not_name_project_location_cluster_is_refused(desk):
+    async with desk.unlocked_browser() as browser:
+        r = await browser.put(
+            "/api/config", json={"shared": {"clients": {"kube_clusters": ["collaudo=cluster-coll"]}}}, headers=POST
+        )
+
+    assert r.status_code == 400
+    assert r.json()["error"].startswith("Client · Cluster Kubernetes: collaudo=cluster-coll non è nome=progetto/")
 
 
 async def test_esporta_per_un_collega_gives_only_the_shared_part(desk):
