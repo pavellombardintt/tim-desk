@@ -11,6 +11,7 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, S
 from starlette.routing import Route
 
 from tim_desk.configuration import FIELDS, ConfigError
+from tim_desk.connection import Busy, StepError
 from tim_desk.desk_secrets import SecretError, per_environment
 from tim_desk.registro import DESK
 
@@ -59,7 +60,7 @@ class _OneTimeLinks:
         self._codes = {c: exp for c, exp in self._codes.items() if exp > now}
 
 
-def create_page(*, page_key, registro, desk_secrets, configuration, clock, origin):
+def create_page(*, page_key, registro, events, desk_secrets, configuration, connection, clock, origin):
     links = _OneTimeLinks(clock)
     page_html = resources.files("tim_desk").joinpath("static/index.html").read_text(encoding="utf-8")
 
@@ -168,24 +169,41 @@ def create_page(*, page_key, registro, desk_secrets, configuration, clock, origi
             return JSONResponse({"error": str(e)}, status_code=404)
         return JSONResponse({"value": value}, headers={"Cache-Control": "no-store"})
 
+    async def connection_read(request):
+        return JSONResponse(connection.snapshot())
+
+    def connection_action(action):
+        async def endpoint(request):
+            body = await _json(request)
+            try:
+                await action(body)
+            except StepError as e:
+                return JSONResponse({"error": str(e)}, status_code=400)
+            except Busy as e:
+                return JSONResponse({"error": str(e)}, status_code=409)
+            return JSONResponse(connection.snapshot())
+
+        return endpoint
+
     async def stream(request):
         cookie = request.cookies[COOKIE]
 
-        async def events():
-            # Snapshot and listening start together, with no await between them: no row is lost or doubled.
-            with registro.listen() as queue:
+        async def sse():
+            # Snapshot and listening start together, with no await between them: no row is lost or doubled. The
+            # page reads the Collegamento once it has the snapshot; from then on each change comes here.
+            with events.listen() as queue:
                 yield _sse("rows", registro.rows())
                 while True:
                     try:
-                        row = await asyncio.wait_for(queue.get(), HEARTBEAT)
+                        item = await asyncio.wait_for(queue.get(), HEARTBEAT)
                     except TimeoutError:
-                        row = None
+                        item = None
                     # Checked at every wake-up: after Rigenera an open page gets nothing more.
                     if not page_key.cookie_matches(cookie):
                         return
-                    yield _sse("registro", row) if row else ": \n\n"
+                    yield _sse(*item) if item else ": \n\n"
 
-        return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+        return StreamingResponse(sse(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
     app = Starlette(
         routes=[
@@ -203,6 +221,10 @@ def create_page(*, page_key, registro, desk_secrets, configuration, clock, origi
             Route("/api/secrets/{name}", secret_set, methods=["PUT"]),
             Route("/api/secrets/{name}", secret_delete, methods=["DELETE"]),
             Route("/api/secrets/{name}/reveal", secret_reveal, methods=["POST"]),
+            Route("/api/connection", connection_read),
+            Route("/api/connection/connect", connection_action(lambda _: connection.connect()), methods=["POST"]),
+            Route("/api/connection/step", connection_action(connection.submit), methods=["POST"]),
+            Route("/api/connection/close", connection_action(lambda _: connection.close()), methods=["POST"]),
             Route("/api/stream", stream),
             Route("/api/page-key/regenerate", regenerate, methods=["POST"]),
         ]

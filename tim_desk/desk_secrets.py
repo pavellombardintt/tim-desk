@@ -120,6 +120,19 @@ class DeskSecrets:
             raise SecretError(f"{name} non ha un valore{per_environment(environment)}")
         return v["value"]
 
+    def mark_used(self, name, environment):
+        self._mark(name, environment, "last_used")
+
+    def mark_rejected(self, name, environment):
+        self._mark(name, environment, "last_rejected")
+
+    def _mark(self, name, environment, what):
+        stored = self._stored()
+        v = stored.get(name, {}).get("values", {}).get(self._slot(name, environment))
+        if v is not None:
+            v[what] = self._clock.now()
+            self._save(stored)
+
     @staticmethod
     def _slot(name, environment):
         allowed = _slots(name)

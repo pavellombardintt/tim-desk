@@ -93,6 +93,8 @@ textarea { font-family: var(--mono); font-size: 12.5px; resize: vertical; }
 .slot { margin: 8px 0 0 12px; }
 .slot .chip { background: var(--bg-elev); border: 1px solid var(--border); }
 code.value { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+input.otp { font-family: var(--mono); letter-spacing: .3em; font-size: 17px; text-align: center; max-width: 180px; }
+nav .badge { margin-left: auto; font-size: 11px; font-weight: 700; color: #fff; background: var(--warn); border-radius: 999px; padding: 0 7px; }
 </style>
 </head>
 <body>
@@ -115,6 +117,7 @@ const S = {
   config: null, secrets: [], setup: null, draft: null, cfgErr: null, cfgMsg: null, opened: false,
   revealed: {}, editing: null, editValue: "", secErr: null,
   add: { name: "", purpose: "", environment: "collaudo", value: "" },
+  conn: null, connBusy: false, connErr: null, form: { psk: "", otp: "", password: "", code: "" }, changePw: false,
 };
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -127,12 +130,26 @@ const atBottom = () => innerHeight + scrollY >= document.body.scrollHeight - 60;
 const toBottom = () => scrollTo(0, document.body.scrollHeight);
 const deskStarted = () => (S.rows.find(r => r.kind === "desk" && r.text === "Desk avviato") || {}).at;
 
+const level = k => S.container === "up" && S.conn && S.conn.levels[k];
+const since = t => `su da <span data-since="${t}">${dur(Date.now() / 1000 - t)}</span>`;
 function lightText(k) {
-  if (k !== "container") return k === "gcloud" ? "non collegato" : "spento";
-  if (S.container === "up") { const since = deskStarted(); return since ? `su da <span data-since="${since}">${dur(Date.now() / 1000 - since)}</span>` : "su"; }
-  return S.container === "down" ? "Desk spento: avvialo da Start > TIM Desk > Avvia TIM Desk (o dalla tool-dashboard)" : "in collegamento…";
+  if (k === "container") {
+    if (S.container === "up") { const t = deskStarted(); return t ? since(t) : "su"; }
+    return S.container === "down" ? "Desk spento: avvialo da Start > TIM Desk > Avvia TIM Desk (o dalla tool-dashboard)" : "in collegamento…";
+  }
+  if (k === "proxy") return S.container === "up" ? "corsia agente e corsia utente in ascolto" : "spento";
+  const l = level(k);
+  if (!l) return k === "gcloud" ? "non collegato" : "spento";
+  if (l.state === "up") return since(l.since) + (l.account ? ` · ${esc(l.account)}` : "");
+  if (l.state === "connecting") return k === "gcloud" ? "login in corso…" : "in collegamento…";
+  return k === "gcloud" ? "non collegato" : "spento";
 }
-const lightState = k => k === "container" ? S.container : "";
+function lightState(k) {
+  if (k === "container") return S.container;
+  if (k === "proxy") return S.container === "up" ? "up" : "";
+  const l = level(k);
+  return l && l.state !== "down" ? l.state : "";
+}
 
 // ---- Registro ----
 function visibleRows() {
@@ -175,14 +192,92 @@ const registro = () => `
   </div>
   <div id="rows"></div><div style="height:40px"></div>`;
 
-// ---- the other sections ----
-const collegamento = () => `<h1>Collegamento</h1>
-  <div class="card" style="max-width:860px">${LIGHTS.map(([k, n]) => `
+// ---- Collegamento ----
+const STEP_LEVEL = { psk: "level1", otp1: "level1", level2: "level2", gcloud: "gcloud" };
+const TECH = {
+  level1: () => `strongSwan, IKEv1 + XAuth${level("level1") && level("level1").address ? ` · <code>${esc(level("level1").address)}</code>` : ""}`,
+  level2: () => "Ivanti Secure Access con <code>openconnect --protocol=pulse</code>",
+  gcloud: () => "<code>gcloud auth login</code>, dal proxy che dice il PAC aziendale",
+};
+const anyUp = () => S.conn && ["level1", "level2"].some(k => S.conn.levels[k].state !== "down");
+const nextLevel = () => S.conn && ["level1", "level2", "gcloud"].find(k => S.conn.levels[k].state !== "up");
+async function loadConnection() {
+  try { S.conn = await api("GET", "/api/connection"); } catch (e) { S.connErr = e.message; }
+}
+async function connAction(path, body) {
+  if (S.connBusy) return;
+  S.connBusy = true; S.connErr = null; render();
+  try {
+    S.conn = await api("POST", `/api/connection/${path}`, body);
+    S.form = { psk: "", otp: "", password: "", code: "" }; S.changePw = false;
+  } catch (e) { S.connErr = e.message; S.form.otp = ""; }
+  S.connBusy = false; render();
+  const field = document.querySelector("[data-conn]");
+  if (field && section() === "collegamento") field.focus();
+}
+const submitStep = () => {
+  const step = S.conn && S.conn.step; if (!step) return;
+  const f = S.form;
+  const body = step.name === "psk" ? { psk: f.psk } : step.name === "gcloud" ? { code: f.code }
+    : step.name === "level2" && (step.password || S.changePw) ? { otp: f.otp, password: f.password } : { otp: f.otp };
+  connAction("step", body);
+};
+const otpInput = label => `<label class="small dim" for="otp">${label}</label>
+  <div class="row" style="margin-top:4px"><input id="otp" class="otp" inputmode="numeric" maxlength="8" autocomplete="one-time-code"
+    data-conn="otp" value="${esc(S.form.otp)}"><button class="primary" onclick="submitStep()" ${S.connBusy ? "disabled" : ""}>Collega</button></div>`;
+function stepFields(step) {
+  if (step.name === "psk") return `<div class="small dim">Prima volta: serve la PSK del 1° livello. Si salva nei segreti del Desk
+      (<code>PSK_1_LIVELLO</code>) e non te la chiede più.</div>
+    <div class="row" style="margin-top:6px"><input id="psk" type="password" autocomplete="new-password" data-conn="psk" value="${esc(S.form.psk)}">
+      <button class="primary" onclick="submitStep()" ${S.connBusy ? "disabled" : ""}>Salva e continua</button></div>`;
+  if (step.name === "otp1") return otpInput("OTP PingID");
+  if (step.name === "level2") {
+    const pw = step.password || S.changePw
+      ? `<label class="small dim" for="password">Password del 2° livello</label>
+         <input id="password" type="password" autocomplete="current-password" data-conn="password" value="${esc(S.form.password)}" style="margin:4px 0 8px">
+         <div class="small faint" style="margin:-4px 0 8px">Si salva nei segreti del Desk quando il 2° livello la accetta; te la richiede solo se la rifiuta.</div>`
+      : `<div class="row small" style="margin-bottom:8px"><span class="dim">Password salvata nel Desk</span>
+         <button class="ghost small" onclick="S.changePw=true;render()">cambia</button></div>`;
+    return pw + otpInput("OTP PingID (una nuova, non quella del 1° livello)");
+  }
+  return `<div class="small dim">1. Apri il link e accedi con l'account aziendale:</div>
+    <div class="small" style="margin:4px 0 8px;word-break:break-all"><a href="${esc(step.url)}" target="_blank" rel="noopener noreferrer">${esc(step.url)}</a></div>
+    <label class="small dim" for="code">2. Incolla il codice che Google ti mostra</label>
+    <div class="row" style="margin-top:4px"><input id="code" data-conn="code" autocomplete="off" value="${esc(S.form.code)}">
+      <button class="primary" onclick="submitStep()" ${S.connBusy ? "disabled" : ""}>Fatto</button></div>
+    <button class="ghost small" style="margin-top:6px" onclick="connAction('step',{skip:true})" ${S.connBusy ? "disabled" : ""}>Salta: per ora non mi servono kubectl e Apigee</button>`;
+}
+function layerAction(k) {
+  if (k === "container") return `<div class="small dim">Si ferma con <b>Arresta TIM Desk</b> nel menu Start, chiudendo la finestra TIM Desk o con <b>Arresta</b> nella tool-dashboard.</div>`;
+  if (k === "proxy") {
+    const pac = S.conn && S.conn.pac;
+    return `<div class="small dim">Corsia agente <code>127.0.0.1:8480</code> · corsia utente <code>127.0.0.1:8481</code></div>
+      <div class="small faint">${!pac ? "" : pac.error ? `<span class="warn">PAC aziendale ${esc(pac.error)}</span>`
+        : pac.at ? `PAC aziendale scaricato alle ${hhmmss(pac.at)}` : "PAC aziendale: si scarica a Connetti"}</div>`;
+  }
+  if (S.container !== "up" || !S.conn) return "";
+  const step = S.conn.step, tech = `<div class="small faint" style="margin-top:6px">${TECH[k]()}</div>`;
+  if (step && STEP_LEVEL[step.name] === k) return stepFields(step) + tech;
+  if (!step && k === nextLevel() && level(k).state === "down")
+    return `<button class="primary" onclick="connAction('connect')" ${S.connBusy ? "disabled" : ""}>Connetti</button>` + tech;
+  return tech;
+}
+const collegamento = () => {
+  const error = S.connErr || (S.conn && S.conn.error);
+  return `<h1>Collegamento</h1>
+  <div style="max-width:860px">
+  ${error ? `<div class="notice err" style="margin:0 0 12px;color:var(--danger);background:var(--danger-soft);border-color:var(--danger)">${esc(error)}</div>` : ""}
+  <div class="card">${LIGHTS.map(([k, n]) => `
     <div class="layer"><span class="dot ${lightState(k)}" style="margin-top:5px"></span>
       <div><div style="font-weight:600">${n}</div><div class="small dim">${lightText(k)}</div></div>
-      <div class="small dim">${k === "container" ? "Si ferma con <b>Arresta TIM Desk</b> nel menu Start, chiudendo la finestra TIM Desk o con <b>Arresta</b> nella tool-dashboard."
-        : k === "level1" ? `<button class="primary" disabled title="presto">Connetti</button>` : ""}</div></div>`).join("")}
+      <div>${layerAction(k)}</div></div>`).join("")}
+  </div>
+  ${anyUp() ? `<div style="margin-top:14px"><button onclick="if(confirm('Scollegare il 2° e il 1° livello?'))connAction('close')" ${S.connBusy ? "disabled" : ""}>Scollega</button>
+    <span class="small faint">chiude il 2° livello, poi il 1°; il Desk resta acceso</span></div>` : ""}
   </div>`;
+};
+
+// ---- the other sections ----
 const conferme = () => `<h1>Conferme</h1><div class="card dim empty" style="max-width:900px">Nessuna richiesta in attesa.
   <div class="small faint">Le scritture e le chiamate a produzione dell'agente arrivano qui; senza risposta entro 2 minuti sono rifiutate.</div></div>`;
 const placeholder = title => `<h1>${title}</h1><p class="dim">Qui c'è solo il posto: la sezione arriva presto.</p>`;
@@ -373,7 +468,7 @@ function render() {
   <div class="shell">
     <nav>
       <div class="brand">TIM <b>Desk</b></div>
-      ${SECTIONS.map(([k, n, soon]) => `<a href="#/${k}" class="${page === k ? "sel" : ""}">${n}${soon ? `<span class="soon">presto</span>` : ""}</a>`).join("")}
+      ${SECTIONS.map(([k, n, soon]) => `<a href="#/${k}" class="${page === k ? "sel" : ""}">${n}${soon ? `<span class="soon">presto</span>` : ""}${k === "collegamento" && S.conn && S.conn.step ? `<span class="badge" title="Collegamento aspetta un dato">!</span>` : ""}</a>`).join("")}
       <div class="lights">${LIGHTS.map(([k, n]) => `<a href="#/collegamento" title="${esc(lightText(k).replace(/<[^>]+>/g, ""))}">
         <span class="dot ${lightState(k)}"></span><span class="grow">${n}</span></a>`).join("")}</div>
     </nav>
@@ -386,12 +481,16 @@ function render() {
 
 document.addEventListener("input", ev => {
   const t = ev.target;
+  if (t.dataset.conn) { S.form[t.dataset.conn] = t.value; return; }
   if (t.dataset.path) { S.draft[t.dataset.path] = t.value; return; }
   if (t.dataset.add) { S.add[t.dataset.add] = t.value; return; }
   if (t.id === "edit-value") { S.editValue = t.value; return; }
   if (!["q", "from", "to"].includes(t.id)) return;
   S[t.id] = t.value;
   renderRows();
+});
+document.addEventListener("keydown", ev => {
+  if (ev.key === "Enter" && ev.target.dataset && ev.target.dataset.conn) { ev.preventDefault(); submitStep(); }
 });
 addEventListener("hashchange", () => {
   S.revealed = {}; S.editing = null;
@@ -404,7 +503,7 @@ function connect() {
   const es = new EventSource("/api/stream");
   es.addEventListener("rows", async ev => {
     S.rows = JSON.parse(ev.data); S.container = "up";
-    await loadConfig(true);
+    await Promise.all([loadConfig(true), loadConnection()]);
     // A first start opens Configurazione, every time the page is opened, until nothing mandatory is missing.
     if (!S.opened && S.setup && !S.setup.complete) location.hash = "#/configurazione";
     S.opened = true;
@@ -415,6 +514,12 @@ function connect() {
     const follow = section() === "registro" && atBottom();
     S.rows.push(JSON.parse(ev.data));
     section() === "registro" ? renderRows() : render();
+    if (follow) toBottom();
+  });
+  es.addEventListener("collegamento", ev => {
+    S.conn = JSON.parse(ev.data);
+    const follow = section() === "registro" && atBottom();
+    render();
     if (follow) toBottom();
   });
   // The stream drops when the Desk stops or closes it (Rigenera): find out whether this page may still see it.

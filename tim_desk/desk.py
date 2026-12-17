@@ -7,8 +7,11 @@ from starlette.applications import Starlette
 from starlette.types import ASGIApp
 
 from tim_desk.configuration import Configuration
+from tim_desk.connection import Connection
 from tim_desk.desk_secrets import DeskSecrets
+from tim_desk.events import Events
 from tim_desk.log import RequestLog
+from tim_desk.pac import CorporatePac
 from tim_desk.page import create_page
 from tim_desk.page_key import PageKey
 from tim_desk.registro import DESK, Registro
@@ -23,22 +26,36 @@ class Desk:
     page: ASGIApp
     agent_lane: ASGIApp
     user_lane: ASGIApp
-    levels: object
+    connection: Connection
     upstreams: httpx.AsyncBaseTransport
     clock: object
 
     async def stop(self):
-        await self.levels.stop()
+        await self.connection.stop()
 
 
 def create_desk(*, levels, upstreams, clock, secrets_dir, config_dir, page_origin=f"http://127.0.0.1:{PAGE_PORT}"):
-    registro = Registro(clock)
+    events = Events()
+    registro = Registro(clock, events)
     registro.add(DESK, "Desk avviato")
+    desk_secrets = DeskSecrets(secrets_dir, clock)
+    configuration = Configuration(config_dir)
+    connection = Connection(
+        levels=levels,
+        registro=registro,
+        events=events,
+        desk_secrets=desk_secrets,
+        configuration=configuration,
+        pac=CorporatePac(upstreams, clock),
+        clock=clock,
+    )
     page = create_page(
         page_key=PageKey(secrets_dir),
         registro=registro,
-        desk_secrets=DeskSecrets(secrets_dir, clock),
-        configuration=Configuration(config_dir),
+        events=events,
+        desk_secrets=desk_secrets,
+        configuration=configuration,
+        connection=connection,
         clock=clock,
         origin=page_origin,
     )
@@ -46,7 +63,7 @@ def create_desk(*, levels, upstreams, clock, secrets_dir, config_dir, page_origi
         page=RequestLog(page, "page"),
         agent_lane=RequestLog(Starlette(), "agent lane"),
         user_lane=RequestLog(Starlette(), "user lane"),
-        levels=levels,
+        connection=connection,
         upstreams=upstreams,
         clock=clock,
     )

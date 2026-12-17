@@ -1,11 +1,11 @@
 # TIM Desk
 
-A podman container `tim-desk` that will hold the 1st level, the 2nd level and the gcloud login, with three local
+A podman container `tim-desk` that holds the 1st level, the 2nd level and the gcloud login, with three local
 entry points on `127.0.0.1` only:
 
 | Port   | Listener    | Today                                         |
 |--------|-------------|-----------------------------------------------|
-| `8479` | page        | the page behind the page key (see below); `GET /healthz` without it: 200 as soon as the server is up, whatever the levels |
+| `8479` | page        | the page behind the page key (see below), with Collegamento and Configurazione; `GET /healthz` without it: 200 as soon as the server is up, whatever the levels |
 | `8480` | agent lane  | nothing yet                                    |
 | `8481` | user lane   | nothing yet                                    |
 
@@ -15,12 +15,18 @@ tokens) is Desk configuration, never code.
 ## Layout
 
 - `tim_desk/`: the Python (Starlette) application. `desk.py` builds the three listeners over the levels supervisor,
-  the TIM upstreams and the clock; `__main__.py` serves them and, on SIGTERM or SIGINT, closes the listeners, stops
-  the levels and exits 0, well within the container's 30 s `--stop-timeout`. In the container the listeners bind
-  only the container's address on the podman network, never an address a level adds.
+  the TIM upstreams and the clock; `__main__.py` serves them and, on SIGTERM or SIGINT, closes the listeners, logs
+  off the 2nd level, closes the 1st and exits 0, well within the container's 30 s `--stop-timeout`. In the container
+  the listeners bind only the container's address on the podman network, never an address a level adds.
   - `page.py`: the page listener, its one-time links, the cookie and the `Origin` check, and the APIs of
-    Configurazione; `static/index.html`: the
+    Collegamento and Configurazione; `static/index.html`: the
     page (look and layout of variant D of the base page prototype).
+  - `connection.py`: the steps of Connetti and Scollega (see Collegamento below), over the levels supervisor.
+  - `levels.py`: the levels supervisor: the 1st level with strongSwan, the 2nd level with
+    `openconnect --protocol=pulse`, the gcloud login; one login or one logoff at a time, as `connection.py` asks.
+    `container/`: what it needs in the image (charon's configuration, the 2nd level's routing scripts).
+  - `pac.py`: the corporate PAC, downloaded at Connetti and read with `pacparser`.
+  - `events.py`: what an open page is told as it happens (Registro rows, Collegamento changes), over `/api/stream`.
   - `page_key.py`: the page key in `secrets.json` of the `tim-desk-secrets` volume (`/var/lib/tim-desk`);
     `python -m tim_desk.page_key` prints it. `secrets_file.py` reads and writes that file (`0600`).
   - `desk_secrets.py`: the Desk secrets, in the same `secrets.json`: one value per environment, or one value for
@@ -29,7 +35,8 @@ tokens) is Desk configuration, never code.
   - `registro.py`: the Registro, in memory, in time order.
   - `log.py`: the pino log lines and the request log of the three listeners.
 - `tests/`: `pytest` through the one seam: the three listeners driven in-process, with a fake levels supervisor,
-  fake upstream TIM hosts and a fake clock (`tests/conftest.py`).
+  fake upstream TIM hosts and a fake clock (`tests/conftest.py`). The real strongSwan, openconnect and gcloud are
+  checked by hand on the TIM network: [docs/manual-checks.md](docs/manual-checks.md).
 - `scripts/prepare-machine.ps1`: gets the podman machine ready, for the build and for every start: exports the
   Zscaler root CA from the Windows store into `certs\` (ignored by git) if missing, starts the machine if needed,
   installs the CA in it (only when it changed), sets its `eth0` to MTU 1500 and creates the podman network
@@ -78,8 +85,8 @@ Once, create the Start menu shortcuts:
 3. creates the watchdog through WMI, outside the wrapper's process tree;
 4. starts `open-desk.ps1`, which waits for the Desk and opens the page, already unlocked;
 5. runs `podman run --rm --init --replace --name tim-desk --label tim-desk.session=<guid> --stop-timeout 30` in the
-   foreground, with the three ports published on `127.0.0.1`, the volume `tim-desk-secrets` on
-   `/var/lib/tim-desk` and `%LOCALAPPDATA%\tim-desk` (created if missing) on `/config`.
+   foreground, with `NET_ADMIN` and `/dev/net/tun` for the levels, the three ports published on `127.0.0.1`, the
+   volume `tim-desk-secrets` on `/var/lib/tim-desk` and `%LOCALAPPDATA%\tim-desk` (created if missing) on `/config`.
 
 When the wrapper dies without the stop command (its window closed, its tree killed, or the tool-dashboard dead),
 the watchdog notices, runs `podman stop -t 30` for the container with this session's label only, and the Desk
@@ -145,16 +152,43 @@ with `podman exec tim-desk /opt/desk/bin/python -m tim_desk.page_key`.
 - **Rigenera** in Configurazione replaces the key: every other open browser and every link not yet opened lose
   access, the browser that pressed it stays in. It is a Desk event in the Registro.
 
+## Collegamento
+
+The Desk starts with both levels down; nothing touches the TIM network until **Connetti** in the Collegamento
+section. Connetti asks, one step at a time, only for what cannot be saved:
+
+1. the PSK of the 1st level, only if `PSK_1_LIVELLO` is not set (it is saved as that secret);
+2. the PingID OTP of the 1st level, for the user `<user domain>\<matricola>`. strongSwan tries user and OTP once:
+   a rejection at XAuth stops Connetti with
+   "Il 1° livello ha rifiutato il login: OTP sbagliata, oppure il tuo utente è già collegato da un'altra parte (per
+   esempio la VM TIM)." The 1st level takes one session per user: the Desk and the VM cannot be up together. Once
+   the 1st level is up, the corporate PAC is downloaded from the shared configuration's **URL del PAC**;
+3. a new PingID OTP for the 2nd level, with the saved `PASSWORD_2_LIVELLO`. The password is asked only when it is
+   missing or the 2nd level rejects it, and saved once accepted; a rejected OTP asks only a new OTP. A session left
+   on the server by an unclean stop ("Session limit reached") is killed, with a Registro line saying when it was
+   opened and from which address;
+4. the gcloud login: the Google link and a field for the code, through the proxy the PAC names for Google's APIs.
+   **Salta** skips it.
+
+Each level shows its state and how long it has been up; the lights at the bottom of the navigation (Container, 1°
+livello, 2° livello, gcloud, Proxy) say the same from any section, and a `!` on Collegamento means a step waits for
+you. **Scollega** logs off the 2nd level, then closes the 1st, and leaves the Desk running. Levels up and down,
+rejections and the killed session are Desk events in the Registro. On SIGTERM (Arresta) the Desk does the same as
+Scollega before exiting. The page says "2° livello"; Ivanti appears only in technical details and events.
+
+Drops, Ricollega and the gcloud expiry come with issue #11.
+
 ## Configurazione
 
 The page's Configurazione section is where the Desk is set up; on a first start the page opens there, every time,
 until everything mandatory is set (`GET /api/setup` lists what is missing).
 
 - **Accesso**: the configuration, in `%LOCALAPPDATA%\tim-desk\config.json` on the host, written only by the page.
-  The **shared configuration** (1st level gateway, group, domains and networks; 2nd level server, certificate pins,
-  domains and networks; the hosts and the Kibana host of collaudo and produzione) is the same for every colleague;
+  The **shared configuration** (1st level gateway, group, user domain, domains and networks; 2nd level server,
+  certificate pins, domains and networks; the URL of the corporate PAC; the hosts and the Kibana host of collaudo and
+  produzione) is the same for every colleague;
   the **personal configuration** (matricola, Postman folders, chat folders, chat model) is yours. Mandatory: the 1st
-  level gateway and group, the 2nd level server and at least one pin. **Esporta per un collega** downloads only the
+  level gateway and group, the 2nd level server and at least one pin. Connetti needs the matricola too. **Esporta per un collega** downloads only the
   shared part, without secrets or personal data; **Importa…** replaces the shared part with such a file and leaves
   the personal part as it is.
 - **Segreti**: the Desk secrets, in `secrets.json` of the volume `tim-desk-secrets` with the page key: one `0600`

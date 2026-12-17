@@ -55,10 +55,11 @@ Say "watchdog pid $($created.ProcessId), session $session, log $watchdogLog"
 Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$open`" -Name $Name -PagePort $PagePort -WaitSeconds 120"
 
 # The page key and the Desk secrets live in the volume, reachable from the host only with podman. The configuration
-# (config.json, written by the page) lives in $ConfigDir on the host, mounted on /config.
+# (config.json, written by the page) lives in $ConfigDir on the host, mounted on /config. NET_ADMIN and the tun
+# device: the 1st level's IPsec policies and routes, the 2nd level's tun1.
 New-Item -ItemType Directory -Force $ConfigDir | Out-Null
 & $podman run --rm --init --replace --name $Name --label "tim-desk.session=$session" --stop-timeout $StopTimeout `
-    --network tim-desk `
+    --network tim-desk --cap-add NET_ADMIN --device /dev/net/tun `
     -v "${SecretsVolume}:/var/lib/tim-desk" `
     -v "${ConfigDir}:/config" `
     -e "TIM_DESK_PAGE_ORIGIN=http://127.0.0.1:$PagePort" `

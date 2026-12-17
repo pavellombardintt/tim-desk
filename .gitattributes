@@ -2,3 +2,4 @@
 Containerfile text eol=lf
 *.py text eol=lf
 pyproject.toml text eol=lf
+container/** text eol=lf

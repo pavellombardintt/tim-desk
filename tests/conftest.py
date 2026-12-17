@@ -3,7 +3,8 @@
 import asyncio
 import contextlib
 import json
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,19 +12,57 @@ import httpx
 import pytest
 
 from tim_desk.desk import AGENT_LANE_PORT, PAGE_PORT, USER_LANE_PORT, create_desk
+from tim_desk.levels import Level1Up, Level2Up
 from tim_desk.page_key import read_page_key
 
 PAGE_ORIGIN = f"http://127.0.0.1:{PAGE_PORT}"
 
 
 class FakeLevels:
-    """Stands in for the levels supervisor: no strongSwan, no openconnect, no gcloud. Both levels start down."""
+    """Stands in for the levels supervisor: no strongSwan, no openconnect, no gcloud. Both levels start down; each
+    login goes up unless a test queues another outcome (an exception of `tim_desk.levels`, or a result)."""
 
     def __init__(self):
-        self.stopped = False
+        self.calls = []
+        self.level1 = deque()
+        self.level2 = deque()
+        self.gcloud = deque()
+        self.gcloud_url = "https://accounts.google.com/o/oauth2/auth?client_id=prova"
 
-    async def stop(self):
-        self.stopped = True
+    def names(self):
+        return [name for name, _ in self.calls]
+
+    @staticmethod
+    def _outcome(queue, default):
+        outcome = queue.popleft() if queue else default
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    async def level1_up(self, **settings):
+        self.calls.append(("level1_up", settings))
+        return self._outcome(self.level1, Level1Up(address="10.200.0.7"))
+
+    async def level1_down(self):
+        self.calls.append(("level1_down", {}))
+
+    async def level2_up(self, **settings):
+        self.calls.append(("level2_up", settings))
+        return self._outcome(self.level2, Level2Up())
+
+    async def level2_down(self):
+        self.calls.append(("level2_down", {}))
+
+    async def gcloud_login_start(self, **settings):
+        self.calls.append(("gcloud_login_start", settings))
+        return self.gcloud_url
+
+    async def gcloud_login_finish(self, code):
+        self.calls.append(("gcloud_login_finish", {"code": code}))
+        return self._outcome(self.gcloud, "utente@example.test")
+
+    async def gcloud_login_cancel(self):
+        self.calls.append(("gcloud_login_cancel", {}))
 
 
 class FakeUpstreams(httpx.AsyncBaseTransport):
@@ -66,6 +105,7 @@ class Harness:
     secrets_dir: Path
     new_browser: Callable[[], httpx.AsyncClient]
     page_app: object
+    stop: Callable[[], Awaitable[None]]  # what __main__ does on SIGTERM, once the listeners are closed
 
     def page_key(self):
         # What the wrapper and the "Apri TIM Desk" shortcut get with `podman exec`.
@@ -157,4 +197,4 @@ async def desk(tmp_path):
         def new_browser():
             return _client(d.page, PAGE_PORT)
 
-        yield Harness(levels, upstreams, clock, page, agent, user, tmp_path, new_browser, d.page)
+        yield Harness(levels, upstreams, clock, page, agent, user, tmp_path, new_browser, d.page, d.stop)

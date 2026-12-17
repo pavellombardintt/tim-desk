@@ -19,7 +19,17 @@ _Avoid_: Ivanti (only in technical details and events), vpn2
 **Drop**:
 The 1st level, the 2nd level or the gcloud login going down without the user asking for it: closed by the gateway,
 lost while the PC sleeps, expired. Page label: "caduta".
-_Avoid_: disconnection (that is the user's own Arresta), outage, timeout
+_Avoid_: disconnection (that is the user's own Scollega or Arresta), outage, timeout
+
+**Connect**:
+Bringing up, on the user's request, the 1st level, the 2nd level and the gcloud login, one step at a time, asking
+only for what cannot be saved (the OTPs, the gcloud code). Page label: "Connetti".
+_Avoid_: login on its own (each level has its own), dial
+
+**Close**:
+Taking down, on the user's request, the 2nd level and then the 1st, with the Desk left running. Page label:
+"Scollega".
+_Avoid_: disconnect, stop (that is Arresta, which stops the whole Desk)
 
 **Reconnect**:
 Bringing back up, on the user's request, the levels that dropped, asking only for what cannot be saved (the OTPs);

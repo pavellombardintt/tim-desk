@@ -5,6 +5,7 @@ SHARED = {
     "level1": {
         "gateway": "vpn.example.test",
         "group": "GRUPPO",
+        "user_domain": "DOMINIO",
         "domains": [".example.test"],
         "networks": ["10.0.0.0/8"],
     },
@@ -14,6 +15,7 @@ SHARED = {
         "domains": [".gitlab.example.test"],
         "networks": ["10.32.0.0/16"],
     },
+    "pac_url": "http://pac.example.test:8080/tpac.pac",
     "environments": {
         "collaudo": {"hosts": ["evo.example.test"], "kibana": "kibana-coll.example.test"},
         "produzione": {"hosts": ["green.example.test"], "kibana": "kibana-prod.example.test"},
@@ -32,8 +34,9 @@ async def test_a_first_start_has_an_empty_configuration(desk):
         r = await browser.get("/api/config")
 
     assert r.json()["shared"] == {
-        "level1": {"gateway": "", "group": "", "domains": [], "networks": []},
+        "level1": {"gateway": "", "group": "", "user_domain": "", "domains": [], "networks": []},
         "level2": {"server": "", "pins": [], "domains": [], "networks": []},
+        "pac_url": "",
         "environments": {"collaudo": {"hosts": [], "kibana": ""}, "produzione": {"hosts": [], "kibana": ""}},
     }
     assert r.json()["personal"] == {"matricola": "", "postman_folders": [], "chat_folders": [], "chat_model": ""}

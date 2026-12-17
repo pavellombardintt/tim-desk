@@ -1,0 +1,33 @@
+# Manual checks on the TIM network
+
+What the tests cannot cover: the real strongSwan, openconnect and gcloud inside the container. Run these by hand on
+the TIM network after a change to `tim_desk/levels.py`, `container/` or the `Containerfile`, with the image rebuilt
+(`scripts\build.ps1`) and the Desk started from **Avvia TIM Desk**. Write the date and the outcome in the issue or
+pull request. Logs: the Desk window (or the tool-dashboard log), lines with `swanctl:`, `openconnect:` and `gcloud:`;
+inside the container, `/var/log/charon.log`.
+
+## Collegamento (issue #6)
+
+1. **First start without the PSK**: with `PSK_1_LIVELLO` deleted in Configurazione, Connetti asks the PSK first, then
+   the OTP of the 1st level. The secret shows "impostato il …" afterwards.
+2. **1st level**: a right OTP brings it up; the light is green with "su da …" and the address. The Registro has
+   "1° livello su (…)" and "PAC aziendale scaricato" (with **URL del PAC** set).
+3. **XAuth rejected**: with the VM `TIM` connected (or a wrong OTP), Connetti stops at the first rejection with
+   "Il 1° livello ha rifiutato il login: OTP sbagliata, oppure il tuo utente è già collegato da un'altra parte (per
+   esempio la VM TIM)." In `/var/log/charon.log` there is one XAuth attempt only; the VM stays connected.
+4. **2nd level with the saved password**: only the OTP is asked; the light goes green; the Registro says
+   "2° livello su (Ivanti)". GitLab answers from the container
+   (`podman exec tim-desk curl -sSI https://<GitLab TIM>`).
+5. **Rejected password**: change `PASSWORD_2_LIVELLO` to a wrong value, Connetti: the 2nd level asks the password
+   and a new OTP, the Registro says "2° livello: password rifiutata", the secret shows the last rejection. With the
+   right password the 2nd level comes up and the secret is "cambiato".
+6. **Wrong OTP on the 2nd level**: only a new OTP is asked; the password is not asked again.
+7. **Orphan session**: kill the container hard (`podman kill tim-desk`), start the Desk again, Connetti: the 2nd
+   level comes up and the Registro says "2° livello: uccisa la sessione rimasta sul server (aperta … fa, da …)".
+8. **gcloud**: the link opens Google's login; the code brings gcloud up with the account shown. With **Salta**
+   gcloud stays "non collegato" and both levels stay up.
+9. **Scollega**: the 2nd level, then the 1st, go down; the Registro says "2° livello giù (Scollega)" then
+   "1° livello giù (Scollega)". The Ivanti portal (or the next Connetti, which must not report "Session limit
+   reached") shows no session left.
+10. **Arresta**: with both levels up, **Arresta TIM Desk**: the container stops within 30 s, the log shows the
+    openconnect logoff before the 1st level closes, and the next Connetti does not meet "Session limit reached".
