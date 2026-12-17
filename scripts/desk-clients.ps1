@@ -106,7 +106,7 @@ function AppPath([string]$exe) {
 # 1st and 2nd level and 10.* go to the user lane, everything else direct, so normal sites work with the Desk off too.
 function BrowserPac {
     $shared = (DeskConfig).shared
-    $domains = @(@($shared.level1.domains) + @($shared.level2.domains) |
+    $domains = @(@($shared.level1.domains) + @($shared.level2.domains) | ForEach-Object { "$_" -split '[\s,;]+' } |
         ForEach-Object { ("$_".Trim().ToLower() -replace '^[a-z][a-z0-9+.-]*://', '' -split '[/:?#]')[0].TrimStart('.') } |
         Where-Object { $_ -match '^[a-z0-9.-]+$' } | Sort-Object -Unique)
     if (-not $domains) { Write-Warning 'nessun dominio del 1° o del 2° livello in Configurazione: il profilo manda al Desk solo 10.*' }

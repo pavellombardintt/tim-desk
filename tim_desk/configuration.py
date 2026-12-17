@@ -104,7 +104,8 @@ def _clean(field, value):
         raise ConfigError(f"{field.name}: serve un elenco di testi")
     values = [v.strip() for v in value if v.strip()]
     if field.kind == "domains":
-        values = [_domain(field, v) for v in values]
+        # Several on one line, separated by spaces or commas, are as many lines.
+        values = [_domain(field, v) for line in values for v in re.split(r"[\s,;]+", line) if v]
     if field.kind == "networks":
         for v in values:
             try:
