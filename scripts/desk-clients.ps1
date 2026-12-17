@@ -11,6 +11,8 @@
 #                     %LOCALAPPDATA%\tim-desk\browsers and a data: PAC sending only the levels' domains and 10.* to the
 #                     user lane, with a Start menu shortcut. The everyday profiles, the Chrome policies and the system
 #                     proxy are never touched.
+#   skills            the agent's skills of this repo (skills\, such as evo-access-v2) copied into ~\.copilot\skills,
+#                     replacing the copies already there; the other skills (evo-access v1 included) are untouched
 # git and the browsers read %LOCALAPPDATA%\tim-desk\config.json; kube asks the running Desk.
 # -Remove lists what is set up on this PC (also what the prototype's version set), lets you tick what to remove and
 # asks to confirm. It never touches the configuration, the logs or the tim-desk-secrets volume.
@@ -27,6 +29,9 @@ $lane = "http://127.0.0.1:$UserLanePort"
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $menuShortcuts = 'Avvia TIM Desk', 'Arresta TIM Desk', 'Apri TIM Desk'
 $chromium = @(@{ Name = 'edge'; Label = 'Edge'; Exe = 'msedge.exe' }, @{ Name = 'chrome'; Label = 'Chrome'; Exe = 'chrome.exe' })
+$skillsSource = Join-Path (Split-Path $PSScriptRoot) 'skills'
+$skillsTarget = Join-Path $HOME '.copilot\skills'
+$deskSkills = @(Get-ChildItem $skillsSource -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
 
 function Shortcut([string]$label, [string]$script, [string]$arguments, [string]$description, [switch]$Hidden) {
     New-Item -ItemType Directory -Force $menu | Out-Null
@@ -203,6 +208,27 @@ $catalog.Add([pscustomobject]@{
         }
         if (KubeHasDeskUser) { kubectl config delete-user tim-desk | Out-Null; Write-Host 'kube: user tim-desk removed' }
     }
+})
+$catalog.Add([pscustomobject]@{
+    Name = 'skills'
+    Label = "Skill dell'agente"
+    Description = "Copia le skill di TIM Desk ($($deskSkills -join ', ')) in $skillsTarget, sostituendo quelle già copiate: con loro l'agente entra nella rete TIM solo dalla corsia agente. Le altre skill, evo-access (v1, con la VM) compresa, non cambiano."
+    Installed = { [bool]($deskSkills | Where-Object { Test-Path (Join-Path $skillsTarget "$_\SKILL.md") }) }
+    Add = {
+        if (-not $deskSkills) { throw "nessuna skill in $skillsSource" }
+        New-Item -ItemType Directory -Force $skillsTarget | Out-Null
+        foreach ($s in $deskSkills) {
+            $to = Join-Path $skillsTarget $s
+            if (Test-Path $to) {
+                # Only a copy of a skill is replaced: a folder of the same name with something else stays.
+                if (-not (Test-Path (Join-Path $to 'SKILL.md'))) { throw "$to c'è già e non è una skill: spostala e riprova" }
+                Remove-Item -Recurse -Force $to
+            }
+            Copy-Item -Recurse (Join-Path $skillsSource $s) $to
+            Write-Host "skill $s -> $to"
+        }
+    }
+    Remove = { foreach ($s in $deskSkills) { if (Test-Path (Join-Path $skillsTarget "$s\SKILL.md")) { Remove-Path (Join-Path $skillsTarget $s) } } }
 })
 # The TIM Desk profiles: one per Chromium browser found, plus any profile folder already there (the prototype made them
 # for Firefox and Opera too: those can only be removed).

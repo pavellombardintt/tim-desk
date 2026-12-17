@@ -1,5 +1,5 @@
-"""The Registro: one store, in time order, for the Desk's events and, later, agent lane requests, user lane
-connections and calls. Never bodies, never secret values."""
+"""The Registro: one store, in time order, for the Desk's events, agent lane requests, user lane connections and,
+later, calls. Never bodies, never secret values."""
 
 import itertools
 from collections import deque
@@ -7,6 +7,7 @@ from collections import deque
 LIMIT = 10_000
 
 DESK = "desk"
+AGENT_LANE = "agent lane"
 USER_LANE = "user lane"
 
 

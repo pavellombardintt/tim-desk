@@ -8,7 +8,7 @@ import copy
 import hashlib
 import json
 
-from tim_desk.configuration import FIELDS
+from tim_desk.configuration import FIELDS, belongs
 from tim_desk.desk_secrets import SecretError
 from tim_desk.levels import Level2Rejected, LevelFailed, XauthRejected
 from tim_desk.registro import DESK
@@ -68,6 +68,23 @@ class Connection:
 
     def is_up(self, level):
         return self._state[level]["state"] == UP
+
+    def down_level_for(self, host):
+        """The level the host needs that is down ("level1" before "level2"), by the levels' domains and networks of
+        the shared configuration, or None."""
+        shared = self._configuration.read()["shared"]
+        for level in ("level1", "level2"):
+            if not self.is_up(level) and belongs(host, shared[level]):
+                return level
+        return None
+
+    def exits(self, url):
+        """The exits to try in order towards a URL: the corporate PAC's (None for direct, (host, port) for a proxy),
+        DIRECT as the last. The PAC is the TIM network's: with the 1st level down, only DIRECT."""
+        exits = list(self._pac.exits(url)) if self.is_up("level1") else []
+        if None not in exits:
+            exits.append(None)
+        return exits
 
     def checked(self, level):
         """The level is up with the data the configuration and the secrets hold now: changing any of it (gateway, PSK,

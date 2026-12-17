@@ -15,7 +15,6 @@ One Registro row per connection: client, host:porta, outcome, bytes in and out, 
 import asyncio
 import contextlib
 import http
-import ipaddress
 import json
 import logging
 import re
@@ -187,15 +186,11 @@ class UserLane:
             _close(up_writer)
 
     async def _open(self, host, port, url, attempt):
-        """A connection towards host:port through the first exit that answers: the PAC's, in order, then DIRECT.
-        The PAC is the TIM network's: with the 1st level down, only DIRECT. `attempt(exit, reader, writer)` is what
-        "answers" means beyond the TCP connection (a proxy's answer to CONNECT, a host's answer to a request); its
-        result comes back with the connection."""
-        exits = list(self._pac.exits(url)) if self._connection.is_up("level1") else []
-        if None not in exits:
-            exits.append(None)
+        """A connection towards host:port through the first exit that answers (Connection.exits).
+        `attempt(exit, reader, writer)` is what "answers" means beyond the TCP connection (a proxy's answer to CONNECT,
+        a host's answer to a request); its result comes back with the connection."""
         errors = []
-        for exit_ in exits:
+        for exit_ in self._connection.exits(url):
             try:
                 up_reader, up_writer = await self._network.open_connection(*(exit_ or (host, port)))
             except OSError as e:
@@ -217,11 +212,9 @@ class UserLane:
 
     def _level_up_for(self, host):
         """Refuses at once a host of a level that is down."""
-        shared = self._configuration.read()["shared"]
-        for level in ("level1", "level2"):
-            if not self._connection.is_up(level) and _belongs(host, shared[level]):
-                reason = f"{LEVEL_LABELS[level]} giù"
-                raise _Refused(503, f"TIM Desk: {reason}\n", f"503 {reason}")
+        if level := self._connection.down_level_for(host):
+            reason = f"{LEVEL_LABELS[level]} giù"
+            raise _Refused(503, f"TIM Desk: {reason}\n", f"503 {reason}")
 
     # ---- the lane's own answers ----
 
@@ -380,17 +373,6 @@ def _rewrite(head, first_line):
 def _status(answer):
     parts = answer.split(b" ", 2)
     return int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
-
-
-def _belongs(host, level):
-    """The host is in the level's domains (a domain and its subdomains) or, as an address, in its networks."""
-    host = host.rstrip(".")
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        domains = (d.lower().strip().lstrip(".") for d in level["domains"])
-        return any(host == d or host.endswith("." + d) for d in domains if d)
-    return any(address in ipaddress.ip_network(n, strict=False) for n in level["networks"])
 
 
 def _client(user_agent):

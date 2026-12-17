@@ -20,6 +20,9 @@ ENVIRONMENTS = ("collaudo", "produzione")
 # takes them. The name makes the kube context tim-desk-<name>.
 _CLUSTER = re.compile(r"([a-z0-9][a-z0-9-]*)=([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)")
 _DOMAIN = re.compile(r"\.?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
+# A host of an environment, for the guard: a name, "*" standing for any part of one label (wf-*-evo.esempio.it) or
+# ".domain" for every name under it, then optionally the path prefix the guard allows (api.esempio.it/cbe/wf/).
+_HOST = re.compile(r"(\.?[a-z0-9*]([a-z0-9*-]*[a-z0-9*])?(\.[a-z0-9*]([a-z0-9*-]*[a-z0-9*])?)*)(/\S*)?")
 
 
 @dataclass(frozen=True)
@@ -40,7 +43,9 @@ class Field:
     path: tuple
     group: str
     label: str
-    kind: str  # "text", "list" (one value per line), "domains", "networks" (address ranges) or "clusters"
+    # "text", "list" (one value per line), "domains", "networks" (address ranges), "clusters" or "hosts" (of an
+    # environment, with an optional path prefix)
+    kind: str
     mandatory: bool = False
 
     @property
@@ -51,7 +56,7 @@ class Field:
 def _environment(name):
     group = name.capitalize()
     return [
-        Field(("shared", "environments", name, "hosts"), group, "Host", "list"),
+        Field(("shared", "environments", name, "hosts"), group, "Host", "hosts"),
         Field(("shared", "environments", name, "kibana"), group, "Host di Kibana", "text"),
     ]
 
@@ -106,6 +111,8 @@ def _clean(field, value):
     if field.kind == "domains":
         # Several on one line, separated by spaces or commas, are as many lines.
         values = [_domain(field, v) for line in values for v in re.split(r"[\s,;]+", line) if v]
+    if field.kind == "hosts":
+        values = [_host(field, v) for v in values]
     if field.kind == "networks":
         for v in values:
             try:
@@ -130,6 +137,48 @@ def _domain(field, value):
     if not _DOMAIN.fullmatch(name):
         raise ConfigError(f"{field.name}: {value} non è un dominio (per esempio gitlab.esempio.it o .esempio.it)")
     return name
+
+
+def _host(field, value):
+    """A host of an environment, without https:// and with its name in lower case; the path keeps its case."""
+    rest = re.sub(r"^https?://", "", value.strip(), flags=re.IGNORECASE)
+    name, slash, path = rest.partition("/")
+    host = name.lower() + slash + path
+    if not _HOST.fullmatch(host):
+        raise ConfigError(
+            f"{field.name}: {value} non è un host (per esempio api.esempio.it, wf-*-evo.esempio.it, .esempio.it "
+            "o api.esempio.it/cbe/wf/)"
+        )
+    return host
+
+
+def host_rules(lines):
+    """The hosts of an environment as (host pattern, path prefix or None)."""
+    rules = []
+    for line in lines:
+        name, slash, path = line.partition("/")
+        rules.append((name, slash + path if slash else None))
+    return rules
+
+
+def host_matches(pattern, host):
+    """`host` is the name `pattern` stands for: "*" for any part of one label, a leading "." for every name under the
+    domain."""
+    host = host.rstrip(".")
+    if pattern.startswith("."):
+        return host == pattern[1:] or host.endswith(pattern)
+    return re.fullmatch(re.escape(pattern).replace(r"\*", "[a-z0-9-]*"), host) is not None
+
+
+def belongs(host, level):
+    """The host is in the level's domains (a domain and its subdomains) or, as an address, in its networks."""
+    host = host.rstrip(".")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        domains = (d.lower().strip().lstrip(".") for d in level["domains"])
+        return any(host == d or host.endswith("." + d) for d in domains if d)
+    return any(address in ipaddress.ip_network(n, strict=False) for n in level["networks"])
 
 
 def _empty(field):

@@ -6,7 +6,7 @@ A podman container `tim-desk` that holds the 1st level, the 2nd level and the gc
 | Port   | Listener    | Today                                         |
 |--------|-------------|-----------------------------------------------|
 | `8479` | page        | the page behind the page key (see below), with Collegamento, Registro and Configurazione; `GET /healthz` without it: 200 as soon as the server is up, whatever the levels |
-| `8480` | agent lane  | nothing yet                                    |
+| `8480` | agent lane  | the coding agent's only way in: `/https://…` through the guard, `/status` (see Agent lane below) |
 | `8481` | user lane   | the proxy for your own clients, `/kube/token`, `/kube/clusters` (see User lane below) |
 | `8482`… | kube forwards | one TCP forward per Kubernetes cluster of the configuration, in order |
 
@@ -31,6 +31,8 @@ tokens) is Desk configuration, never code.
     gcloud (the token, a cluster's endpoint and CA); one at a time, as `connection.py` and `user_lane.py` ask.
     `container/`: what it needs in the image (charon's configuration, the 2nd level's routing scripts).
   - `pac.py`: the corporate PAC, downloaded at Connetti and read with `pacparser`.
+  - `agent_lane.py`: the agent lane (see Agent lane below); `guard.py`: the guard, the only place of the agent's
+    rules, a pure decision on each request.
   - `user_lane.py`: the user lane and its kube forwards (see User lane below).
   - `host_clients.py`: Client sull'host: the jobs the page gives `host-helper.ps1` on the host.
   - `events.py`: what an open page is told as it happens (Registro rows, Collegamento changes), over `/api/stream`.
@@ -39,7 +41,8 @@ tokens) is Desk configuration, never code.
   - `desk_secrets.py`: the Desk secrets, in the same `secrets.json`: one value per environment, or one value for
     a network secret.
   - `configuration.py`: the configuration in `config.json`, split into shared and personal (see below).
-  - `registro.py`: the Registro, in memory, in time order: Desk events and user lane connections.
+  - `registro.py`: the Registro, in memory, in time order: Desk events, agent lane requests and user lane
+    connections.
   - `log.py`: the pino log lines and the request log of the page and the agent lane.
 - `tests/`: `pytest` through the one seam: the listeners driven in-process (the user lane and its forwards on
   loopback ports, CONNECT being a tunnel), with a fake levels supervisor, fake upstream TIM hosts, a fake TCP network
@@ -72,6 +75,9 @@ tokens) is Desk configuration, never code.
     starts, and the system proxy is Zscaler's: the everyday profiles, the Chrome policies and the system proxy are
     never touched. With the Desk off, TIM sites give a proxy error and the rest works. A domain added later needs
     the profile set up again.
+  - `skills`: the agent's skills of `skills\` (today `evo-access-v2`) copied into `~\.copilot\skills`, replacing the
+    copies already there; a folder of the same name that is not a skill stops it. The other skills, `evo-access` (v1)
+    included, are untouched.
 
   `-Remove` lists only what is set up on this PC (also what the prototype's version set, such as a Firefox
   profile), lets you tick what to remove and asks to confirm. The configuration, the logs and the
@@ -79,6 +85,8 @@ tokens) is Desk configuration, never code.
 - `scripts/host-helper.ps1`: the helper on the host, started by `start-desk.ps1` and ending with it: it takes the
   page's Client sull'host jobs from the Desk (`GET /host/work`, `POST /host/work/<id>`, with the page key as a Bearer
   token, read with `podman exec` and again after Rigenera) and runs `desk-clients.ps1` in its own console.
+- `skills/evo-access-v2/`: the agent's skill on top of the agent lane (see Agent lane below), installed by
+  `desk-clients.ps1`.
 
 ## Build
 
@@ -258,7 +266,8 @@ guided setup instead (see above).
 - **Accesso**: the configuration, in `%LOCALAPPDATA%\tim-desk\config.json` on the host, written only by the page.
   The **shared configuration** (1st level gateway, group, user domain, domains and networks; 2nd level server,
   certificate pins, domains and networks; the URL of the corporate PAC; the hosts and the Kibana host of collaudo and
-  produzione; the **Client** group: the GitLab host and the Kubernetes clusters, one per line as
+  produzione, which the guard of the agent lane reads (see Agent lane below); the **Client** group: the GitLab host
+  and the Kubernetes clusters, one per line as
   `name=project/location/cluster`, the values of `gcloud container clusters get-credentials`) is the same for every
   colleague. A level's **domains** are the names reachable only with that level up (a name, or `.domain` for every
   name under it; an address pasted whole keeps only its name), its **networks** the address ranges of hosts called by
@@ -285,6 +294,46 @@ guided setup instead (see above).
 
 Every change to the configuration or to a secret is a Desk event in the Registro, with the names of what changed and
 never the values. The prototype's `desk.env` is gone: its values are this configuration and these secrets.
+
+## Agent lane
+
+`127.0.0.1:8480`, the coding agent's only way into the TIM network. Every request passes the **guard**
+(`tim_desk/guard.py`), the only place where the agent's rules live.
+
+- `/https://host/path?query` sends the request, as the agent wrote it (method, headers, body), to that host, once the
+  guard allows it and the level the host needs is up; the answer comes back as the host gave it, no redirects
+  followed. It leaves as the user lane's requests do: the corporate PAC's exits in order, `DIRECT` as the last.
+- `GET /status`: the container, the 1st level, the 2nd level and the gcloud login (state, since when, address or
+  account; gcloud is asked for a token, so an expired login shows as `expired` with gcloud's error), and the hosts
+  and Kibana host of collaudo and produzione.
+- The guard, in order: a loopback or container destination (`localhost`, `127.*` in any spelling, `::1`, `0.0.0.0`,
+  `host.containers.internal`, the container's own name and addresses) is denied on any port, before any other rule;
+  only `https://` passes; a host of
+  **produzione** (its hosts or its Kibana) needs a confirmation, reads included; on the **Kibana of collaudo**, reads
+  pass (`GET`/`HEAD`, and through `/api/console/proxy` Elasticsearch `GET`/`HEAD` and `_search`, `_msearch`,
+  `_count`, `_field_caps` as the last segment of the path, also as `POST`) and writes need a confirmation; the
+  **hosts of collaudo** pass on their path prefix, another path on them (or one with `..`, `..;`, `%2e`, `%2f`,
+  `%3b`, `\`) is denied; any other host is denied. The
+  **Host** field of an environment takes one host per line: a name, `*` for any part of one label
+  (`wf-*-evo.esempio.it`), `.esempio.it` for every name under it, then optionally the allowed path prefix
+  (`api.esempio.it/cbe/wf/`); with no prefix every path passes.
+- Until the Desk asks for confirmations (issue #9), what needs one is denied with "… serve una conferma dell'utente,
+  e la corsia agente non le chiede ancora".
+- A host of a level that is down (by the levels' domains and networks, as on the user lane) is refused at once with
+  `offline` and "2° livello giù: chiedi all'utente di ricollegarsi" (or 1°).
+- Every answer carries `X-Desk-Verdict` (`allow`, `confirmed`, `deny`, `refused`, `expired`, `offline`); the Desk's
+  refusals are `403` with `{verdict, reason}`. A host the Desk could not reach on any exit is a `502` with
+  `X-Desk-Unreachable: 1`. Only the agent's scripts and tools use the lane: a request with an `Origin` header, or
+  with a `Host` other than `127.0.0.1`, `localhost` or `[::1]` (a web page, also through DNS rebinding), is denied.
+- One Registro row per request (method, URL, verdict, status, duration, the guard's rule, and the reason of a
+  refusal or of a host not reached), never bodies,
+  under the **corsia agente** filter, on by default.
+
+The skill **`evo-access-v2`** (`skills/evo-access-v2`, installed by `desk-clients.ps1` › `skills`) gives the agent
+`http.ps1`, `kib.ps1` and `status.ps1` with the names, parameters and outputs of the `evo-access` (v1) scripts,
+talking HTTP to `8480` only, with one error per verdict and no retries; its `SKILL.md` states the agent's rules. The
+v1 skill is untouched. The Kibana credential and the masking of secrets come with issue #8: until then Kibana
+answers `401` to the agent lane.
 
 ## User lane
 

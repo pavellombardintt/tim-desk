@@ -90,10 +90,14 @@ class FakeLevels:
 
 
 class FakeUpstreams(httpx.AsyncBaseTransport):
-    """The TIM hosts the Desk calls out to. A host answers only once a test gives it a handler."""
+    """The TIM hosts the Desk calls out to. A host answers only once a test gives it a handler. `via(proxy)` is the
+    way through a corporate proxy: the same hosts, noted in `through` as (proxy, host), unless the proxy is in
+    `dead`."""
 
     def __init__(self):
         self.hosts = {}
+        self.through = []
+        self.dead = set()
 
     def add(self, host, handler):
         self.hosts[host] = handler
@@ -103,6 +107,18 @@ class FakeUpstreams(httpx.AsyncBaseTransport):
         if handler is None:
             raise httpx.ConnectError(f"no fake upstream for {request.url.host}", request=request)
         return handler(request)
+
+    def via(self, proxy):
+        upstreams = self
+
+        class ThroughProxy(httpx.AsyncBaseTransport):
+            async def handle_async_request(self, request):
+                if proxy in upstreams.dead:
+                    raise httpx.ConnectError(f"no fake proxy {proxy}", request=request)
+                upstreams.through.append((proxy, request.url.host))
+                return await upstreams.handle_async_request(request)
+
+        return ThroughProxy()
 
 
 class FakeNetwork:
@@ -271,7 +287,7 @@ async def desk(tmp_path, desk_config):
         (tmp_path / "config").mkdir()
         (tmp_path / "config" / "config.json").write_text(json.dumps(desk_config), encoding="utf-8")
     d = create_desk(
-        levels=levels, upstreams=upstreams, network=network, clock=clock, secrets_dir=tmp_path,
+        levels=levels, upstreams=upstreams, proxied=upstreams.via, network=network, clock=clock, secrets_dir=tmp_path,
         config_dir=tmp_path / "config",
     )  # fmt: skip
     async with contextlib.AsyncExitStack() as stack:

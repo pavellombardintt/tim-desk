@@ -118,9 +118,9 @@ const SECTIONS = [
   ["transaction", "Transaction", true], ["chiamate", "Chiamate", true], ["configurazione", "Configurazione"],
 ];
 const LIGHTS = [["container", "Container"], ["level1", "1° livello"], ["level2", "2° livello"], ["gcloud", "gcloud"], ["proxy", "Proxy"]];
-// Kinds of Registro rows: the Desk's own events and the user lane's connections (off by default: the user's own traffic
-// would flood the rest); the agent lane and the calls add theirs.
-const KINDS = [["desk", "eventi del Desk", true], ["user lane", "corsia utente", false]];
+// Kinds of Registro rows: the Desk's own events, the agent lane's requests and the user lane's connections (off by
+// default: the user's own traffic would flood the rest); the calls add theirs.
+const KINDS = [["desk", "eventi del Desk", true], ["agent lane", "corsia agente", true], ["user lane", "corsia utente", false]];
 
 const S = {
   container: "connecting", rows: [], q: "", from: "", to: "",
@@ -347,7 +347,7 @@ async function importShared(input) {
   render();
 }
 const PLACEHOLDER = { networks: "uno per riga, per esempio 10.0.0.0/8", clusters: "uno per riga: nome=progetto/location/cluster",
-  domains: "uno per riga, per esempio gitlab.esempio.it o .esempio.it" };
+  domains: "uno per riga, per esempio gitlab.esempio.it o .esempio.it", hosts: "uno per riga, per esempio wf-*-evo.esempio.it o api.esempio.it/cbe/wf/" };
 function fieldHtml(f) {
   const id = `f-${f.path}`, v = esc(S.draft[f.path] ?? ""), req = f.mandatory ? ` <span class="warn small">obbligatorio</span>` : "";
   const input = f.kind === "text" ? `<input id="${id}" data-path="${f.path}" value="${v}" autocomplete="off">`
@@ -355,10 +355,12 @@ function fieldHtml(f) {
   const help = LEVEL_HELP[f.kind] ? `<span class="small faint">${LEVEL_HELP[f.kind]}</span>` : "";
   return `<label class="field"><span class="small dim">${esc(f.label)}${req}</span>${input}${help}</label>`;
 }
-// What the domains and networks of a level are for: the TIM Desk profiles' PAC and the immediate 503 of a level down.
+// What the domains and networks of a level are for (the TIM Desk profiles' PAC and the immediate 503 of a level down),
+// and the hosts of an environment (the agent lane's guard).
 const LEVEL_HELP = {
   domains: "I nomi che si raggiungono solo con questo livello su, senza <code>https://</code>: un nome (<code>gitlab.esempio.it</code>) o un dominio con tutti i nomi sotto (<code>.esempio.it</code>). Il profilo TIM Desk dei browser li manda al Desk; con il livello giù la corsia utente risponde subito 503.",
   networks: "Gli indirizzi che si raggiungono solo con questo livello su, come reti (<code>10.81.0.0/16</code>): per gli host chiamati per indirizzo, come l'endpoint di un cluster. Con il livello giù la corsia utente risponde subito 503.",
+  hosts: "Gli host che la guardia della corsia agente riconosce in questo ambiente: un nome, <code>*</code> per una parte di un nome (<code>wf-*-evo.esempio.it</code>) o <code>.esempio.it</code> per tutti i nomi sotto, seguito se serve dal prefisso di percorso ammesso (<code>api.esempio.it/cbe/wf/</code>). In collaudo passano, in produzione vogliono una conferma; gli host che non sono in nessun ambiente sono bloccati.",
 };
 function accesso() {
   if (!S.config) return `<div class="card pad dim">${S.cfgErr ? esc(S.cfgErr) : "Caricamento…"}</div>`;

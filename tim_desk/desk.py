@@ -4,9 +4,10 @@ the TIM upstreams, the network and the clock."""
 from dataclasses import dataclass
 
 import httpx
-from starlette.applications import Starlette
 from starlette.types import ASGIApp
 
+from tim_desk import guard
+from tim_desk.agent_lane import AgentLane
 from tim_desk.configuration import Configuration
 from tim_desk.connection import Connection
 from tim_desk.desk_secrets import DeskSecrets
@@ -47,8 +48,11 @@ class Desk:
 
 
 def create_desk(
-    *, levels, upstreams, network, clock, secrets_dir, config_dir, page_origin=f"http://127.0.0.1:{PAGE_PORT}"
+    *, levels, upstreams, proxied, network, clock, secrets_dir, config_dir, page_origin=f"http://127.0.0.1:{PAGE_PORT}",
+    own_hosts=None,
 ):
+    """`upstreams` is the transport towards the TIM hosts, `proxied(proxy_url)` one through a corporate proxy;
+    `own_hosts` the container's own names and addresses (found from its host name if not given)."""
     events = Events()
     registro = Registro(clock, events)
     registro.add(DESK, "Desk avviato")
@@ -82,7 +86,14 @@ def create_desk(
     )
     return Desk(
         page=RequestLog(page, "page"),
-        agent_lane=RequestLog(Starlette(), "agent lane"),
+        agent_lane=RequestLog(
+            AgentLane(
+                connection=connection, configuration=configuration, levels=levels, pac=pac, upstreams=upstreams,
+                proxied=proxied, registro=registro, clock=clock,
+                own_hosts=own_hosts if own_hosts is not None else guard.own_hosts(),
+            ),
+            "agent lane",
+        ),  # fmt: skip
         user_lane=UserLane(
             connection=connection, configuration=configuration, pac=pac, levels=levels, network=network,
             registro=registro, clock=clock,

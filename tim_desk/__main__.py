@@ -55,6 +55,7 @@ async def main():
         # The TIM hosts' certificates are not verified, as in the VM: their private CA is not public and Kibana's
         # certificate does not even carry its host name.
         upstreams=httpx.AsyncHTTPTransport(verify=False),
+        proxied=lambda proxy: httpx.AsyncHTTPTransport(proxy=proxy, verify=False),
         network=Network(),
         clock=SystemClock(),
         secrets_dir=SECRETS_DIR,

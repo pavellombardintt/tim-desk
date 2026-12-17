@@ -92,6 +92,25 @@ async def test_domains_pasted_as_addresses_are_saved_as_names_and_what_is_not_a_
     assert wrong.json()["error"].startswith("2° livello · Domini: gitlab_example non è un dominio")
 
 
+async def test_hosts_of_an_environment_keep_their_path_prefix_and_what_is_not_a_host_is_refused(desk):
+    hosts = ["https://API.example.test/cbe/WF/", "wf-*-evo.example.test", ".prod.example.test"]
+    async with desk.unlocked_browser() as browser:
+        saved = await browser.put(
+            "/api/config", json={"shared": {"environments": {"collaudo": {"hosts": hosts}}}}, headers=POST
+        )
+        config = (await browser.get("/api/config")).json()
+        wrong = await browser.put(
+            "/api/config", json={"shared": {"environments": {"produzione": {"hosts": ["api example"]}}}}, headers=POST
+        )
+
+    assert saved.status_code == 200
+    assert config["shared"]["environments"]["collaudo"]["hosts"] == [
+        "api.example.test/cbe/WF/", "wf-*-evo.example.test", ".prod.example.test",
+    ]  # fmt: skip
+    assert wrong.status_code == 400
+    assert wrong.json()["error"].startswith("Produzione · Host: api example non è un host")
+
+
 async def test_a_kubernetes_cluster_that_is_not_name_project_location_cluster_is_refused(desk):
     async with desk.unlocked_browser() as browser:
         r = await browser.put(

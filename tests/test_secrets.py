@@ -117,7 +117,8 @@ async def test_secret_values_come_only_from_the_page_with_its_key(desk):
     ] + [await lane.get("/api/secrets") for lane in (desk.agent_lane, desk.user_lane)]
 
     assert no_key.status_code == 403
-    assert all(r.status_code == 404 for r in lanes)
+    # The agent lane refuses a request with an Origin before anything else.
+    assert [r.status_code for r in lanes] == [403, 404, 404, 404]
     assert not any("psk-di-prova" in r.text for r in [no_key, *lanes])
 
 
