@@ -41,13 +41,23 @@ function Invoke-DeskLane {
         } elseif ($Method -notin 'GET', 'HEAD') {
             $req.ContentLength = 0
         }
-        $resp = $req.GetResponse()
+        # Waited in short steps, not in one blocking GetResponse: Ctrl+C stops it, and the finally closes the
+        # connection, so the Desk sees the caller gone and withdraws a confirmation still waiting.
+        $pending = $req.BeginGetResponse($null, $null)
+        $deadline = [DateTime]::UtcNow.AddMilliseconds($script:LaneTimeoutMs)
+        try {
+            while (-not $pending.AsyncWaitHandle.WaitOne(200)) {
+                if ([DateTime]::UtcNow -gt $deadline) {
+                    throw "tim-access: TIM Desk did not answer within $($script:LaneTimeoutMs / 1000) s: tell the user, do not retry on your own"
+                }
+            }
+        } finally {
+            if (-not $pending.IsCompleted) { $req.Abort() }
+        }
+        $resp = $req.EndGetResponse($pending)
     } catch [Net.WebException] {
         $resp = $_.Exception.Response
         if (-not $resp) {
-            if ($_.Exception.Status -eq [Net.WebExceptionStatus]::Timeout) {
-                throw "tim-access: TIM Desk did not answer within $($script:LaneTimeoutMs / 1000) s: tell the user, do not retry on your own"
-            }
             throw "tim-access: TIM Desk is off (nothing answers on $script:AgentLane): ask the user to start it (Start > TIM Desk > Avvia TIM Desk)"
         }
     }
