@@ -41,11 +41,14 @@ Every answer of the Desk carries `X-Desk-Verdict`; the scripts turn each refusal
 
 | Error | Means | Do |
 | --- | --- | --- |
-| `TIM Desk spento …` | nothing answers on `127.0.0.1:8480` | ask the user to start TIM Desk |
-| `bloccata: <reason>` | the guard denies it (unknown host, path not allowed, loopback, a confirmation not available yet) | tell the user; never work around it |
-| `rifiutata dall'utente: …` | the user said no to the confirmation | stop |
-| `nessuna conferma in 2 minuti: …` | nobody answered the confirmation | tell the user |
+| `TIM Desk is off …` | nothing answers on `127.0.0.1:8480` | ask the user to start TIM Desk |
+| `blocked: <reason>` | the guard denies it (unknown host, path not allowed, loopback, a confirmation not available yet) | tell the user; never work around it |
+| `refused by the user: …` | the user said no to the confirmation | stop |
+| `no confirmation within 2 minutes: …` | nobody answered the confirmation | tell the user |
 | `offline: 2° livello giù: chiedi all'utente di ricollegarsi` (or 1°) | the level the host needs is down | ask the user to reconnect it (TIM Desk › Collegamento) |
+
+The script's words are English; the reason after them is the Desk's own text, in Italian as on its page and in its
+Registro.
 
 `status.ps1` says when gcloud is not logged in or its login has expired: only the user can log in again, from
 TIM Desk › Collegamento.

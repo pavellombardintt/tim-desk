@@ -92,11 +92,11 @@ prefixes) with its Kibana host, the Desk started, both levels up, and `skills` s
    gcloud, and the hosts of collaudo and produzione.
 2. **evo call**: `http.ps1 -Url https://<wf-* evo host>/<path> -Headers @{ transactionid = 'COPILOT-check-1' }` gets
    the service's answer; the Registro, under **corsia agente**, has the row with `allow` and the status, no body.
-3. **Refusals**: `http.ps1` to a host not in the configuration says "bloccata: … non è un host di collaudo né di
-   produzione …"; to `https://127.0.0.1:8479/` "bloccata: … il PC o il container stesso …"; a `POST` with `kib.ps1`
-   says "bloccata: scrittura Kibana: … serve una conferma …". A refused `POST` with a large body still gets its 403
+3. **Refusals**: `http.ps1` to a host not in the configuration says "blocked: … non è un host di collaudo né di
+   produzione …"; to `https://127.0.0.1:8479/` "blocked: … il PC o il container stesso …"; a `POST` with `kib.ps1`
+   says "blocked: scrittura Kibana: … serve una conferma …". A refused `POST` with a large body still gets its 403
    (no "connection closed" from .NET).
 4. **Level down**: with only the 1st level up, a host under the 2nd level's domains says
    "offline: 2° livello giù: chiedi all'utente di ricollegarsi", at once.
-5. **Desk off**: with the Desk stopped, every script says "TIM Desk spento …" at once.
+5. **Desk off**: with the Desk stopped, every script says "TIM Desk is off …" at once.
 6. **v1 untouched**: `~\.copilot\skills\evo-access` is as it was.

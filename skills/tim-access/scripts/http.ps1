@@ -1,4 +1,4 @@
-﻿# Sends one HTTP request through the agent lane of TIM Desk and returns {Status, ElapsedMs, Headers, Body}.
+# Sends one HTTP request through the agent lane of TIM Desk and returns {Status, ElapsedMs, Headers, Body}.
 # -Form sends application/x-www-form-urlencoded; -Body sends raw text with -ContentType (default application/json).
 # The Desk's guard decides; a refusal is an error, never retried.
 param(

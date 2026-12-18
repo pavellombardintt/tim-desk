@@ -1,4 +1,4 @@
-﻿# Calls the Kibana API of collaudo through the agent lane of TIM Desk and returns {Status, ElapsedMs, Headers, Body}.
+# Calls the Kibana API of collaudo through the agent lane of TIM Desk and returns {Status, ElapsedMs, Headers, Body}.
 # -Es sends $Path to Elasticsearch through Kibana's console proxy (e.g. -Es -Method POST -Path 'fly*/_search').
 # The Kibana host comes from the Desk's configuration; its credential is the Desk's business, never the script's.
 param(
@@ -10,7 +10,7 @@ param(
 . (Join-Path $PSScriptRoot 'lane.ps1')
 $kibana = "$((Get-DeskStatus).environments.collaudo.kibana)".Trim()
 if (-not $kibana) {
-    throw "tim-access: nella configurazione di TIM Desk non c'è l'host di Kibana collaudo: chiedi all'utente di scriverlo in Configurazione"
+    throw "tim-access: the TIM Desk configuration has no Kibana host for collaudo: ask the user to write it in Configurazione"
 }
 $base = if ($kibana -match '^[a-z]+://') { $kibana.TrimEnd('/') } else { "https://$kibana" }
 if ($Es) {

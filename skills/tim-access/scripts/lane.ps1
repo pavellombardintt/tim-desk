@@ -1,4 +1,4 @@
-﻿# The only way of the tim-access scripts into the TIM network: one HTTP request to the agent lane of TIM Desk,
+# The only way of the tim-access scripts into the TIM network: one HTTP request to the agent lane of TIM Desk,
 # 127.0.0.1:8480, where the Desk's guard decides. One error per verdict of the Desk, and never a retry: the user
 # decides what happens next.
 
@@ -44,9 +44,9 @@ function Invoke-DeskLane {
         $resp = $_.Exception.Response
         if (-not $resp) {
             if ($_.Exception.Status -eq [Net.WebExceptionStatus]::Timeout) {
-                throw "tim-access: TIM Desk non ha risposto in $($script:LaneTimeoutMs / 1000) s: dillo all'utente, non riprovare da solo"
+                throw "tim-access: TIM Desk did not answer within $($script:LaneTimeoutMs / 1000) s: tell the user, do not retry on your own"
             }
-            throw "tim-access: TIM Desk spento (nessuna risposta su $script:AgentLane): chiedi all'utente di avviarlo (Start > TIM Desk > Avvia TIM Desk)"
+            throw "tim-access: TIM Desk is off (nothing answers on $script:AgentLane): ask the user to start it (Start > TIM Desk > Avvia TIM Desk)"
         }
     }
     $respHeaders = @{}
@@ -56,16 +56,17 @@ function Invoke-DeskLane {
     $resp.Close()
     $verdict = $respHeaders['X-Desk-Verdict']
     if (-not $verdict) {
-        throw "tim-access: $script:AgentLane ha risposto senza X-Desk-Verdict: non è TIM Desk"
+        throw "tim-access: $script:AgentLane answered without X-Desk-Verdict: it is not TIM Desk"
     }
     if ($verdict -notin 'allow', 'confirmed') {
+        # The reason is the Desk's own text, in Italian as on its page.
         $reason = try { ($text | ConvertFrom-Json).reason } catch { $text }
         switch ($verdict) {
-            'deny' { throw "tim-access: bloccata: $reason" }
-            'refused' { throw "tim-access: rifiutata dall'utente: $reason" }
-            'expired' { throw "tim-access: nessuna conferma in 2 minuti: $reason" }
+            'deny' { throw "tim-access: blocked: $reason" }
+            'refused' { throw "tim-access: refused by the user: $reason" }
+            'expired' { throw "tim-access: no confirmation within 2 minutes: $reason" }
             'offline' { throw "tim-access: offline: $reason" }
-            default { throw "tim-access: verdetto $verdict del Desk: $reason" }
+            default { throw "tim-access: verdict $verdict of the Desk: $reason" }
         }
     }
     if ($respHeaders['X-Desk-Unreachable']) {

@@ -1,4 +1,4 @@
-﻿# What TIM Desk says through the agent lane: the container, the 1st and 2nd level, the gcloud login, and the hosts of
+# What TIM Desk says through the agent lane: the container, the 1st and 2nd level, the gcloud login, and the hosts of
 # collaudo and produzione the guard knows. Read only.
 . (Join-Path $PSScriptRoot 'lane.ps1')
 $s = Get-DeskStatus
