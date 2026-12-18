@@ -37,7 +37,11 @@ function Invoke-DeskLane {
         if ($Body) {
             $req.ContentType = $ContentType
             $bytes = [Text.Encoding]::UTF8.GetBytes($Body)
-            $s = $req.GetRequestStream(); $s.Write($bytes, 0, $bytes.Length); $s.Close()
+            $req.ContentLength = $bytes.Length
+            # Opened asynchronously: a request stream opened with GetRequestStream makes BeginGetResponse wait for
+            # the answer in one blocking call, where Ctrl+C cannot reach it.
+            $s = $req.EndGetRequestStream($req.BeginGetRequestStream($null, $null))
+            $s.Write($bytes, 0, $bytes.Length); $s.Close()
         } elseif ($Method -notin 'GET', 'HEAD') {
             $req.ContentLength = 0
         }
