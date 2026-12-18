@@ -1,15 +1,66 @@
 """Desk secrets: values the Desk uses on the user's or the agent's behalf. A secret has one value per environment;
-network secrets have one value, outside environments. Values leave the Desk only through `reveal`, which only the
-page (8479) calls."""
+network secrets have one value, outside environments. Values leave the Desk only through `reveal`: towards the page
+(8479), and filled in for a {{secret:NAME}} or as the Kibana credential in an agent lane request on its way out.
+Whatever goes back to the agent or into the Registro passes `mask`."""
 
+import base64
+import functools
+import json
 import re
 from dataclasses import dataclass
+from urllib.parse import quote, quote_plus
 
 from tim_desk import secrets_file
 from tim_desk.configuration import ENVIRONMENTS
 
 _NETWORK = "rete"  # the slot of a network secret's one value, never an environment name
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+# {{secret:NAME}} as the agent writes it, also percent-encoded as a URL or a form body carries it.
+_PLACEHOLDER = re.compile(rb"(\{\{|%7B%7B)secret(?::|%3A)([A-Za-z0-9_.-]{1,64})(?:\}\}|%7D%7D)", re.IGNORECASE)
+
+
+def placeholders(*parts):
+    """The names of the {{secret:NAME}} in `parts` (bytes), in order, once each."""
+    return list(dict.fromkeys(m.group(2).decode() for part in parts for m in _PLACEHOLDER.finditer(part)))
+
+
+def fill(data, values, *, encoded=False):
+    """`data` (bytes) with each {{secret:NAME}} replaced by `values[NAME]`: percent-encoded where the placeholder was,
+    or everywhere with `encoded` (a URL)."""
+
+    def value(m):
+        v = values[m.group(2).decode()]
+        return quote(v, safe="").encode() if encoded or m.group(1).startswith(b"%") else v.encode()
+
+    return _PLACEHOLDER.sub(value, data)
+
+
+# As v1's kib.ps1: the value under one of these keys, in any JSON shape (escaped or not) or in a form body, unless it
+# is already a placeholder.
+_BY_KEY = re.compile(
+    rb"((?:client_secret|subject_token|access_token|refresh_token|id_token|password|consumerSecret|assertion)"
+    rb"(?:\\*\"\s*:\s*\\*\"|=))(?!\{\{secret:[A-Za-z0-9_.-]{1,64}\}\})[^\"\\&\s]+",
+    re.IGNORECASE,
+)
+
+
+_HEX = re.compile(rb"%([0-9A-Fa-f]{2})")
+
+
+def _upper_hex(shape):
+    return _HEX.sub(lambda m: m.group().upper(), shape)
+
+
+@functools.lru_cache(maxsize=4)
+def _by_value(pairs):
+    """For ((value, name), …): one pattern of every value as it may appear (as is, percent-encoded with either case
+    of hex, inside a JSON string), the longest first, and the name of each by its shape with upper-case hex."""
+    names = {}
+    for value, name in pairs:
+        for shape in (value, quote(value, safe=""), quote_plus(value, safe=""), json.dumps(value)[1:-1]):
+            names.setdefault(_upper_hex(shape.encode()), name)
+    shapes = (_HEX.sub(rb"%(?i:\1)", re.escape(v)) for v in sorted(names, key=len, reverse=True))
+    return re.compile(b"|".join(shapes)), names
 
 
 def per_environment(environment):
@@ -35,6 +86,11 @@ KNOWN = {
 
 class SecretError(ValueError):
     pass
+
+
+# The Desk secret that is the Kibana credential of each environment: an API key on collaudo, the TIM password with
+# the matricola (Basic) on produzione.
+KIBANA = {"collaudo": "KIBANA_API_KEY", "produzione": "PASSWORD_TIM"}
 
 
 class DeskSecrets:
@@ -115,6 +171,28 @@ class DeskSecrets:
 
     def mark_used(self, name, environment):
         self._mark(name, environment, "last_used")
+
+    def mask(self, data):
+        """`data` (bytes or str) as it may leave towards the agent or the Registro: every value of a saved secret, in
+        any environment, as {{secret:NAME}}, and every value under a sensitive key as ***."""
+        if isinstance(data, str):
+            return self.mask(data.encode()).decode(errors="replace")
+        stored = self._stored()
+        pairs = tuple(sorted((v["value"], n) for n, record in stored.items() for v in record["values"].values()))
+        if pairs:
+            pattern, names = _by_value(pairs)
+            data = pattern.sub(lambda m: b"{{secret:" + names[_upper_hex(m.group())].encode() + b"}}", data)
+        return _BY_KEY.sub(rb"\1***", data)
+
+    def kibana_authorization(self, environment, matricola):
+        """The `Authorization` the Kibana of `environment` takes from the Desk, with the secret it comes from."""
+        name = KIBANA[environment]
+        secret = self.reveal(name, environment)
+        if environment == "collaudo":
+            return name, f"ApiKey {secret}"
+        if not matricola:
+            raise SecretError("Kibana produzione vuole la matricola: impostala prima")
+        return name, "Basic " + base64.b64encode(f"{matricola}:{secret}".encode()).decode()
 
     def mark_rejected(self, name, environment):
         self._mark(name, environment, "last_rejected")

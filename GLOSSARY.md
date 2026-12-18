@@ -124,6 +124,12 @@ _Avoid_: credential, password
 A Desk secret needed to bring up the 1st or the 2nd level, the same whatever host is called afterwards.
 _Avoid_: VPN credentials
 
+**Secret placeholder**:
+`{{secret:NAME}}`, written by the agent where a Desk secret goes; the Desk fills in the value of the destination
+host's environment, and puts it back in place of that value in everything going to the agent or into the Registro.
+Page label: "segnaposto".
+_Avoid_: variable (that is Postman's), token
+
 **Environment**:
 A set of TIM hosts that share one value of each Desk secret: collaudo (evo) or produzione (green). Page label:
 "ambiente".

@@ -40,7 +40,8 @@ tokens) is Desk configuration, never code.
   - `page_key.py`: the page key in `secrets.json` of the `tim-desk-secrets` volume (`/var/lib/tim-desk`);
     `python -m tim_desk.page_key` prints it. `secrets_file.py` reads and writes that file (`0600`).
   - `desk_secrets.py`: the Desk secrets, in the same `secrets.json`: one value per environment, or one value for
-    a network secret.
+    a network secret; the `{{secret:NAME}}` placeholders, the Kibana credential of each environment and the masks
+    of everything that goes back to the agent or into the Registro.
   - `configuration.py`: the configuration in `config.json`, split into shared and personal (see below).
   - `registro.py`: the Registro, in memory, in time order: Desk events, agent lane requests and user lane
     connections.
@@ -291,7 +292,11 @@ guided setup instead (see above).
   last use and last rejection, with Cambia and Cancella; the mandatory ones not set are "da impostare":
   `PSK_1_LIVELLO` and `PASSWORD_2_LIVELLO` (network), `KIBANA_API_KEY` (collaudo), `PASSWORD_TIM` (produzione,
   with the matricola, for Kibana green); only the two network secrets reopen the guided setup when missing. Other
-  secrets (client secrets, …) are added with a name and a purpose. The
+  secrets (client secrets, …) are added with a name and a purpose, or with **Importa da Postman**: the page reads
+  collection and environment files (Postman v2.1) in the browser, lists the secret fields it finds (by key, as
+  `client_secret` or `Token Exchange Secret`, outside Postman variables) with the value hidden, and saves the ticked
+  ones with the name and environment chosen; the files are neither sent nor kept. The agent uses a secret as
+  `{{secret:NAME}}` (see Agent lane below). The
   eye shows a value on the page and hides it again, without any event. Values come only from `8479`, behind the
   page key, never from `8480` or `8481`.
 - **Client sull'host**: what `desk-clients.ps1` sets up on this PC (Start menu, git, kube, TIM Desk browser
@@ -336,12 +341,28 @@ never the values. The prototype's `desk.env` is gone: its values are this config
 - One Registro row per request (method, URL, verdict, status, duration, the guard's rule, and the reason of a
   refusal or of a host not reached), never bodies,
   under the **corsia agente** filter, on by default.
+- **Secrets**: the agent writes `{{secret:NAME}}` where a secret goes, in the URL, a header or the body (also
+  percent-encoded, `%7B%7Bsecret%3ANAME%7D%7D`, as a form body carries it); once the guard and the level pass, the
+  Desk fills in the value of the destination host's environment (by its hosts or its Kibana host), percent-encoded in
+  the URL and wherever the placeholder was. A host in no environment, or a secret with no value in that environment
+  (a network secret has none), is `deny` with the reason, and a Desk event "segnaposto … senza valore". The use is
+  the secret's "ultimo uso". A placeholder to a Kibana host is `deny`: a search script could give the value back
+  changed, past the masks, and Kibana's own secret comes from the Desk anyway.
+- **Kibana credential**: a request to the Kibana host of an environment carries that environment's credential,
+  `ApiKey <KIBANA_API_KEY>` on collaudo, `Basic` of the matricola and `PASSWORD_TIM` on produzione; an
+  `Authorization` the agent sent is replaced and a Desk event says so. Without the credential the request is `deny`
+  with the reason. A `401` from Kibana is the secret's "ultimo rifiuto", any other answer its "ultimo uso".
+- **Masks**: everything that leaves towards the agent (bodies and headers of every answer) and every Registro row
+  goes through the masks: any value of a saved secret, in any environment and network secrets included, as it is,
+  percent-encoded (either case of hex) or inside a JSON string, becomes `{{secret:NAME}}`; a value under `client_secret`,
+  `subject_token`, `access_token`, `refresh_token`, `id_token`, `password`, `consumerSecret` or `assertion` (in
+  any JSON shape, escaped or not, or in a form body or query) becomes `***`, as v1's `kib.ps1` did.
 
 The skill **`tim-access`** (`skills/tim-access`, installed by `desk-clients.ps1` › `skills`) gives the agent
 `http.ps1`, `kib.ps1` and `status.ps1` with the names, parameters and outputs of the `evo-access` (v1) scripts,
-talking HTTP to `8480` only, with one error per verdict and no retries; its `SKILL.md` states the agent's rules. The
-v1 skill is untouched. The Kibana credential and the masking of secrets come with issue #8: until then Kibana
-answers `401` to the agent lane.
+talking HTTP to `8480` only, with one error per verdict and no retries, and `postman.ps1`, which reads a Postman
+export on the host (the **Cartelle Postman** of the configuration, or `-Folder`) with no network and secrets masked;
+its `SKILL.md` states the agent's rules. The v1 skill is untouched.
 
 ## User lane
 

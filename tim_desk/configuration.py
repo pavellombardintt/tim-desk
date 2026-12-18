@@ -170,6 +170,28 @@ def host_matches(pattern, host):
     return re.fullmatch(re.escape(pattern).replace(r"\*", "[a-z0-9-]*"), host) is not None
 
 
+def kibana_host(value):
+    """The host of a Kibana of the configuration, written as a name or as an address (https://…:port/…)."""
+    name = re.sub(r"^[a-z][a-z0-9+.-]*://", "", value.strip().lower())
+    return re.split(r"[/:?#]", name, maxsplit=1)[0] or None
+
+
+def kibana_of(host, shared):
+    """The environment whose Kibana `host` is, or None."""
+    host = host.lower().rstrip(".")
+    return next((e for e in ENVIRONMENTS if kibana_host(shared["environments"][e]["kibana"]) == host), None)
+
+
+def environment_of(host, shared):
+    """The environment `host` belongs to, by its Kibana or its hosts (produzione first, as the guard), or None."""
+    host = host.lower().rstrip(".")
+    for e in ("produzione", "collaudo"):
+        hosts = host_rules(shared["environments"][e]["hosts"])
+        if kibana_of(host, shared) == e or any(host_matches(p, host) for p, _ in hosts):
+            return e
+    return None
+
+
 def belongs(host, level):
     """The host is in the level's domains (a domain and its subdomains) or, as an address, in its networks."""
     host = host.rstrip(".")

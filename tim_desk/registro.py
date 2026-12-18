@@ -1,5 +1,5 @@
 """The Registro: one store, in time order, for the Desk's events, agent lane requests, user lane connections and,
-later, calls. Never bodies, never secret values."""
+later, calls. Never bodies, never secret values: every text that enters it goes through the Desk secrets' masks."""
 
 import itertools
 from collections import deque
@@ -12,14 +12,16 @@ USER_LANE = "user lane"
 
 
 class Registro:
-    def __init__(self, clock, events):
+    def __init__(self, clock, events, mask):
         self._clock = clock
         self._events = events
+        self._mask = mask
         self._rows = deque(maxlen=LIMIT)
         self._ids = itertools.count(1)
 
     def add(self, kind, text, **details):
-        row = {"id": next(self._ids), "at": self._clock.now(), "kind": kind, "text": text, **details}
+        details = {k: self._mask(v) if isinstance(v, str) else v for k, v in details.items()}
+        row = {"id": next(self._ids), "at": self._clock.now(), "kind": kind, "text": self._mask(text), **details}
         self._rows.append(row)
         self._events.publish("registro", row)
         return row

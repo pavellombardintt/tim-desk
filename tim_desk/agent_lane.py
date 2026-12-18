@@ -1,14 +1,16 @@
 """The agent lane (8480): the only way into the TIM network for the coding agent.
 
 - `/https://host/path?query`: the request, as the agent sent it, to that host, once the guard allows it and the level
-  the host needs is up. It leaves as the user lane's requests do: through the exits of the corporate PAC in order,
-  DIRECT as the last; no redirects followed.
+  the host needs is up, with each {{secret:NAME}} filled in with the value of the host's environment and, to a
+  Kibana, that environment's credential in place of any `Authorization`. It leaves as the user lane's requests do:
+  through the exits of the corporate PAC in order, DIRECT as the last; no redirects followed.
 - `GET /status`: the container, the 1st and 2nd level, the gcloud login (asked to gcloud, so that an expired one
   shows) and the hosts of the environments.
 
-Every answer carries `X-Desk-Verdict`; the Desk's refusals are 403 with `{verdict, reason}`. Every request is a
-Registro row (method, URL, verdict, status, duration), never bodies. Only the agent's scripts and tools use it: a
-request from a web page (an `Origin`, or a host name other than loopback's) is refused."""
+Every answer carries `X-Desk-Verdict` and goes through the Desk secrets' masks; the Desk's refusals are 403 with
+`{verdict, reason}`. Every request is a Registro row (method, URL, verdict, status, duration), never bodies. Only the
+agent's scripts and tools use it: a request from a web page (an `Origin`, or a host name other than loopback's) is
+refused."""
 
 import json
 from dataclasses import dataclass, field
@@ -16,10 +18,11 @@ from dataclasses import dataclass, field
 import httpx
 from starlette.requests import Request
 
-from tim_desk.configuration import ENVIRONMENTS
+from tim_desk.configuration import ENVIRONMENTS, environment_of, kibana_of
 from tim_desk.connection import LEVEL_LABELS, LEVELS
+from tim_desk.desk_secrets import SecretError, fill, placeholders
 from tim_desk.guard import ALLOW, CONFIRM, DENY, decide
-from tim_desk.registro import AGENT_LANE
+from tim_desk.registro import AGENT_LANE, DESK
 
 OFFLINE = "offline"
 VERDICT = "x-desk-verdict"
@@ -49,9 +52,10 @@ class _Answer:
 
 
 class AgentLane:
-    def __init__(self, *, connection, configuration, upstreams, proxied, registro, clock, own_hosts):
+    def __init__(self, *, connection, configuration, desk_secrets, upstreams, proxied, registro, clock, own_hosts):
         self._connection = connection
         self._configuration = configuration
+        self._secrets = desk_secrets
         self._upstreams = upstreams
         self._proxied = proxied  # proxy URL -> transport through that corporate proxy
         self._via = {}
@@ -80,16 +84,20 @@ class AgentLane:
             answer = await self._forward(request.method, request.headers, sent, target)
         else:
             answer = _refusal(DENY, "la corsia agente conosce /https://… e /status", status=404)
+        mask = self._secrets.mask
+        body = mask(answer.body)
+        headers = [(k, mask(v)) for k, v in answer.headers]
         await send({
             "type": "http.response.start", "status": answer.status,
-            "headers": [*answer.headers, (b"content-length", str(len(answer.body)).encode()),
+            "headers": [*headers, (b"content-length", str(len(body)).encode()),
                         (VERDICT.encode(), answer.verdict.encode())],
         })  # fmt: skip
-        await send({"type": "http.response.body", "body": answer.body})
+        await send({"type": "http.response.body", "body": body})
         self._record(scope["method"], target, answer, started)
 
     async def _forward(self, method, received_headers, body, url):
-        decision = decide(method, url, self._configuration.read()["shared"], self._own)
+        doc = self._configuration.read()
+        decision = decide(method, url, doc["shared"], self._own)
         if decision.decision == DENY:
             return _refusal(DENY, decision.reason, rule=decision.rule)
         if decision.decision == CONFIRM:
@@ -99,6 +107,40 @@ class AgentLane:
             reason = f"{LEVEL_LABELS[level]} giù: chiedi all'utente di ricollegarsi"
             return _refusal(OFFLINE, reason, rule=decision.rule)
         headers = [(k, v) for k, v in received_headers.raw if k.decode("latin-1").lower() not in _DROPPED]
+        kibana = kibana_of(host, doc["shared"])
+        if names := placeholders(url.encode("latin-1"), body, *(v for _, v in headers)):
+            # A search script could give a value back changed, past the masks; Kibana needs none of them anyway.
+            if kibana is not None:
+                reason = "i segnaposto {{secret:…}} non vanno a Kibana: il suo segreto lo mette il Desk"
+                return _refusal(DENY, reason, rule=decision.rule)
+            environment = environment_of(host, doc["shared"])
+            if environment is None:
+                reason = f"{host} non è in nessun ambiente: i segnaposto {{{{secret:…}}}} non hanno un valore"
+                return _refusal(DENY, reason, rule=decision.rule)
+            values = {}
+            for name in names:
+                try:
+                    values[name] = self._secrets.reveal(name, environment)
+                except SecretError as e:
+                    self._registro.add(
+                        DESK, f"Corsia agente: segnaposto {{{{secret:{name}}}}} senza valore per {environment}"
+                    )
+                    return _refusal(DENY, f"{{{{secret:{name}}}}}: {e}", rule=decision.rule)
+            for name in values:
+                self._secrets.mark_used(name, environment)
+            url = fill(url.encode("latin-1"), values, encoded=True).decode("latin-1")
+            headers = [(k, fill(v, values)) for k, v in headers]
+            body = fill(body, values)
+        if kibana is not None:
+            try:
+                secret, authorization = self._secrets.kibana_authorization(kibana, doc["personal"]["matricola"])
+            except SecretError as e:
+                reason = f"Kibana {kibana} senza il suo segreto ({e}): chiedi all'utente di completare la Configurazione"
+                return _refusal(DENY, reason, rule=decision.rule)
+            if any(k.lower() == b"authorization" for k, _ in headers):
+                self._registro.add(DESK, f"Corsia agente: Authorization verso Kibana {kibana} sostituito con {secret}")
+                headers = [(k, v) for k, v in headers if k.lower() != b"authorization"]
+            headers.append((b"authorization", authorization.encode()))
         errors = []
         for exit_ in self._connection.exits(url):
             out = httpx.Request(method, url, headers=headers, content=body, extensions={"timeout": TIMEOUT.as_dict()})
@@ -116,6 +158,9 @@ class AgentLane:
                 errors.append(f"{_label(exit_)}: {e or type(e).__name__}")
                 break
             back = [(k, v) for k, v in response.headers.raw if k.decode("latin-1").lower() not in _DROPPED_BACK]
+            if kibana is not None:
+                mark = self._secrets.mark_rejected if response.status_code == 401 else self._secrets.mark_used
+                mark(secret, kibana)
             return _Answer(response.status_code, ALLOW, content, back, rule=decision.rule)
         reason = f"{host} non raggiungibile ({'; '.join(errors)})"
         headers = [(b"content-type", b"text/plain; charset=utf-8"), (UNREACHABLE.encode(), b"1")]

@@ -1,3 +1,4 @@
+import json
 import socket
 
 import httpx
@@ -123,6 +124,7 @@ async def test_unknown_hosts_other_paths_and_plain_http_are_denied_with_the_reas
 )
 async def test_kibana_and_elasticsearch_reads_of_collaudo_pass(desk, method, path):
     desk.upstreams.add("kibana-coll.intranet.example.test", _answer([]))
+    await _segreto(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
     await _connetti(desk)
 
     r = await desk.agent_lane.request(method, "/https://kibana-coll.intranet.example.test" + path, content=b"{}")
@@ -288,6 +290,164 @@ async def test_a_request_for_another_host_name_than_loopback_is_refused(desk):
     assert r.status_code == 403
     assert r.json()["verdict"] == "deny"
     assert "rebinding.example.org" in r.json()["reason"]
+
+
+async def _segreto(desk, name, environment, value, purpose="client secret di prova"):
+    async with desk.unlocked_browser() as browser:
+        r = await browser.put(f"/api/secrets/{name}", json={"environment": environment, "value": value,
+                                                            "purpose": purpose}, headers=POST)  # fmt: skip
+        assert r.status_code == 200
+
+
+async def _registro(desk):
+    async with desk.unlocked_browser() as browser:
+        return (await browser.get("/api/registro")).json()["rows"]
+
+
+async def test_kibana_gets_the_api_key_of_collaudo_in_place_of_the_agents_authorization(desk):
+    seen = []
+    desk.upstreams.add("kibana-coll.intranet.example.test", _answer(seen))
+    await _segreto(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
+    await _connetti(desk)
+
+    plain = await desk.agent_lane.get("/https://kibana-coll.intranet.example.test/api/status")
+    forged = await desk.agent_lane.get("/https://kibana-coll.intranet.example.test/api/status",
+                                       headers={"Authorization": "Basic YWdlbnRlOmNoaWF2ZQ=="})  # fmt: skip
+    rows = await _registro(desk)
+
+    assert (plain.status_code, forged.status_code) == (200, 200)
+    assert [r.headers.get_list("authorization") for r in seen] == [["ApiKey chiave-evo"], ["ApiKey chiave-evo"]]
+    replaced = [r["text"] for r in rows if r["kind"] == "desk" and "Authorization" in r["text"]]
+    assert replaced == ["Corsia agente: Authorization verso Kibana collaudo sostituito con KIBANA_API_KEY"]
+
+
+async def test_kibana_without_its_credential_is_denied_with_the_reason(desk):
+    seen = []
+    desk.upstreams.add("kibana-coll.intranet.example.test", _answer(seen))
+    await _connetti(desk)
+
+    r = await desk.agent_lane.get("/https://kibana-coll.intranet.example.test/api/status")
+
+    assert r.status_code == 403
+    assert r.json() == {
+        "verdict": "deny",
+        "reason": "Kibana collaudo senza il suo segreto (KIBANA_API_KEY non ha un valore per collaudo): chiedi "
+        "all'utente di completare la Configurazione",
+    }
+    assert seen == []
+
+
+async def test_a_secret_placeholder_takes_the_value_of_the_destination_hosts_environment(desk):
+    seen = []
+    desk.upstreams.add("wf-ordini-evo.intranet.example.test", _answer(seen))
+    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "collaudo", "segreto evo/1")
+    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "produzione", "segreto-green")
+    await _connetti(desk)
+
+    r = await desk.agent_lane.post(
+        "/https://wf-ordini-evo.intranet.example.test/cbe/wf/token?k=%7B%7Bsecret:CLIENT_SECRET_MAILBOT%7D%7D",
+        content=b"grant_type=x&client_secret=%7B%7Bsecret%3ACLIENT_SECRET_MAILBOT%7D%7D",
+        headers={"x-chiave": "{{secret:CLIENT_SECRET_MAILBOT}}", "content-type": "application/x-www-form-urlencoded"},
+    )
+    async with desk.unlocked_browser() as browser:
+        listed = next(s for s in (await browser.get("/api/secrets")).json()["secrets"]
+                      if s["name"] == "CLIENT_SECRET_MAILBOT")  # fmt: skip
+
+    assert r.status_code == 200
+    assert seen[0].url.query == b"k=segreto%20evo%2F1"
+    assert seen[0].content == b"grant_type=x&client_secret=segreto%20evo%2F1"
+    assert seen[0].headers["x-chiave"] == "segreto evo/1"
+    assert [(v["environment"], v["last_used"]) for v in listed["values"]] == [
+        ("collaudo", desk.clock.now()), ("produzione", None)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "reason"),
+    [
+        ("SOLO_GREEN", "{{secret:SOLO_GREEN}}: SOLO_GREEN non ha un valore per collaudo"),
+        ("NON_ESISTE", "{{secret:NON_ESISTE}}: NON_ESISTE non ha un valore per collaudo"),
+        ("PSK_1_LIVELLO", "{{secret:PSK_1_LIVELLO}}: PSK_1_LIVELLO è un segreto di rete: non ha ambienti"),
+    ],
+)
+async def test_a_placeholder_with_no_value_in_the_hosts_environment_is_denied_and_noted(desk, name, reason):
+    seen = []
+    desk.upstreams.add("wf-ordini-evo.intranet.example.test", _answer(seen))
+    await _segreto(desk, "SOLO_GREEN", "produzione", "segreto-green")
+    await _connetti(desk)
+
+    r = await desk.agent_lane.post("/" + EVO, content=f'{{"client_secret":"{{{{secret:{name}}}}}"}}'.encode())
+    rows = await _registro(desk)
+
+    assert r.status_code == 403
+    assert r.json() == {"verdict": "deny", "reason": reason}
+    assert seen == []
+    assert f"Corsia agente: segnaposto {{{{secret:{name}}}}} senza valore per collaudo" in [x["text"] for x in rows]
+    assert "segreto-green" not in str(rows) + r.text
+
+
+async def test_secrets_in_a_kibana_answer_come_back_masked_by_value_and_by_key(desk):
+    hit = {"Evento": {
+        "body_req": "grant_type=x&client_secret=segreto%2Bevo&subject_token=eyJ.abc.def",
+        "headers_req": json.dumps({"client_secret": "segreto+evo", "password": "pw-non-salvata", "x": "segreto-green"}),
+        "query": "a=segreto%2bevo",
+    }}  # fmt: skip
+    answer = json.dumps({"hits": {"hits": [{"_source": hit}]}})
+    desk.upstreams.add("kibana-coll.intranet.example.test", _answer([], 200, answer, **{"x-eco": "segreto+evo"}))
+    await _segreto(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
+    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "collaudo", "segreto+evo")
+    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "produzione", "segreto-green")
+    await _connetti(desk)
+
+    r = await desk.agent_lane.post(
+        "/https://kibana-coll.intranet.example.test/api/console/proxy?path=fly-*%2F_search&method=POST", content=b"{}"
+    )
+    rows = await _registro(desk)
+
+    evento = r.json()["hits"]["hits"][0]["_source"]["Evento"]
+    assert evento["body_req"] == "grant_type=x&client_secret={{secret:CLIENT_SECRET_MAILBOT}}&subject_token=***"
+    assert json.loads(evento["headers_req"]) == {
+        "client_secret": "{{secret:CLIENT_SECRET_MAILBOT}}", "password": "***", "x": "{{secret:CLIENT_SECRET_MAILBOT}}"
+    }  # fmt: skip
+    assert evento["query"] == "a={{secret:CLIENT_SECRET_MAILBOT}}"
+    assert r.headers["x-eco"] == "{{secret:CLIENT_SECRET_MAILBOT}}"
+    assert int(r.headers["content-length"]) == len(r.content)
+    assert not any(s in str(rows) for s in ("segreto", "chiave-evo", "pw-non-salvata"))
+
+
+async def test_a_secret_the_agent_sends_or_gets_back_in_clear_is_masked_in_its_answer_and_the_registro(desk):
+    respond = httpx.Response
+    desk.upstreams.add("wf-ordini-evo.intranet.example.test", lambda request: respond(200, content=request.content))
+    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "collaudo", "segreto-evo")
+    await _connetti(desk)
+
+    echo = await desk.agent_lane.post("/" + EVO, content=b'{"client_secret":"{{secret:CLIENT_SECRET_MAILBOT}}"}')
+    await desk.agent_lane.get("/https://wf-ordini-evo.intranet.example.test/cbe/wf/x?s=segreto-evo&client_secret=y")
+    rows = [r for r in await _registro(desk) if r["kind"] == "agent lane"]
+
+    assert echo.text == '{"client_secret":"{{secret:CLIENT_SECRET_MAILBOT}}"}'
+    assert rows[-1]["url"] == (
+        "https://wf-ordini-evo.intranet.example.test/cbe/wf/x?s={{secret:CLIENT_SECRET_MAILBOT}}&client_secret=***"
+    )
+    assert "segreto-evo" not in str(rows)
+
+
+async def test_a_placeholder_never_goes_to_kibana_where_a_script_could_give_it_back_changed(desk):
+    seen = []
+    desk.upstreams.add("kibana-coll.intranet.example.test", _answer(seen))
+    await _segreto(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
+    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "collaudo", "segreto-evo")
+    await _connetti(desk)
+    query = b'{"script_fields":{"s":{"script":{"source":"params.s.substring(1)",' \
+            b'"params":{"s":"{{secret:CLIENT_SECRET_MAILBOT}}"}}}}}'  # fmt: skip
+
+    r = await desk.agent_lane.post(
+        "/https://kibana-coll.intranet.example.test/api/console/proxy?path=fly-*%2F_search&method=POST", content=query
+    )
+
+    assert r.status_code == 403
+    assert r.json()["reason"] == "i segnaposto {{secret:…}} non vanno a Kibana: il suo segreto lo mette il Desk"
+    assert seen == []
 
 
 async def test_status_says_when_the_gcloud_login_has_expired(desk):

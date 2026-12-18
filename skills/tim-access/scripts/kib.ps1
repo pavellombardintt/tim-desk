@@ -20,7 +20,6 @@ if ($Es) {
     $url = $base + $Path
 }
 $r = Invoke-DeskLane -Path "/$url" -Method $Method -Body $Body -Headers @{ 'kbn-xsrf' = 'true' }
-# logged requests carry secrets in clear (Apigee logs client_secret / subject_token in body_req): mask them in any
-# JSON shape, escaped or not, and in form bodies
-$r.Body = $r.Body -replace '(?i)((client_secret|subject_token|access_token|refresh_token|id_token|password|consumerSecret|assertion)(\\*"\s*:\s*\\*"|=))[^"\\&\s]+', '$1***'
+# The Desk masks the answer: saved secrets come back as {{secret:NAME}}, values under client_secret, subject_token, ...
+# (which Apigee logs in clear in body_req) as ***.
 $r

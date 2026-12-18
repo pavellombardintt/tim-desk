@@ -19,7 +19,7 @@ from urllib.parse import parse_qs
 
 import httpx
 
-from tim_desk.configuration import host_matches, host_rules
+from tim_desk.configuration import environment_of, host_matches, host_rules, kibana_of
 
 ALLOW, CONFIRM, DENY = "allow", "confirm", "deny"
 # Names that lead to the PC or to the podman machine from inside the container.
@@ -65,15 +65,13 @@ def decide(method, url, shared, own):
                         "loopback")  # fmt: skip
     if not host or u.scheme != "https":
         return Decision(DENY, f"non è un URL https: {url}", "https")
-    environments = shared["environments"]
-    prod = environments["produzione"]
-    if _kibana_host(prod["kibana"]) == host or any(host_matches(p, host) for p, _ in host_rules(prod["hosts"])):
+    if environment_of(host, shared) == "produzione":
         return Decision(CONFIRM, f"produzione ({host})", "produzione")
-    coll = environments["collaudo"]
-    if _kibana_host(coll["kibana"]) == host:
+    if kibana_of(host, shared) == "collaudo":
         return _kibana(method, u)
     path = u.raw_path.decode("ascii", "replace").split("?")[0]
-    rules = [(p, prefix) for p, prefix in host_rules(coll["hosts"]) if host_matches(p, host)]
+    collaudo = host_rules(shared["environments"]["collaudo"]["hosts"])
+    rules = [(p, prefix) for p, prefix in collaudo if host_matches(p, host)]
     if rules:
         if _TRICKY_PATH.search(path):
             return Decision(DENY, f"percorso {path} non ammesso su {host}", "percorso")
@@ -96,12 +94,6 @@ def _kibana(method, u):
     if method in _READS:
         return Decision(ALLOW, "lettura Kibana", "kibana")
     return Decision(CONFIRM, f"scrittura Kibana: {method} {u.path}", "kibana")
-
-
-def _kibana_host(value):
-    """The host of a Kibana of the configuration, written as a name or as an address (https://…:port/…)."""
-    name = re.sub(r"^[a-z][a-z0-9+.-]*://", "", value.strip().lower())
-    return re.split(r"[/:?#]", name, maxsplit=1)[0] or None
 
 
 def _is_loopback_or_own(host, own):

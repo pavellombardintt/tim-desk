@@ -3,14 +3,13 @@ one step at a time, with a check wherever one can be made, and ends on Collegame
 saves each step's data through the configuration and the Desk secrets as Configurazione does; this module says which
 steps are done, runs the checks and the logins of the two levels, and sets the "completed" mark."""
 
-import base64
 from dataclasses import dataclass
 
 import httpx
 
 from tim_desk.configuration import FIELDS
 from tim_desk.connection import LEVEL_LABELS, PASSWORD, PSK, StepError
-from tim_desk.desk_secrets import SecretError
+from tim_desk.desk_secrets import KIBANA, SecretError
 from tim_desk.levels import LevelFailed
 from tim_desk.registro import DESK
 
@@ -39,8 +38,6 @@ STEPS = [
     _Step("client", "Client", skippable=True),
     _Step("riepilogo", "Riepilogo"),
 ]
-# The Desk secret each Kibana step tests, per environment.
-KIBANA = {"collaudo": "KIBANA_API_KEY", "produzione": "PASSWORD_TIM"}
 _MATRICOLA = next(f for f in FIELDS if f.path == ("personal", "matricola"))
 # Not asked in the shared configuration step: the 2nd level step reads it from the server and asks to confirm it.
 _PINS = next(f for f in FIELDS if f.path == ("shared", "level2", "pins"))
@@ -106,19 +103,13 @@ class GuidedSetup:
         if environment not in KIBANA:
             raise StepError(f"Nessun Kibana per {environment!r}")
         doc = self._configuration.read()
-        host, name = doc["shared"]["environments"][environment]["kibana"], KIBANA[environment]
+        host = doc["shared"]["environments"][environment]["kibana"]
         if not host:
             raise StepError(f"Scrivi l'host di Kibana {environment}")
         try:
-            secret = self._secrets.reveal(name, environment)
+            name, authorization = self._secrets.kibana_authorization(environment, doc["personal"]["matricola"])
         except SecretError as e:
             raise StepError(str(e)) from None
-        if environment == "collaudo":
-            authorization = f"ApiKey {secret}"
-        elif doc["personal"]["matricola"]:
-            authorization = "Basic " + base64.b64encode(f"{doc['personal']['matricola']}:{secret}".encode()).decode()
-        else:
-            raise StepError("Kibana produzione vuole la matricola: impostala prima")
         base = host if "://" in host else f"https://{host}"
         try:
             async with httpx.AsyncClient(transport=self._upstreams, timeout=KIBANA_TIMEOUT) as client:

@@ -143,6 +143,7 @@ const S = {
   config: null, secrets: [], setup: null, draft: null, cfgErr: null, cfgMsg: null, opened: false,
   revealed: {}, editing: null, editValue: "", secErr: null,
   add: { name: "", purpose: "", environment: "collaudo", value: "" },
+  pm: { fields: [], err: null, msg: null },
   conn: null, connBusy: false, connErr: null, form: { psk: "", otp: "", password: "", code: "" }, changePw: false,
   hc: { loaded: false, busy: false, helper: false, clients: [], chosen: {}, err: null, output: null },
   gs: { step: null, busy: false, err: null, imported: null, manual: false, change: false, form: {} },
@@ -482,6 +483,106 @@ async function addSecret() {
   render();
 }
 const whenOrNever = t => t ? when(t) : "mai";
+// ---- Importa da Postman: collection and environment files are read here, in the browser, and neither sent nor kept;
+// only the ticked values go to the Desk, each as a secret with its name and environment. ----
+const PM_SECRET = /secret|password|pwd|token|api[-_]?key|assertion|jwt|authorization|cookie/i;  // as postman.ps1 of tim-access
+const pmName = (...parts) => parts.filter(Boolean).join("_").toUpperCase().replace(/[^A-Z0-9_.-]+/g, "_")
+  .replace(/_+/g, "_").replace(/^_|_$/g, "").slice(0, 64);
+// A value that is only a Postman variable, or uses one, is not a secret to move.
+const pmValue = v => typeof v === "string" && v.trim() && !v.includes("{{") ? v : null;
+function pmFields(doc, file) {
+  const found = [];
+  const add = (where, key, value, name, environment) => { const v = pmValue(value);
+    if (v !== null) found.push({ where: `${file} › ${where}`, key, value: v, name, environment, on: false }); };
+  const pairs = (list, where, prefix, pick = k => PM_SECRET.test(k)) => (Array.isArray(list) ? list : [])
+    .forEach(p => p && !p.disabled && p.key && pick(p.key) && add(`${where} › ${p.key}`, p.key, p.value, pmName(p.key, prefix), "collaudo"));
+  const auth = (a, where, prefix) => a && a.type && pairs(a[a.type], `${where} › auth ${a.type}`, prefix,
+    k => PM_SECRET.test(k) || (a.type === "apikey" && k === "value"));
+  if (Array.isArray(doc.values)) {  // an environment
+    const environment = /prod|green/i.test(doc.name || file) ? "produzione" : "collaudo";
+    doc.values.forEach(p => p && p.enabled !== false && p.key && PM_SECRET.test(p.key)
+      && add(`${doc.name || "ambiente"} › ${p.key}`, p.key, p.value, pmName(p.key), environment));
+    return found;
+  }
+  if (!Array.isArray(doc.item)) return null;
+  pairs(doc.variable, "variabili", "");
+  auth(doc.auth, "collection", "");
+  const walk = (items, path) => items.forEach(i => {
+    const p = [...path, i.name || "?"], where = p.join(" / "), prefix = p.length > 1 ? p[p.length - 2] : p[0];
+    auth(i.auth, where, prefix);
+    if (Array.isArray(i.item)) return walk(i.item, p);
+    const q = i.request || {}, body = q.body || {};
+    pairs(q.header, where, prefix);
+    pairs(q.url && q.url.query, where, prefix);
+    pairs(body.urlencoded, where, prefix);
+    pairs((body.formdata || []).filter(f => f.type !== "file"), where, prefix);
+    if (body.mode === "raw" && body.raw) {
+      let raw; try { raw = JSON.parse(body.raw); } catch { raw = null; }
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) pairs(Object.entries(raw).map(([key, value]) => ({ key, value })), where, prefix);
+    }
+    auth(q.auth, where, prefix);
+  });
+  walk(doc.item, []);
+  return found;
+}
+async function pmImport(input) {
+  const files = [...input.files]; input.value = "";
+  if (!files.length) return;
+  const fields = [], skipped = [];
+  for (const file of files) {
+    let doc; try { doc = JSON.parse(await file.text()); } catch { doc = null; }
+    const found = doc && typeof doc === "object" ? pmFields(doc, file.name) : null;
+    if (found) fields.push(...found); else skipped.push(file.name);
+  }
+  // The same value in the same environment is one secret, wherever the files repeat it.
+  const seen = new Map();
+  for (const f of fields) {
+    const k = `${f.environment}|${f.value}`;
+    if (seen.has(k)) seen.get(k).also++; else seen.set(k, Object.assign(f, { also: 0 }));
+  }
+  S.pm = { fields: [...seen.values()], err: null,
+    msg: (seen.size ? "" : "Nessun campo segreto trovato. ") + (skipped.length ? `Non sono collection né ambienti Postman: ${skipped.join(", ")}.` : "") };
+  render();
+}
+async function pmSave() {
+  const chosen = S.pm.fields.filter(f => f.on);
+  if (!chosen.length) { S.pm.err = "Spunta almeno un campo da salvare"; return render(); }
+  const slots = chosen.map(f => `${f.name.trim()} (${f.environment})`), twice = slots.find((s, i) => slots.indexOf(s) !== i);
+  if (twice) { S.pm.err = `Due campi spuntati diventerebbero lo stesso segreto ${twice}: cambia il nome di uno`; return render(); }
+  S.pm.err = null;
+  let saved = 0;
+  try {
+    for (const f of chosen) {
+      const name = f.name.trim(), exists = S.secrets.some(s => s.name === name);
+      await api("PUT", `/api/secrets/${encodeURIComponent(name)}`,
+        { environment: f.environment, value: f.value, ...(exists ? {} : { purpose: `Da Postman: ${f.where}` }) });
+      S.pm.fields.splice(S.pm.fields.indexOf(f), 1); saved++;
+      await loadConfig(true);
+    }
+    S.pm = { fields: [], err: null, msg: `Salvati ${saved} segreti da Postman.` };
+  } catch (e) { S.pm.err = `${e.message}${saved ? ` (salvati i primi ${saved})` : ""}`; }
+  render();
+}
+function pmCard() {
+  const p = S.pm, envs = Object.keys(S.config.shared.environments);
+  const replaces = f => S.secrets.some(s => s.name === f.name.trim() && s.values.some(v => v.environment === f.environment && v.set));
+  return `<div class="secret"><div class="row"><div class="small grow" style="font-weight:600">Importa da Postman</div>
+      <button onclick="document.getElementById('pm-files').click()">Scegli i file…</button>
+      <input type="file" id="pm-files" accept=".json,application/json" multiple hidden onchange="pmImport(this)"></div>
+    <div class="small faint">Collection e ambienti esportati da Postman (v2.1): li legge questa pagina, nel browser, e non li tiene né li
+      manda al Desk. Spunta i campi segreti da spostare nel Desk, con nome e ambiente; poi l'agente li usa come <code>{{secret:NOME}}</code>.</div>
+    ${p.fields.map((f, i) => `<div class="row" style="flex-wrap:wrap;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
+      <input type="checkbox" ${f.on ? "checked" : ""} onchange="S.pm.fields[${i}].on=this.checked">
+      <span class="grow small" style="min-width:220px">${esc(f.where)}${f.also ? ` <span class="faint">(e altri ${f.also})</span>` : ""}
+        <div class="faint">${"•".repeat(Math.min(f.value.length, 12))} · ${f.value.length} caratteri${replaces(f) ? ` · <span class="warn">sostituisce il valore attuale</span>` : ""}</div></span>
+      <input id="pm-name-${i}" data-pm="${i}" value="${esc(f.name)}" style="max-width:260px" autocomplete="off">
+      <select onchange="S.pm.fields[${i}].environment=this.value;render()" style="max-width:140px">
+        ${envs.map(e => `<option ${f.environment === e ? "selected" : ""}>${e}</option>`).join("")}</select></div>`).join("")}
+    ${p.fields.length ? `<div class="row" style="margin-top:8px"><button class="primary" onclick="pmSave()">Salva i segreti spuntati</button>
+      <button class="ghost" onclick="S.pm={fields:[],err:null,msg:null};render()">Annulla</button></div>` : ""}
+    ${p.msg ? `<div class="small dim" style="margin-top:6px">${esc(p.msg)}</div>` : ""}
+    ${p.err ? `<div class="err">${esc(p.err)}</div>` : ""}</div>`;
+}
 function slotHtml(s, v) {
   const k = slotKey(s.name, v.environment), data = `data-name="${esc(s.name)}" data-environment="${esc(v.environment || "")}"`;
   const status = v.set ? `impostato il ${when(v.set_at)}` : v.missing ? `<span class="warn">da impostare</span>` : "non impostato";
@@ -515,6 +616,7 @@ function segreti() {
         <label class="field"><span class="small dim">Valore</span><input type="password" id="add-value" data-add="value" value="${esc(a.value)}" autocomplete="new-password"></label>
       </div>
       <button style="margin-top:8px" onclick="addSecret()">Aggiungi</button></div>
+    ${pmCard()}
     ${S.secErr ? `<div class="err">${esc(S.secErr)}</div>` : ""}
   </div>`;
 }
@@ -612,7 +714,7 @@ const GS_HELP = {
 };
 // The client step: what desk-clients.ps1 needs for git and kube.
 const GS_CLIENTS = ["shared.clients.gitlab", "shared.clients.kube_clusters"];
-// The Desk secret each Kibana step tests, as in guided_setup.py, with its label on the page.
+// The Desk secret each Kibana step tests, as KIBANA in desk_secrets.py, with its label on the page.
 const KIBANA = { kibana_collaudo: ["collaudo", "KIBANA_API_KEY", "API key"], kibana_produzione: ["produzione", "PASSWORD_TIM", "Password TIM"] };
 const gsSteps = () => S.setup ? S.setup.steps : [];
 const gsStep = name => gsSteps().find(s => s.name === name) || {};
@@ -953,6 +1055,7 @@ document.addEventListener("input", ev => {
   if (t.dataset.gs) { S.gs.form[t.dataset.gs] = t.value; return; }
   if (t.dataset.path) { S.draft[t.dataset.path] = t.value; return; }
   if (t.dataset.add) { S.add[t.dataset.add] = t.value; return; }
+  if (t.dataset.pm) { S.pm.fields[+t.dataset.pm].name = t.value; return; }
   if (t.id === "edit-value") { S.editValue = t.value; return; }
   if (!["q", "from", "to"].includes(t.id)) return;
   S[t.id] = t.value;

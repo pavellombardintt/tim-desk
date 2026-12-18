@@ -100,3 +100,24 @@ prefixes) with its Kibana host, the Desk started, both levels up, and `skills` s
    "offline: 2° livello giù: chiedi all'utente di ricollegarsi", at once.
 5. **Desk off**: with the Desk stopped, every script says "TIM Desk is off …" at once.
 6. **v1 untouched**: `~\.copilot\skills\evo-access` is as it was.
+
+## Desk secrets on the agent lane (issue #8)
+
+As above, with `KIBANA_API_KEY` set for collaudo.
+
+1. **Kibana credential**: `kib.ps1 -Path /api/status` answers 200 with no credential in the script; the secret shows
+   "ultimo uso". `http.ps1` to the same URL with `-Headers @{ Authorization = 'Basic eA==' }` still answers 200 and
+   the Registro has "Corsia agente: Authorization verso Kibana collaudo sostituito …". With a wrong key, the answer
+   is 401 and the secret shows "ultimo rifiuto".
+2. **Masks in Kibana**: `kib.ps1 -Es -Method POST -Path '<Apigee index>/_search'` on a transaction of a bot login:
+   `Evento.body_req` shows `client_secret=***` (or `{{secret:NAME}}` for a client secret saved in the Desk) and
+   `subject_token=***`; no secret value in the Registro.
+3. **Importa da Postman**: in Configurazione › Segreti › Importa da Postman, the collection and environments exported
+   from Postman list their secret fields with the value hidden; ticking the Mailbot `client_secret` with name
+   `CLIENT_SECRET_MAILBOT` and environment collaudo saves it ("Segreto CLIENT_SECRET_MAILBOT impostato per
+   collaudo"); nothing of the files stays in the Desk.
+4. **Placeholder**: the Mailbot token exchange with `http.ps1 -Form @{ client_secret = '{{secret:CLIENT_SECRET_MAILBOT}}'; … }`
+   gets a token; with a name that has no value, "blocked: {{secret:…}}: … non ha un valore per collaudo" and a
+   Registro row "segnaposto … senza valore per collaudo".
+5. **postman.ps1**: with the **Cartelle Postman** set, `postman.ps1 -Match Mailbot` lists the requests with
+   `client_secret = <set>`, and works with the 1st level down.

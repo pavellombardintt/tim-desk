@@ -69,9 +69,9 @@ def create_desk(
     """`upstreams` is the transport towards the TIM hosts, `proxied(proxy_url)` one through a corporate proxy;
     `own_hosts` the container's own names and addresses (found from its host name if not given)."""
     events = Events()
-    registro = Registro(clock, events)
-    registro.add(DESK, "Desk avviato")
     desk_secrets = DeskSecrets(secrets_dir, clock)
+    registro = Registro(clock, events, desk_secrets.mask)
+    registro.add(DESK, "Desk avviato")
     configuration = Configuration(config_dir)
     pac = CorporatePac(upstreams, clock)
     host_clients = HostClients(registro, clock)
@@ -103,8 +103,9 @@ def create_desk(
         page=RequestLog(page, "page"),
         agent_lane=RequestLog(
             AgentLane(
-                connection=connection, configuration=configuration, upstreams=upstreams, proxied=proxied,
-                registro=registro, clock=clock, own_hosts=own_hosts if own_hosts is not None else guard.own_hosts(),
+                connection=connection, configuration=configuration, desk_secrets=desk_secrets, upstreams=upstreams,
+                proxied=proxied, registro=registro, clock=clock,
+                own_hosts=own_hosts if own_hosts is not None else guard.own_hosts(),
             ),
             "agent lane",
         ),  # fmt: skip
