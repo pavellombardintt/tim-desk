@@ -38,6 +38,19 @@ button.primary { background: var(--accent-strong); border-color: var(--accent-st
 button.primary:hover:not(:disabled) { background: var(--accent); }
 button.ghost { background: transparent; border-color: transparent; color: var(--fg-dim); }
 button.ghost:hover { color: var(--fg); }
+button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+button.danger:hover:not(:disabled) { background: var(--danger); filter: brightness(1.1); }
+dialog.ask { padding: 0; width: min(440px, calc(100vw - 32px)); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  background: var(--bg-card); color: var(--fg); box-shadow: 0 24px 60px -20px rgba(0,0,0,.7); }
+dialog.ask[open] { animation: ask-in .14s ease-out; }
+dialog.ask::backdrop { background: rgba(5,8,18,.55); backdrop-filter: blur(3px); }
+@keyframes ask-in { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+dialog.ask form { padding: 20px 22px 16px; }
+dialog.ask h2 { font-size: 16px; margin: 0 0 6px; color: var(--fg-strong); }
+dialog.ask .body { color: var(--fg-dim); font-size: 13.5px; }
+dialog.ask .body ul { margin: 6px 0; padding-left: 20px; color: var(--fg); }
+dialog.ask .body p { margin: 6px 0 0; }
+dialog.ask .bar { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 input { font: inherit; background: var(--code-bg); color: var(--fg); border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm); padding: 8px 10px; width: 100%; }
 input:focus { outline: 2px solid var(--accent-border); border-color: var(--accent); }
@@ -136,6 +149,22 @@ const S = {
 };
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+// The Desk's confirmations, in the page and not the browser's: a title, what follows (HTML, escaped by the caller) and
+// the action's own word on its button; a destructive one starts on Annulla. Outside #app, so a render while it is open
+// leaves it alone. Resolves to a yes.
+function ask({ title, body = "", ok, danger = false }) {
+  return new Promise(resolve => {
+    const d = document.createElement("dialog");
+    d.className = "ask";
+    d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${body ? `<div class="body">${body}</div>` : ""}
+      <div class="bar"><button value="no" ${danger ? "autofocus" : ""}>Annulla</button><button value="yes" class="${danger ? "danger" : "primary"}" ${danger ? "" : "autofocus"}>${esc(ok)}</button></div></form>`;
+    d.addEventListener("click", ev => { if (ev.target === d) d.close(); });  // the backdrop
+    d.addEventListener("keydown", ev => { if (ev.key === "Escape") { ev.preventDefault(); d.close(); } });
+    d.addEventListener("close", () => { d.remove(); resolve(d.returnValue === "yes"); });
+    document.body.append(d);
+    d.showModal();
+  });
+}
 const hhmmss = t => new Date(t * 1000).toTimeString().slice(0, 8);
 const when = t => new Date(t * 1000).toLocaleString("it-IT");
 const dur = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
@@ -224,15 +253,22 @@ const gcloudWaits = () => { const down = ["level1", "level2"].find(k => S.conn.l
 function comeBack(ks) {
   const otps = ["level1", "level2"].filter(k => ks.includes(k) && S.conn.levels[k].state === "up").length;
   const parts = [otps && `${otps} OTP`, ks.includes("gcloud") && ["up", "expired"].includes(S.conn.levels.gcloud.state) && "un nuovo codice gcloud"].filter(Boolean);
-  return parts.length ? ` Per tornare: ${parts.join(" e ")}.` : "";
+  return parts.length ? `Per tornare: <b>${parts.join(" e ")}</b>.` : "";
 }
 const CLOSE_ASK = {
-  level1: () => `Scollegare il 1° livello?${S.conn.levels.level2.state === "up" ? " Chiude anche il 2°." : ""}${comeBack(["level1", "level2"])}`,
-  level2: () => `Scollegare il 2° livello?${comeBack(["level2"])}`,
-  gcloud: () => `Fare il logout di gcloud?${comeBack(["gcloud"])}`,
+  level1: () => ({ title: "Scollegare il 1° livello?", ok: "Scollega",
+    body: (S.conn.levels.level2.state === "up" ? "Chiude anche il 2° livello, che passa dal 1°. " : "") + comeBack(["level1", "level2"]) }),
+  level2: () => ({ title: "Scollegare il 2° livello?", ok: "Scollega", body: comeBack(["level2"]) }),
+  gcloud: () => ({ title: "Fare il logout di gcloud?", ok: "Logout",
+    body: (S.conn.levels.level1.state === "up" ? "Google revoca il login" : "Senza il 1° livello Google non si raggiunge: le credenziali si cancellano solo nel Desk")
+      + "; kubectl e Lens restano senza token. " + comeBack(["gcloud"]) }),
 };
-const closeStep = k => { if (confirm(CLOSE_ASK[k]())) connAction("close", { step: k }); };
-const closeAll = () => { if (confirm(`Scollegare tutto? Logout di gcloud, poi il 2° e il 1° livello.${comeBack(["level1", "level2", "gcloud"])}`)) connAction("close"); };
+const closeStep = async k => { if (await ask({ ...CLOSE_ASK[k](), danger: true })) connAction("close", { step: k }); };
+const closeAll = async () => {
+  const yes = await ask({ title: "Scollegare tutto?", ok: "Scollega tutto", danger: true,
+    body: `Logout di gcloud, poi il 2° e il 1° livello; il Desk resta acceso. ${comeBack(["level1", "level2", "gcloud"])}` });
+  if (yes) connAction("close");
+};
 async function loadConnection() {
   try { S.conn = await api("GET", "/api/connection"); } catch (e) { S.connErr = e.message; }
 }
@@ -359,7 +395,8 @@ async function importShared(input) {
     let doc;
     try { doc = JSON.parse(await file.text()); } catch { throw new Error("Il file non è JSON"); }
     const filled = S.config.fields.some(f => f.path.startsWith("shared.") && String(getPath(S.config, f.path) || ""));
-    if (filled && !confirm("Sostituire la configurazione condivisa con quella del file? La parte personale resta com'è.")) return;
+    if (filled && !await ask({ title: "Sostituire la configurazione condivisa?", ok: "Sostituisci",
+      body: `Prende quella del file <b>${esc(file.name)}</b>. La parte personale resta com'è.` })) return;
     await api("POST", "/api/config/import", doc);
     S.cfgMsg = "Configurazione condivisa importata.";
     await loadConfig();
@@ -424,7 +461,8 @@ async function saveEdit(b) {
 }
 async function deleteSecret(b) {
   const { name, environment } = b.dataset;
-  if (!confirm(`Cancellare ${name}${environment ? ` per ${environment}` : ""}?`)) return;
+  if (!await ask({ title: `Cancellare ${name}${environment ? ` per ${environment}` : ""}?`, ok: "Cancella", danger: true,
+    body: "Il valore non si recupera: per riaverlo va scritto di nuovo." })) return;
   S.secErr = null;
   try {
     await api("DELETE", `/api/secrets/${encodeURIComponent(name)}${environment ? `?environment=${encodeURIComponent(environment)}` : ""}`);
@@ -491,7 +529,8 @@ async function loadClients() {
 async function hostClients(action) {
   const chosen = S.hc.clients.filter(c => S.hc.chosen[c.name] && (action === "add" ? c.can_add : c.installed));
   if (!chosen.length) { S.hc.err = action === "add" ? "Spunta almeno un client da configurare" : "Spunta almeno un client configurato"; return render(); }
-  if (action === "remove" && !confirm(`Rimuovo da questo PC:\n\n${chosen.map(c => "- " + c.label).join("\n")}\n\nConfigurazione, log e segreti restano.`)) return;
+  if (action === "remove" && !await ask({ title: "Rimuovere da questo PC?", ok: "Rimuovi", danger: true,
+    body: `<ul>${chosen.map(c => `<li>${esc(c.label)}</li>`).join("")}</ul><p>Configurazione, log e segreti restano.</p>` })) return;
   Object.assign(S.hc, { busy: true, err: null, output: null }); render();
   try {
     // In the guided setup the step's fields are saved first: git and the browser profiles read the saved configuration.
@@ -545,7 +584,8 @@ const configurazione = () => `<h1>Configurazione</h1>
     ${S.err ? `<div class="err">${esc(S.err)}</div>` : ""}
   </div></div>`;
 async function regenerate() {
-  if (!confirm("Rigenerare la chiave della pagina? Gli altri browser aperti perderanno l'accesso.")) return;
+  if (!await ask({ title: "Rigenerare la chiave della pagina?", ok: "Rigenera", danger: true,
+    body: "Gli altri browser aperti perderanno l'accesso e andranno riaperti da <b>Apri TIM Desk</b>; questo resta dentro." })) return;
   S.err = null;
   const r = await fetch("/api/page-key/regenerate", { method: "POST" }).catch(() => null);
   if (r && r.ok) S.regenerated = true; else S.err = "Rigenera non riuscita" + (r ? ` (${r.status})` : ": Desk non raggiungibile");
