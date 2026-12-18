@@ -116,8 +116,9 @@ As above, with `KIBANA_API_KEY` set for collaudo.
    from Postman list their secret fields with the value hidden; ticking the Mailbot `client_secret` with name
    `CLIENT_SECRET_MAILBOT` and environment collaudo saves it ("Segreto CLIENT_SECRET_MAILBOT impostato per
    collaudo"); nothing of the files stays in the Desk.
-4. **Placeholder**: the Mailbot token exchange with `http.ps1 -Form @{ client_secret = '{{secret:CLIENT_SECRET_MAILBOT}}'; … }`
-   gets a token; with a name that has no value, "blocked: {{secret:…}}: … non ha un valore per collaudo" and a
+4. **Placeholder**: the Mailbot *Client Credentials* request with
+   `http.ps1 -Method POST -Form @{ client_secret = '{{secret:<its secret>}}'; … }` answers 200 with
+   `"access_token":"***"`; with a name that has no value, "blocked: {{secret:…}}: … non ha un valore per collaudo" and a
    Registro row "segnaposto … senza valore per collaudo".
 5. **postman.ps1**: with the **Cartelle Postman** set, `postman.ps1 -Match Mailbot` lists the requests with
    `client_secret = <set>`, and works with the 1st level down.

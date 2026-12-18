@@ -356,7 +356,9 @@ never the values. The prototype's `desk.env` is gone: its values are this config
   goes through the masks: any value of a saved secret, in any environment and network secrets included, as it is,
   percent-encoded (either case of hex) or inside a JSON string, becomes `{{secret:NAME}}`; a value under `client_secret`,
   `subject_token`, `access_token`, `refresh_token`, `id_token`, `password`, `consumerSecret` or `assertion` (in
-  any JSON shape, escaped or not, or in a form body or query) becomes `***`, as v1's `kib.ps1` did.
+  any JSON shape, escaped or not, or in a form body or query) becomes `***`, as v1's `kib.ps1` did. Tokens in the
+  services' answers are masked too, so the agent cannot chain a login of several steps: until login sequences come,
+  the user runs them.
 
 The skill **`tim-access`** (`skills/tim-access`, installed by `desk-clients.ps1` › `skills`) gives the agent
 `http.ps1`, `kib.ps1` and `status.ps1` with the names, parameters and outputs of the `evo-access` (v1) scripts,

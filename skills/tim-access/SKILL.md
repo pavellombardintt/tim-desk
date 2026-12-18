@@ -25,11 +25,15 @@ in the user's configuration: no script can bypass them.
 - Never send an `Authorization` to Kibana: its credential is the Desk's business (the Desk replaces one you send, and
   notes it in its Registro).
 - **Secrets stay in the Desk.** Where a secret goes (a client secret, …), write `{{secret:NAME}}`: in the URL, a
-  header or the body (also percent-encoded, as `-Form` sends it); never to Kibana, where it is refused. The Desk fills in the value of the environment of
-  the destination host; a secret with no value there is `blocked` with the reason: ask the user to set it
-  (TIM Desk › Configurazione › Segreti, or **Importa da Postman** there). Never ask for a secret in chat, never write
-  one in a file. Answers come back masked: a saved secret as `{{secret:NAME}}`, a value under `client_secret`,
-  `subject_token`, `access_token`, `password`, … as `***`.
+  header or the body (also percent-encoded, as `-Form` sends it); never to Kibana, where it is refused. The Desk
+  fills in the value of the environment of the destination host; a secret with no value there is `blocked` with the
+  reason: ask the user to set it (TIM Desk › Configurazione › Segreti, or **Importa da Postman** there). Never ask
+  for a secret in chat, never write one in a file. Answers come back masked: a saved secret as `{{secret:NAME}}`, a
+  value under `client_secret`, `subject_token`, `access_token`, `password`, … as `***`.
+- **Tokens come back as `***`**, so a login of several steps (a token exchange that wants the first `access_token`)
+  cannot be chained: when a task needs a token, ask the user to log in and give the call to them.
+- **Read Postman exports only with `postman.ps1`**, never by opening their JSON files: it shows the shape of each
+  call (method, URL, headers, body) with the secrets masked.
 
 ## Scripts (`scripts/`)
 
