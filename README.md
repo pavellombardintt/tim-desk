@@ -322,7 +322,11 @@ never the values. The prototype's `desk.env` is gone: its values are this config
 - The guard, in order: a loopback or container destination (`localhost`, `127.*` in any spelling, `::1`, `0.0.0.0`,
   `host.containers.internal`, the container's own name and addresses) is denied on any port, before any other rule;
   only `https://` passes; a host of
-  **produzione** (its hosts or its Kibana) needs a confirmation, reads included; on the **Kibana of collaudo**, reads
+  **produzione** (its hosts or its Kibana) needs a confirmation, reads included; on the **Kibana of produzione** the
+  reads are only the Discover APIs (`/internal/search/…`, `/internal/bsearch`,
+  `/internal/data_views/_fields_for_wildcard`, `/internal/index-pattern-management/resolve_index/…`, also under
+  `/s/<space>`, as `GET` or `POST`), anything else there counts as a write: the confirmation says which; on the
+  **Kibana of collaudo**, reads
   pass (`GET`/`HEAD`, and through `/api/console/proxy` Elasticsearch `GET`/`HEAD` and `_search`, `_msearch`,
   `_count`, `_field_caps` as the last segment of the path, also as `POST`) and writes need a confirmation; the
   **hosts of collaudo** pass on their path prefix, another path on them (or one with `..`, `..;`, `%2e`, `%2f`,
@@ -330,8 +334,12 @@ never the values. The prototype's `desk.env` is gone: its values are this config
   **Host** field of an environment takes one host per line: a name, `*` for any part of one label
   (`wf-*-evo.esempio.it`), `.esempio.it` for every name under it, then optionally the allowed path prefix
   (`api.esempio.it/cbe/wf/`); with no prefix every path passes.
-- Until the Desk asks for confirmations (issue #9), what needs one is denied with "… serve una conferma dell'utente,
-  e la corsia agente non le chiede ancora".
+- **Confirmations**: a request the guard holds stays open while it waits for the user's answer in the page's
+  **Conferme** section, the only place with Sì and No: **Sì** sends it (`confirmed`, with the host's real answer),
+  **No** refuses it (`refused`), 2 minutes with no answer refuse it (`expired`); an agent that hangs up first
+  withdraws it. A level down is checked before asking (`offline` at once) and again after Sì: a Sì given while the
+  level is down ends as `offline`. Secrets and the Kibana credential are checked before asking too, so a request
+  that cannot leave is never put to the user.
 - A host of a level that is down (by the levels' domains and networks, as on the user lane) is refused at once with
   `offline` and "2° livello giù: chiedi all'utente di ricollegarsi" (or 1°).
 - Every answer carries `X-Desk-Verdict` (`allow`, `confirmed`, `deny`, `refused`, `expired`, `offline`); the Desk's
@@ -365,6 +373,27 @@ The skill **`tim-access`** (`skills/tim-access`, installed by `desk-clients.ps1`
 talking HTTP to `8480` only, with one error per verdict and no retries, and `postman.ps1`, which reads a Postman
 export on the host (the **Cartelle Postman** of the configuration, or `-Folder`) with no network and secrets masked;
 its `SKILL.md` states the agent's rules. The v1 skill is untouched.
+
+## Conferme
+
+The page's Conferme section, with the number of requests waiting next to it in the navigation.
+
+- Each request waiting shows a readable sentence ("L'agente vuole scrivere su Kibana collaudo"), the technical line
+  (method and URL as the agent sent them), **Sì** and **No**, **dettagli** on request and a 2-minute bar going from
+  green to red. Every other section shows only a notice (one request: its sentence, technical line and expiry;
+  several: "N richieste dell'agente aspettano la tua conferma" and the first expiry) with **Vai alle conferme**:
+  nothing is answered outside Conferme.
+- **Decise**: the closed ones, newest first, as rows that open on when they were asked and how they closed (Sì, No,
+  scaduta senza risposta, ritirata dall'agente), the outcome for the agent (verdict, status, reason) and the whole
+  request: method, URL, headers (those sent on; `Authorization` and `Cookie` as their scheme and `***`), the guard's
+  rule and reason, the body (up to 64 KB) and the caller (its `User-Agent`), all through the masks. The Desk keeps
+  the last 200, until it stops.
+- `#/conferme/<id>` opens on one confirmation; on one already closed the page says so, on one the Desk does not know
+  (from before a restart) too.
+- `GET /api/confirmations` gives `{now, pending, decided}`, `GET /api/confirmations/<id>` one of them,
+  `POST /api/confirmations/<id>` with `{"answer": "yes" | "no"}` answers it (`409` with the confirmation when it is
+  closed already). The page's stream carries `pending`, `resolved` and `settled` (the agent got its answer), each with
+  the whole confirmation.
 
 ## User lane
 

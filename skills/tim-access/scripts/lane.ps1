@@ -22,6 +22,8 @@ function Invoke-DeskLane {
     $req.Timeout = $script:LaneTimeoutMs
     $req.ReadWriteTimeout = $script:LaneTimeoutMs
     $req.AllowAutoRedirect = $false
+    # Shown to the user as the caller of a request waiting for a confirmation; a 'User-Agent' header replaces it.
+    $req.UserAgent = "tim-access/$(Split-Path -Leaf $MyInvocation.PSCommandPath)"
     foreach ($h in $Headers.GetEnumerator()) {
         switch ($h.Key) {
             'Accept' { $req.Accept = $h.Value }

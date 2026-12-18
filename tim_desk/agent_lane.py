@@ -1,9 +1,10 @@
 """The agent lane (8480): the only way into the TIM network for the coding agent.
 
-- `/https://host/path?query`: the request, as the agent sent it, to that host, once the guard allows it and the level
-  the host needs is up, with each {{secret:NAME}} filled in with the value of the host's environment and, to a
-  Kibana, that environment's credential in place of any `Authorization`. It leaves as the user lane's requests do:
-  through the exits of the corporate PAC in order, DIRECT as the last; no redirects followed.
+- `/https://host/path?query`: the request, as the agent sent it, to that host, once the guard allows it (or the user
+  confirms it in Conferme) and the level the host needs is up, with each {{secret:NAME}} filled in with the value of
+  the host's environment and, to a Kibana, that environment's credential in place of any `Authorization`. It leaves
+  as the user lane's requests do: through the exits of the corporate PAC in order, DIRECT as the last; no redirects
+  followed. A request that waits for a confirmation stays open; the agent hanging up withdraws it.
 - `GET /status`: the container, the 1st and 2nd level, the gcloud login (asked to gcloud, so that an expired one
   shows) and the hosts of the environments.
 
@@ -12,6 +13,7 @@ Every answer carries `X-Desk-Verdict` and goes through the Desk secrets' masks; 
 agent's scripts and tools use it: a request from a web page (an `Origin`, or a host name other than loopback's) is
 refused."""
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 
@@ -19,6 +21,7 @@ import httpx
 from starlette.requests import Request
 
 from tim_desk.configuration import ENVIRONMENTS, environment_of, kibana_of
+from tim_desk.confirmations import CONFIRMED, EXPIRED, REFUSED, WITHDRAWN
 from tim_desk.connection import LEVEL_LABELS, LEVELS
 from tim_desk.desk_secrets import SecretError, fill, placeholders
 from tim_desk.guard import ALLOW, CONFIRM, DENY, decide
@@ -38,7 +41,12 @@ _DROPPED = {
 }  # fmt: skip
 # The body comes back as httpx gives it, decoded and whole.
 _DROPPED_BACK = {"connection", "keep-alive", "transfer-encoding", "content-length", "content-encoding", "trailer"}
-NEEDS_CONFIRMATION = "{reason}: serve una conferma dell'utente, e la corsia agente non le chiede ancora"
+# Shown in a confirmation's details with the scheme only: a credential the Desk does not know could be in them.
+_HIDDEN = {"authorization", "proxy-authorization", "cookie"}
+DETAILS_BODY = 64 * 1024  # characters of the body a confirmation shows
+REFUSED_REASON = "{reason}: l'utente ha risposto No"
+EXPIRED_REASON = "{reason}: nessuna risposta dell'utente in 2 minuti"
+WITHDRAWN_REASON = "{reason}: la richiesta è stata ritirata prima di una risposta"
 
 
 @dataclass
@@ -49,13 +57,17 @@ class _Answer:
     headers: list = field(default_factory=list)
     reason: str | None = None  # of a refusal or a host not reached, for the Registro
     rule: str | None = None  # of the guard
+    confirmation: dict | None = None  # the one the request waited for
 
 
 class AgentLane:
-    def __init__(self, *, connection, configuration, desk_secrets, upstreams, proxied, registro, clock, own_hosts):
+    def __init__(
+        self, *, connection, configuration, desk_secrets, confirmations, upstreams, proxied, registro, clock, own_hosts
+    ):
         self._connection = connection
         self._configuration = configuration
         self._secrets = desk_secrets
+        self._confirmations = confirmations
         self._upstreams = upstreams
         self._proxied = proxied  # proxy URL -> transport through that corporate proxy
         self._via = {}
@@ -81,7 +93,7 @@ class AgentLane:
             answer = _Answer(200, ALLOW, *_json(await self._status()))
         elif target.lower().startswith(("/https://", "/http://")):
             target = target[1:]
-            answer = await self._forward(request.method, request.headers, sent, target)
+            answer = await self._forward(request.method, request.headers, sent, target, receive)
         else:
             answer = _refusal(DENY, "la corsia agente conosce /https://… e /status", status=404)
         mask = self._secrets.mask
@@ -94,20 +106,22 @@ class AgentLane:
         })  # fmt: skip
         await send({"type": "http.response.body", "body": body})
         self._record(scope["method"], target, answer, started)
+        if answer.confirmation is not None:
+            reason = answer.reason and self._secrets.mask(answer.reason)
+            self._confirmations.settle(answer.confirmation, answer.verdict, answer.status, reason)
 
-    async def _forward(self, method, received_headers, body, url):
+    async def _forward(self, method, received_headers, body, url, receive):
         doc = self._configuration.read()
         decision = decide(method, url, doc["shared"], self._own)
         if decision.decision == DENY:
             return _refusal(DENY, decision.reason, rule=decision.rule)
-        if decision.decision == CONFIRM:
-            return _refusal(DENY, NEEDS_CONFIRMATION.format(reason=decision.reason), rule=decision.rule)
+        sent_url, sent_headers, sent_body = url, received_headers.raw, body
         host = httpx.URL(url).host
         if level := self._connection.down_level_for(host):
-            reason = f"{LEVEL_LABELS[level]} giù: chiedi all'utente di ricollegarsi"
-            return _refusal(OFFLINE, reason, rule=decision.rule)
+            return _offline(level, decision)
         headers = [(k, v) for k, v in received_headers.raw if k.decode("latin-1").lower() not in _DROPPED]
         kibana = kibana_of(host, doc["shared"])
+        values, environment = {}, None
         if names := placeholders(url.encode("latin-1"), body, *(v for _, v in headers)):
             # A search script could give a value back changed, past the masks; Kibana needs none of them anyway.
             if kibana is not None:
@@ -117,7 +131,6 @@ class AgentLane:
             if environment is None:
                 reason = f"{host} non è in nessun ambiente: i segnaposto {{{{secret:…}}}} non hanno un valore"
                 return _refusal(DENY, reason, rule=decision.rule)
-            values = {}
             for name in names:
                 try:
                     values[name] = self._secrets.reveal(name, environment)
@@ -126,17 +139,30 @@ class AgentLane:
                         DESK, f"Corsia agente: segnaposto {{{{secret:{name}}}}} senza valore per {environment}"
                     )
                     return _refusal(DENY, f"{{{{secret:{name}}}}}: {e}", rule=decision.rule)
-            for name in values:
-                self._secrets.mark_used(name, environment)
-            url = fill(url.encode("latin-1"), values, encoded=True).decode("latin-1")
-            headers = [(k, fill(v, values)) for k, v in headers]
-            body = fill(body, values)
         if kibana is not None:
             try:
                 secret, authorization = self._secrets.kibana_authorization(kibana, doc["personal"]["matricola"])
             except SecretError as e:
                 reason = f"Kibana {kibana} senza il suo segreto ({e}): chiedi all'utente di completare la Configurazione"
                 return _refusal(DENY, reason, rule=decision.rule)
+        verdict, confirmation = ALLOW, None
+        if decision.decision == CONFIRM:
+            details = self._details(method, sent_url, sent_headers, sent_body, decision)
+            confirmation = await self._confirm(decision, sent_url, method, details, receive)
+            if confirmation["closed"] != CONFIRMED:
+                reason = _CLOSED_REASONS[confirmation["closed"]].format(reason=decision.reason)
+                return _refusal(confirmation["closed"], reason, rule=decision.rule, confirmation=confirmation)
+            # The level may have dropped while the user decided: a Sì never sends into a dead tunnel.
+            if level := self._connection.down_level_for(host):
+                return _offline(level, decision, confirmation)
+            verdict = CONFIRMED
+        if values:
+            for name in values:
+                self._secrets.mark_used(name, environment)
+            url = fill(url.encode("latin-1"), values, encoded=True).decode("latin-1")
+            headers = [(k, fill(v, values)) for k, v in headers]
+            body = fill(body, values)
+        if kibana is not None:
             if any(k.lower() == b"authorization" for k, _ in headers):
                 self._registro.add(DESK, f"Corsia agente: Authorization verso Kibana {kibana} sostituito con {secret}")
                 headers = [(k, v) for k, v in headers if k.lower() != b"authorization"]
@@ -161,10 +187,45 @@ class AgentLane:
             if kibana is not None:
                 mark = self._secrets.mark_rejected if response.status_code == 401 else self._secrets.mark_used
                 mark(secret, kibana)
-            return _Answer(response.status_code, ALLOW, content, back, rule=decision.rule)
+            return _Answer(response.status_code, verdict, content, back, rule=decision.rule, confirmation=confirmation)
         reason = f"{host} non raggiungibile ({'; '.join(errors)})"
         headers = [(b"content-type", b"text/plain; charset=utf-8"), (UNREACHABLE.encode(), b"1")]
-        return _Answer(502, ALLOW, f"TIM Desk: {reason}\n".encode(), headers, reason, decision.rule)
+        return _Answer(502, verdict, f"TIM Desk: {reason}\n".encode(), headers, reason, decision.rule, confirmation)
+
+    async def _confirm(self, decision, url, method, details, receive):
+        """The confirmation once closed: by the user's answer, by its expiry, or withdrawn when the agent hangs up."""
+        technical = self._secrets.mask(f"{method} {url}")
+        c = self._confirmations.open(sentence=decision.sentence, technical=technical, request=details)
+        waiting = asyncio.ensure_future(self._confirmations.wait(c))
+        gone = asyncio.ensure_future(_hung_up(receive))
+        try:
+            await asyncio.wait({waiting, gone}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            gone.cancel()
+            if not waiting.done():
+                waiting.cancel()
+                await asyncio.gather(waiting, return_exceptions=True)
+        return c
+
+    def _details(self, method, url, headers, body, decision):
+        """The request as the agent sent it, for the confirmation's details: masked as an answer to the agent is."""
+        mask = self._secrets.mask
+        shown = []
+        for k, v in headers:
+            name, value = k.decode("latin-1"), v.decode("latin-1")
+            if name.lower() in _DROPPED:
+                continue  # not sent on
+            if name.lower() in _HIDDEN:
+                scheme = value.split(" ", 1)[0] if " " in value else ""
+                value = f"{scheme} ***".strip()
+            shown.append([name, mask(value)])
+        text = body.decode("utf-8", "replace")
+        caller = next((v for k, v in shown if k.lower() == "user-agent"), None)
+        return {
+            "method": method, "url": mask(url), "headers": shown, "body": mask(text[:DETAILS_BODY]),
+            "body_cut": len(text) > DETAILS_BODY, "rule": decision.rule, "guard": mask(decision.reason),
+            "caller": caller or "senza User-Agent",
+        }  # fmt: skip
 
     def _transport(self, exit_):
         if exit_ is None:
@@ -215,8 +276,22 @@ def _json(body):
     return json.dumps(body, ensure_ascii=False).encode(), [(b"content-type", b"application/json")]
 
 
-def _refusal(verdict, reason, status=403, rule=None):
-    return _Answer(status, verdict, *_json({"verdict": verdict, "reason": reason}), reason, rule)
+def _refusal(verdict, reason, status=403, rule=None, confirmation=None):
+    return _Answer(status, verdict, *_json({"verdict": verdict, "reason": reason}), reason, rule, confirmation)
+
+
+def _offline(level, decision, confirmation=None):
+    reason = f"{LEVEL_LABELS[level]} giù: chiedi all'utente di ricollegarsi"
+    return _refusal(OFFLINE, reason, rule=decision.rule, confirmation=confirmation)
+
+
+_CLOSED_REASONS = {REFUSED: REFUSED_REASON, EXPIRED: EXPIRED_REASON, WITHDRAWN: WITHDRAWN_REASON}
+
+
+async def _hung_up(receive):
+    """Returns once the client has gone: what follows the body read is its disconnection."""
+    while (await receive())["type"] != "http.disconnect":
+        pass
 
 
 def _label(exit_):

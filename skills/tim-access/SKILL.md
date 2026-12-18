@@ -18,8 +18,11 @@ in the user's configuration: no script can bypass them.
   that the task truly needs is a question for the user; the hosts the guard knows change only in their
   Configurazione.
 - The guard holds Kibana and Elasticsearch writes and every request to produzione (green) for the user's confirmation:
-  until TIM Desk asks for confirmations, it answers them "serve una conferma …". Ask the user in chat first; never
-  send green requests on your own.
+  the request stays open until the user answers in TIM Desk › Conferme (at most 2 minutes), then comes back with the
+  real answer or with the refusal. Ask the user in chat first, and tell them to look at Conferme when you send it;
+  never send green requests on your own. On green Kibana only the Discover APIs count as reads (`POST
+  /internal/search/es` with `x-elastic-internal-origin: kibana` and `elastic-api-version: 1`): reach it with
+  `http.ps1` and its full URL, `kib.ps1` is collaudo only.
 - Give each live evo request a recognisable `transactionid` (e.g. `COPILOT-<topic>-<n>`) so it is easy to find in
   Kibana.
 - Never send an `Authorization` to Kibana: its credential is the Desk's business (the Desk replaces one you send, and
@@ -54,7 +57,7 @@ Every answer of the Desk carries `X-Desk-Verdict`; the scripts turn each refusal
 | Error | Means | Do |
 | --- | --- | --- |
 | `TIM Desk is off …` | nothing answers on `127.0.0.1:8480` | ask the user to start TIM Desk |
-| `blocked: <reason>` | the guard denies it (unknown host, path not allowed, loopback, a confirmation not available yet), or a `{{secret:NAME}}` or the Kibana credential has no value | tell the user; never work around it |
+| `blocked: <reason>` | the guard denies it (unknown host, path not allowed, loopback), or a `{{secret:NAME}}` or the Kibana credential has no value | tell the user; never work around it |
 | `refused by the user: …` | the user said no to the confirmation | stop |
 | `no confirmation within 2 minutes: …` | nobody answered the confirmation | tell the user |
 | `offline: 2° livello giù: chiedi all'utente di ricollegarsi` (or 1°) | the level the host needs is down | ask the user to reconnect it (TIM Desk › Collegamento) |

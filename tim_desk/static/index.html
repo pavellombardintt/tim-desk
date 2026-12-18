@@ -120,6 +120,19 @@ nav .badge { margin-left: auto; font-size: 11px; font-weight: 700; color: #fff; 
 .setup ul { margin: 6px 0; padding-left: 20px; }
 .kv { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 4px 12px; font-size: 13px; margin-top: 8px; }
 .kv code { overflow-wrap: anywhere; }
+.cf { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.cf:last-child { border-bottom: 0; }
+.cf.focus { box-shadow: inset 3px 0 0 var(--accent); }
+.cf .sentence { font-weight: 600; font-size: 14.5px; color: var(--fg-strong); }
+.cf .tech { font-family: var(--mono); font-size: 12px; color: var(--fg-dim); overflow-wrap: anywhere; margin-top: 2px; }
+.cf-bar { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; margin: 10px 0 8px; }
+.cf-bar i { display: block; height: 100%; border-radius: 999px; transition: width 1s linear, background 1s linear; }
+details.cf summary { cursor: pointer; list-style: none; display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; }
+details.cf summary::-webkit-details-marker { display: none; }
+details.cf[open] summary { margin-bottom: 8px; }
+.cf pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px;
+  margin: 4px 0 0; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; }
+.outcome.confirmed { color: var(--ok); } .outcome.refused, .outcome.expired, .outcome.withdrawn { color: var(--danger); }
 </style>
 </head>
 <body>
@@ -147,6 +160,8 @@ const S = {
   conn: null, connBusy: false, connErr: null, form: { psk: "", otp: "", password: "", code: "" }, changePw: false,
   hc: { loaded: false, busy: false, helper: false, clients: [], chosen: {}, err: null, output: null },
   gs: { step: null, busy: false, err: null, imported: null, manual: false, change: false, form: {} },
+  // The confirmations by id, the Desk's clock minus this browser's, the decided rows open, the one being answered.
+  cf: { items: {}, skew: 0, open: {}, busy: null, err: null },
 };
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -349,8 +364,122 @@ const collegamento = () => {
 };
 
 // ---- the other sections ----
-const conferme = () => `<h1>Conferme</h1><div class="card dim empty" style="max-width:900px">Nessuna richiesta in attesa.
-  <div class="small faint">Le scritture e le chiamate a produzione dell'agente arrivano qui; senza risposta entro 2 minuti sono rifiutate.</div></div>`;
+// ---- Conferme: the only place where the agent's held requests are answered ----
+const deskNow = () => Date.now() / 1000 + S.cf.skew;
+const cfLeft = c => Math.max(0, c.expires_at - deskNow());
+const cfShare = c => cfLeft(c) / (c.expires_at - c.asked_at);
+const mmss = s => { s = Math.ceil(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+// From green with the whole time left to red at the end.
+const cfColor = share => `hsl(${Math.round(120 * Math.min(1, share))} 70% 45%)`;
+const cfPending = () => Object.values(S.cf.items).filter(c => !c.closed).sort((a, b) => a.expires_at - b.expires_at);
+const cfDecided = () => Object.values(S.cf.items).filter(c => c.closed).sort((a, b) => b.closed_at - a.closed_at);
+const cfRoute = () => +((location.hash.match(/^#\/conferme\/(\d+)/) || [])[1] || 0);
+const CLOSED = { confirmed: "Sì", refused: "No", expired: "scaduta senza risposta", withdrawn: "ritirata dall'agente" };
+// A confirmation as the Desk sends it, kept only when newer than the one the page has: the list and the stream may
+// arrive in either order.
+function cfKeep(c) {
+  const had = S.cf.items[c.id];
+  if (!had || had.rev < c.rev) S.cf.items[c.id] = c;
+}
+async function loadConfirmations() {
+  try {
+    const r = await api("GET", "/api/confirmations");
+    S.cf.skew = r.now - Date.now() / 1000;
+    [...r.pending, ...r.decided].forEach(cfKeep);
+  } catch (e) { S.cf.err = e.message; }
+}
+async function cfAnswer(id, yes) {
+  if (S.cf.busy) return;
+  S.cf.busy = id; S.cf.err = null; render();
+  const r = await fetch(`/api/confirmations/${id}`, { method: "POST", cache: "no-store",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer: yes ? "yes" : "no" }) }).catch(() => null);
+  const data = r ? await r.json().catch(() => ({})) : {};
+  if (data.confirmation) cfKeep(data.confirmation);
+  if (!r) S.cf.err = "Desk non raggiungibile";
+  else if (!r.ok) S.cf.err = data.error || `errore ${r.status}`;
+  // Answered here: "already closed" is for opening one that someone or the clock closed.
+  else if (cfRoute() === id) history.replaceState(null, "", "#/conferme");
+  S.cf.busy = null; render();
+}
+const cfExpiry = c => `scade fra <b data-left="${c.id}">${mmss(cfLeft(c))}</b> <span class="faint">(alle ${hhmmss(c.expires_at)})</span>`;
+function cfDetails(q) {
+  return `<div class="kv">
+    <span class="dim">Richiesta</span><code>${esc(q.method)} ${esc(q.url)}</code>
+    <span class="dim">Regola della guardia</span><span><code>${esc(q.rule)}</code> · ${esc(q.guard)}</span>
+    <span class="dim">Chiamante</span><code>${esc(q.caller)}</code>
+    <span class="dim">Header</span><pre>${q.headers.map(([k, v]) => `${esc(k)}: ${esc(v)}`).join("\n") || "—"}</pre>
+    <span class="dim">Corpo</span><pre>${esc(q.body) || "—"}${q.body_cut ? "\n… (troncato)" : ""}</pre>
+  </div>`;
+}
+function cfOutcome(c) {
+  const r = c.result;
+  if (!r) return c.closed === "confirmed" ? "in corso…" : "—";
+  return `<code>${esc(r.verdict)}</code> · ${r.status}${r.reason ? ` · ${esc(r.reason)}` : ""}`;
+}
+function cfPendingHtml(c) {
+  const share = cfShare(c), focus = cfRoute() === c.id, busy = S.cf.busy === c.id;
+  return `<div class="cf ${focus ? "focus" : ""}" id="cf-${c.id}">
+    <div class="sentence">${esc(c.sentence)}</div>
+    <div class="tech">${esc(c.technical)}</div>
+    <div class="cf-bar"><i data-bar="${c.id}" style="width:${100 * share}%;background:${cfColor(share)}"></i></div>
+    <div class="row"><button class="primary" onclick="cfAnswer(${c.id}, true)" ${S.cf.busy ? "disabled" : ""}>Sì</button>
+      <button class="danger" onclick="cfAnswer(${c.id}, false)" ${S.cf.busy ? "disabled" : ""}>No</button>
+      <span class="small dim grow">${busy ? "invio…" : cfExpiry(c)}</span>
+      <button class="ghost small" onclick="S.cf.open[${c.id}]=!S.cf.open[${c.id}];render()">${S.cf.open[c.id] ? "nascondi dettagli" : "dettagli"}</button></div>
+    ${S.cf.open[c.id] ? cfDetails(c.request) : ""}
+  </div>`;
+}
+function cfDecidedHtml(c) {
+  return `<details class="cf ${cfRoute() === c.id ? "focus" : ""}" id="cf-${c.id}" ${S.cf.open[c.id] ? "open" : ""} ontoggle="S.cf.open[${c.id}]=this.open">
+    <summary><span class="t mono faint">${hhmmss(c.asked_at)}</span>
+      <span><span style="font-weight:600">${esc(c.sentence)}</span><div class="tech">${esc(c.technical)}</div></span>
+      <span class="small outcome ${c.closed}">${CLOSED[c.closed] || esc(c.closed)}</span></summary>
+    <div class="kv" style="margin-top:0">
+      <span class="dim">Chiesta</span><span>${esc(when(c.asked_at))}</span>
+      <span class="dim">Chiusa</span><span>${esc(when(c.closed_at))}: ${CLOSED[c.closed] || esc(c.closed)}</span>
+      <span class="dim">Esito per l'agente</span><span>${cfOutcome(c)}</span>
+    </div>
+    ${cfDetails(c.request)}
+  </details>`;
+}
+function cfRouteNotice() {
+  const id = cfRoute(); if (!id) return "";
+  const c = S.cf.items[id];
+  if (!c) return S.container === "up" ? `<div class="notice" style="margin-bottom:12px">Il Desk non conosce questa conferma: è di prima di un riavvio, o non c'è mai stata.</div>` : "";
+  if (!c.closed) return "";
+  return `<div class="notice" style="margin-bottom:12px">Questa conferma è già chiusa: <b>${CLOSED[c.closed] || esc(c.closed)}</b> alle ${hhmmss(c.closed_at)}. È qui sotto, tra le decise.</div>`;
+}
+function conferme() {
+  const pending = cfPending(), decided = cfDecided();
+  return `<h1>Conferme</h1><div style="max-width:900px">
+    ${cfRouteNotice()}
+    ${S.cf.err ? `<div class="err" style="margin:0 0 12px">${esc(S.cf.err)}</div>` : ""}
+    ${pending.length ? `<div class="card">${pending.map(cfPendingHtml).join("")}</div>`
+      : `<div class="card dim empty">Nessuna richiesta in attesa.
+        <div class="small faint">Le scritture e le chiamate a produzione dell'agente arrivano qui; senza risposta entro 2 minuti sono rifiutate.</div></div>`}
+    ${decided.length ? `<h2 style="font-size:15px;margin:22px 0 8px">Decise</h2><div class="card">${decided.map(cfDecidedHtml).join("")}</div>` : ""}
+  </div>`;
+}
+// Elsewhere, only a notice that leads here: no Sì or No outside Conferme.
+function cfNotice() {
+  const pending = cfPending(); if (!pending.length) return "";
+  const first = pending[0];
+  const what = pending.length === 1
+    ? `<div class="sentence" style="font-weight:600">${esc(first.sentence)}</div><div class="tech mono small dim" style="overflow-wrap:anywhere">${esc(first.technical)}</div>`
+    : `<div style="font-weight:600">${pending.length} richieste dell'agente aspettano la tua conferma</div>`;
+  return `<div class="notice row" style="margin-bottom:14px;border-color:var(--warn);background:var(--warn-soft)">
+    <div class="grow">${what}<div class="small dim">${pending.length === 1 ? "" : "la prima "}${cfExpiry(first)}</div></div>
+    <a class="button" href="#/conferme/${first.id}">Vai alle conferme</a></div>`;
+}
+setInterval(() => {
+  for (const c of cfPending()) {
+    const left = cfLeft(c), share = cfShare(c);
+    document.querySelectorAll(`[data-left="${c.id}"]`).forEach(el => el.textContent = mmss(left));
+    const bar = document.querySelector(`[data-bar="${c.id}"]`);
+    if (bar) { bar.style.width = `${100 * share}%`; bar.style.background = cfColor(share); }
+  }
+}, 1000);
+
 const placeholder = title => `<h1>${title}</h1><p class="dim">Qui c'è solo il posto: la sezione arriva presto.</p>`;
 
 // ---- Configurazione ----
@@ -1030,18 +1159,19 @@ function render() {
   const active = document.activeElement, focus = active && active.id, caret = focus && active.selectionStart;
   if (page === "benvenuto") {
     // The guided setup takes the whole page: no navigation while it is open.
-    document.getElementById("app").innerHTML = `<main class="setup">${guided()}</main>`;
+    document.getElementById("app").innerHTML = `<main class="setup">${cfNotice()}${guided()}</main>`;
   } else {
   const body = { collegamento, conferme, registro, configurazione }[page] || (() => placeholder(known ? known[1] : "TIM Desk"));
+  const waiting = cfPending().length;
   document.getElementById("app").innerHTML = `
   <div class="shell">
     <nav>
       <div class="brand">TIM <b>Desk</b></div>
-      ${SECTIONS.map(([k, n, soon]) => `<a href="#/${k}" class="${page === k ? "sel" : ""}">${n}${soon ? `<span class="soon">presto</span>` : ""}${k === "collegamento" && S.conn && S.conn.step ? `<span class="badge" title="Collegamento aspetta un dato">!</span>` : ""}</a>`).join("")}
+      ${SECTIONS.map(([k, n, soon]) => `<a href="#/${k}" class="${page === k ? "sel" : ""}">${n}${soon ? `<span class="soon">presto</span>` : ""}${k === "collegamento" && S.conn && S.conn.step ? `<span class="badge" title="Collegamento aspetta un dato">!</span>` : ""}${k === "conferme" && waiting ? `<span class="badge" title="Richieste dell'agente in attesa">${waiting}</span>` : ""}</a>`).join("")}
       <div class="lights">${LIGHTS.map(([k, n]) => `<a href="#/collegamento" title="${esc(lightText(k).replace(/<[^>]+>/g, ""))}">
         <span class="dot ${lightState(k)}"></span><span class="grow">${n}</span></a>`).join("")}</div>
     </nav>
-    <main>${body()}</main>
+    <main>${page === "conferme" ? "" : cfNotice()}${body()}</main>
   </div>`;
   }
   renderRows();
@@ -1070,10 +1200,16 @@ document.addEventListener("keydown", ev => {
   }
 });
 addEventListener("hashchange", () => {
-  S.revealed = {}; S.editing = null;
+  S.revealed = {}; S.editing = null; S.cf.err = null;
   if (section() === "benvenuto" && !S.gs.step && S.setup) gsSet(S.setup.resume);
-  render(); section() === "registro" ? toBottom() : scrollTo(0, 0);
+  if (cfRoute()) S.cf.open[cfRoute()] = true;
+  render(); section() === "registro" ? toBottom() : cfScroll();
 });
+// Opened on one confirmation (from the notice or a notification): that one in view.
+function cfScroll() {
+  const el = cfRoute() && document.getElementById(`cf-${cfRoute()}`);
+  el ? el.scrollIntoView({ block: "center" }) : scrollTo(0, 0);
+}
 setInterval(() => document.querySelectorAll("[data-since]").forEach(el => el.textContent = dur(Date.now() / 1000 - +el.dataset.since)), 1000);
 
 // ---- the Desk's stream: a snapshot of the Registro at every (re)connection, then each new row ----
@@ -1081,13 +1217,25 @@ function connect() {
   const es = new EventSource("/api/stream");
   es.addEventListener("rows", async ev => {
     S.rows = JSON.parse(ev.data); S.container = "up";
-    await Promise.all([loadConfig(true), loadConnection()]);
+    // A (re)connection may be to a Desk started again: its confirmations start over, ids and all. What the stream
+    // brings while the list loads is kept.
+    S.cf.items = {};
+    await Promise.all([loadConfig(true), loadConnection(), loadConfirmations()]);
     // Every page open lands on the guided setup until it is completed, and again whenever mandatory data is
     // missing; Configura a mano leaves it for this visit.
     if (!S.opened && S.setup && S.setup.open) { gsSet(S.setup.resume); location.hash = "#/benvenuto"; }
+    const first = !S.opened;
     S.opened = true;
+    if (first && cfRoute()) S.cf.open[cfRoute()] = true;
     render();
     if (section() === "registro") toBottom();
+    else if (first) cfScroll();
+  });
+  for (const name of ["pending", "resolved", "settled"]) es.addEventListener(name, ev => {
+    cfKeep(JSON.parse(ev.data));
+    const follow = section() === "registro" && atBottom();
+    render();
+    if (follow) toBottom();
   });
   es.addEventListener("registro", ev => {
     const follow = section() === "registro" && atBottom();

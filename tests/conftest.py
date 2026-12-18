@@ -161,12 +161,27 @@ class FakeClock:
 
     def __init__(self, start=1_800_000_000.0):
         self.t = start
+        self._sleepers = []  # (until, future)
 
     def now(self):
         return self.t
 
     def advance(self, seconds):
         self.t += seconds
+        for until, woken in self._sleepers:
+            if until <= self.t and not woken.done():
+                woken.set_result(None)
+
+    async def sleep_until(self, when):
+        if when <= self.t:
+            return
+        woken = asyncio.get_running_loop().create_future()
+        sleeper = (when, woken)
+        self._sleepers.append(sleeper)
+        try:
+            await woken
+        finally:
+            self._sleepers.remove(sleeper)
 
 
 @dataclass
@@ -183,6 +198,7 @@ class Harness:
     secrets_dir: Path
     new_browser: Callable[[], httpx.AsyncClient]
     page_app: object
+    agent_lane_app: object  # for a client that hangs up, which httpx cannot play
     stop: Callable[[], Awaitable[None]]  # what __main__ does on SIGTERM, once the listeners are closed
     closing: Callable[[], None]  # what __main__ does on SIGTERM first: the long requests end, the listeners can close
     watch_gcloud: Callable[..., Awaitable[None]]  # the gcloud check __main__ runs every few minutes
@@ -313,6 +329,6 @@ async def desk(tmp_path, desk_config):
 
         yield Harness(
             levels, upstreams, network, clock, page, agent, user, _port(lane),
-            {port: _port(server) for port, server in forwards.items()}, tmp_path, new_browser, d.page, d.stop,
-            d.closing, d.watch_gcloud,
+            {port: _port(server) for port, server in forwards.items()}, tmp_path, new_browser, d.page, d.agent_lane,
+            d.stop, d.closing, d.watch_gcloud,
         )  # fmt: skip

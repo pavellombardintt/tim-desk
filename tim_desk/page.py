@@ -11,12 +11,15 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, R
 from starlette.routing import Route
 
 from tim_desk.configuration import FIELDS, ConfigError
+from tim_desk.confirmations import Closed
 from tim_desk.connection import Busy, StepError
 from tim_desk.desk_secrets import SecretError, per_environment
 from tim_desk.host_clients import NO_HELPER, HostError
 from tim_desk.registro import DESK
 
 LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard"
+ALREADY_CLOSED = "Questa conferma è già chiusa"
+NO_CONFIRMATION = "Il Desk non conosce questa conferma: è di prima di un riavvio, o non c'è mai stata"
 COOKIE = "tim-desk-page"
 COOKIE_MAX_AGE = 400 * 24 * 3600  # the longest a browser keeps a cookie: in practice, until Rigenera
 LINK_TTL = 60
@@ -64,7 +67,8 @@ class _OneTimeLinks:
 
 
 def create_page(
-    *, page_key, registro, events, desk_secrets, configuration, connection, guided_setup, host_clients, clock, origin
+    *, page_key, registro, events, desk_secrets, configuration, connection, confirmations, guided_setup, host_clients,
+    clock, origin,
 ):
     links = _OneTimeLinks(clock)
     page_html = resources.files("tim_desk").joinpath("static/index.html").read_text(encoding="utf-8")
@@ -192,6 +196,29 @@ def create_page(
     async def connection_read(request):
         return JSONResponse(connection.snapshot())
 
+    async def confirmations_list(request):
+        return JSONResponse(confirmations.snapshot())
+
+    async def confirmation_read(request):
+        try:
+            c = confirmations.get(request.path_params["id"])
+        except KeyError:
+            return JSONResponse({"error": NO_CONFIRMATION}, status_code=404)
+        return JSONResponse({"now": clock.now(), "confirmation": c})
+
+    async def confirmation_answer(request):
+        # Sì or No, from the Conferme section only: the page shows the buttons nowhere else.
+        answer = (await _json(request)).get("answer")
+        if answer not in ("yes", "no"):
+            return JSONResponse({"error": 'La risposta è "yes" o "no"'}, status_code=400)
+        try:
+            c = confirmations.answer(request.path_params["id"], answer == "yes")
+        except KeyError:
+            return JSONResponse({"error": NO_CONFIRMATION}, status_code=404)
+        except Closed as e:
+            return JSONResponse({"error": ALREADY_CLOSED, "confirmation": e.confirmation}, status_code=409)
+        return JSONResponse({"now": clock.now(), "confirmation": c})
+
     async def clients_list(request):
         if not host_clients.present():
             return JSONResponse({"helper": False, "clients": [], "message": NO_HELPER})
@@ -277,6 +304,9 @@ def create_page(
             Route("/api/secrets/{name}", secret_delete, methods=["DELETE"]),
             Route("/api/secrets/{name}/reveal", secret_reveal, methods=["POST"]),
             Route("/api/connection", connection_read),
+            Route("/api/confirmations", confirmations_list),
+            Route("/api/confirmations/{id:int}", confirmation_read),
+            Route("/api/confirmations/{id:int}", confirmation_answer, methods=["POST"]),
             Route("/api/connection/connect", connection_action(lambda _: connection.connect()), methods=["POST"]),
             Route("/api/connection/step", connection_action(connection.submit), methods=["POST"]),
             Route("/api/connection/close", connection_action(lambda b: connection.close(b.get("step"))),

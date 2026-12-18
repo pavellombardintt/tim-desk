@@ -93,8 +93,8 @@ prefixes) with its Kibana host, the Desk started, both levels up, and `skills` s
 2. **evo call**: `http.ps1 -Url https://<wf-* evo host>/<path> -Headers @{ transactionid = 'COPILOT-check-1' }` gets
    the service's answer; the Registro, under **corsia agente**, has the row with `allow` and the status, no body.
 3. **Refusals**: `http.ps1` to a host not in the configuration says "blocked: … non è un host di collaudo né di
-   produzione …"; to `https://127.0.0.1:8479/` "blocked: … il PC o il container stesso …"; a `POST` with `kib.ps1`
-   says "blocked: scrittura Kibana: … serve una conferma …". A refused `POST` with a large body still gets its 403
+   produzione …"; to `https://127.0.0.1:8479/` "blocked: … il PC o il container stesso …". A refused `POST` with a
+   large body still gets its 403
    (no "connection closed" from .NET).
 4. **Level down**: with only the 1st level up, a host under the 2nd level's domains says
    "offline: 2° livello giù: chiedi all'utente di ricollegarsi", at once.
@@ -122,3 +122,22 @@ As above, with `KIBANA_API_KEY` set for collaudo.
    Registro row "segnaposto … senza valore per collaudo".
 5. **postman.ps1**: with the **Cartelle Postman** set, `postman.ps1 -Match Mailbot` lists the requests with
    `client_secret = <set>`, and works with the 1st level down.
+
+## Confirmations (issue #9)
+
+As above, with `PASSWORD_TIM` set for produzione and the page open on Registro.
+
+1. **Held**: `kib.ps1 -Method POST -Path /api/saved_objects/_find` (a write for the guard) does not return; Registro
+   shows a notice with the sentence, the technical line, the expiry counting down and **Vai alle conferme**; the
+   navigation shows Conferme with 1. A second held request turns the notice into "2 richieste dell'agente aspettano
+   la tua conferma".
+2. **Sì**: in Conferme the bar goes from green to red; **dettagli** shows the headers (no clear `Authorization`), the
+   guard's rule, the body and `tim-access/kib.ps1` as caller. Sì: the script gets Kibana's answer, the row moves to
+   Decise with "Sì" and "confirmed · <status>".
+3. **No** and **expiry**: No makes the script say "refused by the user: …"; leaving one 2 minutes makes it say "no
+   confirmation within 2 minutes: …", and the row says "scaduta senza risposta".
+4. **Withdrawn**: a held `http.ps1` stopped with Ctrl+C closes its confirmation as "ritirata dall'agente" at once.
+5. **Green**: `http.ps1 -Method POST -Url https://<green Kibana>/internal/search/es -Headers @{ 'x-elastic-internal-origin' = 'kibana'; 'elastic-api-version' = '1' } -Body '<query>'`
+   asks "L'agente vuole cercare nei log di produzione, su Kibana green"; `GET /api/status` on it asks as a write.
+6. **Already closed**: opening `#/conferme/<id>` of a decided one says "Questa conferma è già chiusa"; after
+   restarting the Desk, "Il Desk non conosce questa conferma".

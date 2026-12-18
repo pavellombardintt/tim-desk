@@ -11,6 +11,7 @@ from starlette.types import ASGIApp
 from tim_desk import guard
 from tim_desk.agent_lane import AgentLane
 from tim_desk.configuration import Configuration
+from tim_desk.confirmations import Confirmations
 from tim_desk.connection import Connection
 from tim_desk.desk_secrets import DeskSecrets
 from tim_desk.events import Events
@@ -69,6 +70,7 @@ def create_desk(
     """`upstreams` is the transport towards the TIM hosts, `proxied(proxy_url)` one through a corporate proxy;
     `own_hosts` the container's own names and addresses (found from its host name if not given)."""
     events = Events()
+    confirmations = Confirmations(clock, events)
     desk_secrets = DeskSecrets(secrets_dir, clock)
     registro = Registro(clock, events, desk_secrets.mask)
     registro.add(DESK, "Desk avviato")
@@ -91,6 +93,7 @@ def create_desk(
         desk_secrets=desk_secrets,
         configuration=configuration,
         connection=connection,
+        confirmations=confirmations,
         guided_setup=GuidedSetup(
             connection=connection, configuration=configuration, desk_secrets=desk_secrets, registro=registro,
             clock=clock, upstreams=upstreams,
@@ -103,8 +106,8 @@ def create_desk(
         page=RequestLog(page, "page"),
         agent_lane=RequestLog(
             AgentLane(
-                connection=connection, configuration=configuration, desk_secrets=desk_secrets, upstreams=upstreams,
-                proxied=proxied, registro=registro, clock=clock,
+                connection=connection, configuration=configuration, desk_secrets=desk_secrets,
+                confirmations=confirmations, upstreams=upstreams, proxied=proxied, registro=registro, clock=clock,
                 own_hosts=own_hosts if own_hosts is not None else guard.own_hosts(),
             ),
             "agent lane",

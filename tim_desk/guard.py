@@ -3,13 +3,15 @@ and URL and the configuration: `allow`, `confirm` or `deny`, with the reason and
 
 In order:
 1. Loopback and the container itself, on any port, are denied: the agent lane never reaches the page or the Desk.
-2. Produzione (its hosts and its Kibana) always needs a confirmation, reads included.
+2. Produzione (its hosts and its Kibana) always needs a confirmation, reads included. On its Kibana, reads are only
+   the Discover APIs (also as POST); anything else there is a write.
 3. The Kibana of collaudo: reads pass, writes need a confirmation. Through Kibana's console proxy, Elasticsearch GET and
    HEAD and the search endpoints (also as POST) are reads.
 4. The hosts of collaudo pass on their path prefix (the evo Wonderful services); another path on them is denied.
 5. Any other host is denied.
 
-The hosts come from the configuration, the rules are the evo-access v1 ones (scripts/guard.ps1 of that skill)."""
+A confirmation comes with a sentence for the user, saying what the agent wants. The hosts come from the configuration,
+the rules are the evo-access v1 ones (scripts/guard.ps1 of that skill)."""
 
 import ipaddress
 import re
@@ -27,6 +29,12 @@ _HOST_NAMES = {"localhost", "host.containers.internal", "host.docker.internal", 
 _READS = {"GET", "HEAD"}
 # The only Elasticsearch endpoints a POST may reach as a read: searches, as the last segment of the path.
 _ES_SEARCHES = {"_search", "_msearch", "_count", "_field_caps"}
+# The Discover APIs of a Kibana 8, in a space or not: the only reads on the Kibana of produzione, GET or POST.
+_DISCOVER = re.compile(
+    r"(/s/[a-z0-9_-]+)?/internal/(search/[a-z]+(/[^/]+)?|bsearch|data_views/_fields_for_wildcard"
+    r"|index-pattern-management/resolve_index/[^/]+)/?"
+)
+_DISCOVER_METHODS = {"GET", "HEAD", "POST"}
 # A path the host may read otherwise than the guard: dot segments (also with ";…", as Tomcat reads them), encoded
 # dots, slashes and semicolons, backslashes.
 _TRICKY_PATH = re.compile(r"(^|/)\.\.?(;[^/]*)?(/|$)|%2e|%2f|%3b|%5c|\\", re.IGNORECASE)
@@ -37,6 +45,7 @@ class Decision:
     decision: str
     reason: str
     rule: str
+    sentence: str = ""  # of a confirmation: what the agent wants, for the user
 
 
 def own_hosts():
@@ -66,10 +75,13 @@ def decide(method, url, shared, own):
     if not host or u.scheme != "https":
         return Decision(DENY, f"non è un URL https: {url}", "https")
     if environment_of(host, shared) == "produzione":
-        return Decision(CONFIRM, f"produzione ({host})", "produzione")
+        if kibana_of(host, shared) == "produzione":
+            return _green_kibana(method, u)
+        doing = "leggere da" if method in _READS else "scrivere su"
+        return Decision(CONFIRM, f"produzione ({host})", "produzione", f"L'agente vuole {doing} produzione: {host}")
     if kibana_of(host, shared) == "collaudo":
         return _kibana(method, u)
-    path = u.raw_path.decode("ascii", "replace").split("?")[0]
+    path = _path(u)
     collaudo = host_rules(shared["environments"]["collaudo"]["hosts"])
     rules = [(p, prefix) for p, prefix in collaudo if host_matches(p, host)]
     if rules:
@@ -90,10 +102,25 @@ def _kibana(method, u):
         last = es_path.split("?")[0].rstrip("/").rpartition("/")[2]
         if es_method in _READS or (es_method == "POST" and last in _ES_SEARCHES):
             return Decision(ALLOW, f"lettura Elasticsearch {es_method} {es_path}", "kibana")
-        return Decision(CONFIRM, f"scrittura Elasticsearch: {es_method} {es_path}", "kibana")
+        return Decision(CONFIRM, f"scrittura Elasticsearch: {es_method} {es_path}", "kibana",
+                        "L'agente vuole scrivere su Elasticsearch di collaudo, tramite Kibana")  # fmt: skip
     if method in _READS:
         return Decision(ALLOW, "lettura Kibana", "kibana")
-    return Decision(CONFIRM, f"scrittura Kibana: {method} {u.path}", "kibana")
+    return Decision(CONFIRM, f"scrittura Kibana: {method} {u.path}", "kibana", "L'agente vuole scrivere su Kibana collaudo")
+
+
+def _green_kibana(method, u):
+    path = _path(u)
+    if method in _DISCOVER_METHODS and _DISCOVER.fullmatch(path) and not _TRICKY_PATH.search(path):
+        return Decision(CONFIRM, f"lettura Kibana produzione (Discover): {method} {path}", "produzione",
+                        "L'agente vuole cercare nei log di produzione, su Kibana green")  # fmt: skip
+    return Decision(CONFIRM, f"scrittura Kibana produzione: {method} {path}", "produzione",
+                    "L'agente vuole scrivere su Kibana produzione")  # fmt: skip
+
+
+def _path(u):
+    """The path as sent, still percent-encoded."""
+    return u.raw_path.decode("ascii", "replace").split("?")[0]
 
 
 def _is_loopback_or_own(host, own):

@@ -133,31 +133,6 @@ async def test_kibana_and_elasticsearch_reads_of_collaudo_pass(desk, method, pat
     assert r.headers["x-desk-verdict"] == "allow"
 
 
-@pytest.mark.parametrize(
-    ("method", "url", "reason"),
-    [
-        ("POST", "https://kibana-coll.intranet.example.test/api/saved_objects/search", "scrittura Kibana"),
-        ("POST", "https://kibana-coll.intranet.example.test/api/console/proxy?path=fly%2F_doc&method=PUT",
-         "scrittura Elasticsearch: PUT fly/_doc"),
-        ("GET", "https://ordini.prod.example.test/cbe/wf/", "produzione (ordini.prod.example.test)"),
-        ("GET", "https://kibana-prod.example.test:20443/api/status", "produzione (kibana-prod.example.test)"),
-    ],
-)  # fmt: skip
-async def test_what_needs_a_confirmation_is_denied_until_the_desk_asks_for_confirmations(desk, method, url, reason):
-    seen = []
-    for host in ("kibana-coll.intranet.example.test", "ordini.prod.example.test", "kibana-prod.example.test"):
-        desk.upstreams.add(host, _answer(seen))
-    await _connetti(desk)
-
-    r = await desk.agent_lane.request(method, "/" + url)
-
-    assert r.status_code == 403
-    assert r.headers["x-desk-verdict"] == "deny"
-    assert r.json()["reason"].startswith(reason)
-    assert "serve una conferma" in r.json()["reason"]
-    assert seen == []
-
-
 async def test_a_host_of_a_level_that_is_down_is_offline_at_once(desk):
     seen = []
     desk.upstreams.add("wf-ordini-evo.gke.intranet.example.test", _answer(seen))
@@ -246,23 +221,6 @@ async def test_a_host_that_does_not_answer_is_a_502_of_the_desk_marked_as_unreac
     assert r.headers["x-desk-verdict"] == "allow"
     assert r.headers["x-desk-unreachable"] == "1"
     assert r.text.startswith("TIM Desk: wf-ordini-evo.intranet.example.test non raggiungibile (diretta: ")
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "https://kibana-coll.intranet.example.test/api/console/proxy?path=fly%2F_doc%3Frouting%3D%2F_search&method=POST",
-        "https://kibana-coll.intranet.example.test/api/console/proxy?path=fly%2F_delete_by_query%3Fx%3D%2F_search&method=POST",
-    ],
-)
-async def test_an_elasticsearch_write_dressed_as_a_search_in_its_query_is_still_a_write(desk, url):
-    desk.upstreams.add("kibana-coll.intranet.example.test", _answer([]))
-    await _connetti(desk)
-
-    r = await desk.agent_lane.post("/" + url)
-
-    assert r.status_code == 403
-    assert r.json()["reason"].startswith("scrittura Elasticsearch")
 
 
 async def test_a_path_that_climbs_with_a_semicolon_is_denied(desk):

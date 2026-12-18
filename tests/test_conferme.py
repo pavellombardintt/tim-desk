@@ -1,0 +1,267 @@
+import asyncio
+
+import pytest
+from test_agent_lane import POST, _answer, _connetti, _segreto, desk_config  # noqa: F401
+
+GREEN = "https://ordini.prod.example.test/cbe/wf/ordini?linea=1"
+
+
+async def _next(stream, wanted):
+    """The data of the next `wanted` event on the page's stream, skipping the others."""
+    while True:
+        item = await stream.next()
+        assert item is not None, f"the stream ended before a {wanted} event"
+        if item[0] == wanted:
+            return item[1]
+
+
+async def test_a_held_request_stays_open_in_conferme_and_passes_as_confirmed_after_si(desk):
+    seen = []
+    desk.upstreams.add("ordini.prod.example.test", _answer(seen, 200, "dati-green"))
+    await _connetti(desk)
+
+    async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
+        await _next(stream, "rows")
+        request = asyncio.create_task(desk.agent_lane.get("/" + GREEN, headers={"User-Agent": "tim-access/http.ps1"}))
+        pending = await _next(stream, "pending")
+        listed = (await browser.get("/api/confirmations")).json()
+        assert not request.done()
+        assert seen == []
+
+        desk.clock.advance(30)
+        answered = await browser.post(f"/api/confirmations/{pending['id']}", json={"answer": "yes"}, headers=POST)
+        r = await asyncio.wait_for(request, 5)
+        resolved = await _next(stream, "resolved")
+
+    assert pending["sentence"] == "L'agente vuole leggere da produzione: ordini.prod.example.test"
+    assert pending["technical"] == f"GET {GREEN}"
+    assert pending["expires_at"] - pending["asked_at"] == 120
+    assert [c["id"] for c in listed["pending"]] == [pending["id"]]
+    assert listed["now"] == pending["asked_at"]
+    assert answered.status_code == 200
+    assert (r.status_code, r.headers["x-desk-verdict"], r.text) == (200, "confirmed", "dati-green")
+    assert str(seen[0].url) == GREEN
+    assert (resolved["id"], resolved["closed"], resolved["closed_at"]) == (pending["id"], "confirmed",
+                                                                           desk.clock.now())  # fmt: skip
+
+
+async def _held(desk, stream, url=GREEN, method="GET", **kwargs):
+    """The agent lane request, still open, and its pending confirmation."""
+    request = asyncio.create_task(desk.agent_lane.request(method, "/" + url, **kwargs))
+    return request, await _next(stream, "pending")
+
+
+async def test_no_refuses_the_request_and_nothing_leaves(desk):
+    seen = []
+    desk.upstreams.add("ordini.prod.example.test", _answer(seen))
+    await _connetti(desk)
+
+    async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
+        await _next(stream, "rows")
+        request, pending = await _held(desk, stream)
+        await browser.post(f"/api/confirmations/{pending['id']}", json={"answer": "no"}, headers=POST)
+        r = await asyncio.wait_for(request, 5)
+
+    assert (r.status_code, r.headers["x-desk-verdict"]) == (403, "refused")
+    assert r.json() == {"verdict": "refused", "reason": "produzione (ordini.prod.example.test): l'utente ha risposto No"}
+    assert seen == []
+
+
+async def test_two_minutes_without_an_answer_expire_the_request(desk):
+    seen = []
+    desk.upstreams.add("ordini.prod.example.test", _answer(seen))
+    await _connetti(desk)
+
+    async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
+        await _next(stream, "rows")
+        request, pending = await _held(desk, stream)
+        desk.clock.advance(119)
+        await asyncio.sleep(0)
+        still_open = not request.done()
+        desk.clock.advance(1)
+        r = await asyncio.wait_for(request, 5)
+        resolved = await _next(stream, "resolved")
+
+    assert still_open
+    assert (r.status_code, r.headers["x-desk-verdict"]) == (403, "expired")
+    assert r.json()["reason"] == "produzione (ordini.prod.example.test): nessuna risposta dell'utente in 2 minuti"
+    assert (resolved["closed"], resolved["closed_at"]) == ("expired", pending["expires_at"])
+    assert seen == []
+
+
+async def test_a_confirmation_already_closed_says_so_and_cannot_be_answered_again(desk):
+    desk.upstreams.add("ordini.prod.example.test", _answer([]))
+    await _connetti(desk)
+
+    async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
+        await _next(stream, "rows")
+        request, pending = await _held(desk, stream)
+        desk.clock.advance(120)
+        await asyncio.wait_for(request, 5)
+        late = await browser.post(f"/api/confirmations/{pending['id']}", json={"answer": "yes"}, headers=POST)
+        opened = await browser.get(f"/api/confirmations/{pending['id']}")
+        unknown = await browser.get("/api/confirmations/999")
+
+    assert late.status_code == 409
+    assert late.json()["error"] == "Questa conferma è già chiusa"
+    assert late.json()["confirmation"]["closed"] == "expired"
+    assert opened.json()["confirmation"]["closed"] == "expired"
+    assert unknown.status_code == 404
+
+
+async def test_a_decided_confirmation_keeps_the_masked_request_and_what_the_agent_got(desk):
+    seen = []
+    desk.upstreams.add("ordini.prod.example.test", _answer(seen, 201))
+    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "produzione", "segreto-green")
+    await _connetti(desk)
+    body = b'{"client_secret":"{{secret:CLIENT_SECRET_MAILBOT}}","eco":"segreto-green","password":"in-chiaro"}'
+
+    async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
+        await _next(stream, "rows")
+        request, pending = await _held(desk, stream, method="POST", content=body, headers={
+            "User-Agent": "tim-access/http.ps1", "Authorization": "Bearer token-in-chiaro", "x-eco": "segreto-green",
+        })  # fmt: skip
+        await browser.post(f"/api/confirmations/{pending['id']}", json={"answer": "yes"}, headers=POST)
+        await asyncio.wait_for(request, 5)
+        settled = await _next(stream, "settled")
+        history = (await browser.get("/api/confirmations")).json()
+
+    details = pending["request"]
+    headers = {k.lower(): v for k, v in details["headers"]}
+    assert (details["method"], details["url"], details["caller"]) == ("POST", GREEN, "tim-access/http.ps1")
+    assert (details["rule"], details["guard"]) == ("produzione", "produzione (ordini.prod.example.test)")
+    assert headers["authorization"] == "Bearer ***"
+    assert headers["x-eco"] == "{{secret:CLIENT_SECRET_MAILBOT}}"
+    assert details["body"] == (
+        '{"client_secret":"{{secret:CLIENT_SECRET_MAILBOT}}","eco":"{{secret:CLIENT_SECRET_MAILBOT}}","password":"***"}'
+    )
+    assert seen[0].content == body.replace(b"{{secret:CLIENT_SECRET_MAILBOT}}", b"segreto-green")
+    assert settled["result"] == {"verdict": "confirmed", "status": 201, "reason": None}
+    assert history["pending"] == []
+    assert [(c["id"], c["closed"], c["result"]["status"]) for c in history["decided"]] == [
+        (pending["id"], "confirmed", 201)
+    ]
+    assert "token-in-chiaro" not in str(history) and "segreto-green" not in str(history)
+
+
+async def test_a_si_given_while_the_level_is_down_ends_offline(desk):
+    seen = []
+    desk.upstreams.add("ordini.prod.example.test", _answer(seen))
+    async with desk.unlocked_browser() as browser:
+        await browser.put("/api/config", json={"shared": {"level1": {"domains": [".example.test"]}}}, headers=POST)
+    await _connetti(desk)
+
+    async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
+        await _next(stream, "rows")
+        request, pending = await _held(desk, stream)
+        await browser.post("/api/connection/close", headers=POST)
+        await browser.post(f"/api/confirmations/{pending['id']}", json={"answer": "yes"}, headers=POST)
+        r = await asyncio.wait_for(request, 5)
+        settled = await _next(stream, "settled")
+
+    assert (r.status_code, r.headers["x-desk-verdict"]) == (403, "offline")
+    assert r.json()["reason"] == "1° livello giù: chiedi all'utente di ricollegarsi"
+    assert (settled["closed"], settled["result"]["verdict"]) == ("confirmed", "offline")
+    assert seen == []
+
+
+KIBANA_GREEN = "https://kibana-prod.example.test:20443"
+KIBANA_EVO = "https://kibana-coll.intranet.example.test"
+
+
+@pytest.mark.parametrize(
+    ("method", "url", "sentence", "guard"),
+    [
+        ("GET", GREEN, "L'agente vuole leggere da produzione: ordini.prod.example.test",
+         "produzione (ordini.prod.example.test)"),
+        ("POST", GREEN, "L'agente vuole scrivere su produzione: ordini.prod.example.test",
+         "produzione (ordini.prod.example.test)"),
+        ("POST", f"{KIBANA_GREEN}/internal/search/es", "L'agente vuole cercare nei log di produzione, su Kibana green",
+         "lettura Kibana produzione (Discover): POST /internal/search/es"),
+        ("POST", f"{KIBANA_GREEN}/s/flybu/internal/bsearch", "L'agente vuole cercare nei log di produzione, su Kibana green",
+         "lettura Kibana produzione (Discover): POST /s/flybu/internal/bsearch"),
+        ("GET", f"{KIBANA_GREEN}/internal/data_views/_fields_for_wildcard?pattern=fly*",
+         "L'agente vuole cercare nei log di produzione, su Kibana green",
+         "lettura Kibana produzione (Discover): GET /internal/data_views/_fields_for_wildcard"),
+        ("GET", f"{KIBANA_GREEN}/internal/index-pattern-management/resolve_index/fly*",
+         "L'agente vuole cercare nei log di produzione, su Kibana green",
+         "lettura Kibana produzione (Discover): GET /internal/index-pattern-management/resolve_index/fly*"),
+        ("GET", f"{KIBANA_GREEN}/api/status", "L'agente vuole scrivere su Kibana produzione",
+         "scrittura Kibana produzione: GET /api/status"),
+        ("POST", f"{KIBANA_GREEN}/api/console/proxy?path=fly%2F_search&method=POST",
+         "L'agente vuole scrivere su Kibana produzione", "scrittura Kibana produzione: POST /api/console/proxy"),
+        ("DELETE", f"{KIBANA_GREEN}/internal/search/ese/abc", "L'agente vuole scrivere su Kibana produzione",
+         "scrittura Kibana produzione: DELETE /internal/search/ese/abc"),
+        ("POST", f"{KIBANA_GREEN}/internal/search/es/..%2f..%2f..%2fapi%2fsaved_objects",
+         "L'agente vuole scrivere su Kibana produzione",
+         "scrittura Kibana produzione: POST /internal/search/es/..%2f..%2f..%2fapi%2fsaved_objects"),
+        ("POST", f"{KIBANA_EVO}/api/saved_objects/search", "L'agente vuole scrivere su Kibana collaudo",
+         "scrittura Kibana: POST /api/saved_objects/search"),
+        ("POST", f"{KIBANA_EVO}/api/console/proxy?path=fly%2F_doc&method=PUT",
+         "L'agente vuole scrivere su Elasticsearch di collaudo, tramite Kibana", "scrittura Elasticsearch: PUT fly/_doc"),
+        ("POST", f"{KIBANA_EVO}/api/console/proxy?path=fly%2F_doc%3Frouting%3D%2F_search&method=POST",
+         "L'agente vuole scrivere su Elasticsearch di collaudo, tramite Kibana",
+         "scrittura Elasticsearch: POST fly/_doc?routing=/_search"),
+        ("POST", f"{KIBANA_EVO}/api/console/proxy?path=fly%2F_delete_by_query%3Fx%3D%2F_search&method=POST",
+         "L'agente vuole scrivere su Elasticsearch di collaudo, tramite Kibana",
+         "scrittura Elasticsearch: POST fly/_delete_by_query?x=/_search"),
+    ],
+)  # fmt: skip
+async def test_the_guard_holds_evo_kibana_writes_and_every_produzione_request(desk, method, url, sentence, guard):
+    seen = []
+    for host in ("ordini.prod.example.test", "kibana-prod.example.test", "kibana-coll.intranet.example.test"):
+        desk.upstreams.add(host, _answer(seen))
+    await _segreto(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
+    await _segreto(desk, "PASSWORD_TIM", "produzione", "password-tim")
+    await _connetti(desk)
+
+    async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
+        await _next(stream, "rows")
+        request, pending = await _held(desk, stream, url=url, method=method)
+        held = seen == []
+        await browser.post(f"/api/confirmations/{pending['id']}", json={"answer": "yes"}, headers=POST)
+        r = await asyncio.wait_for(request, 5)
+
+    assert held
+    assert (pending["sentence"], pending["request"]["guard"]) == (sentence, guard)
+    assert (r.status_code, r.headers["x-desk-verdict"]) == (200, "confirmed")
+    assert len(seen) == 1
+
+
+async def test_an_agent_that_hangs_up_withdraws_its_confirmation_and_a_late_si_sends_nothing(desk):
+    seen = []
+    desk.upstreams.add("ordini.prod.example.test", _answer(seen))
+    await _connetti(desk)
+    hang_up = asyncio.Event()
+    received = [{"type": "http.request", "body": b"", "more_body": False}]
+
+    async def receive():
+        if received:
+            return received.pop(0)
+        await hang_up.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        pass
+
+    path = "/https://ordini.prod.example.test/cbe/wf/ordini"
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "scheme": "http",
+        "path": path, "raw_path": path.encode(), "query_string": b"", "root_path": "",
+        "headers": [(b"host", b"127.0.0.1:8480")], "client": ("127.0.0.1", 50001), "server": ("127.0.0.1", 8480),
+    }  # fmt: skip
+
+    async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
+        await _next(stream, "rows")
+        call = asyncio.create_task(desk.agent_lane_app(scope, receive, send))
+        pending = await _next(stream, "pending")
+        hang_up.set()
+        resolved = await _next(stream, "resolved")
+        await asyncio.wait_for(call, 5)
+        late = await browser.post(f"/api/confirmations/{pending['id']}", json={"answer": "yes"}, headers=POST)
+        rows = (await browser.get("/api/registro")).json()["rows"]
+
+    assert resolved["closed"] == "withdrawn"
+    assert late.status_code == 409
+    assert seen == []
+    assert [r["verdict"] for r in rows if r["kind"] == "agent lane"] == ["withdrawn"]
