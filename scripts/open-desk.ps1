@@ -1,18 +1,19 @@
 ﻿# Opens the TIM Desk page in a new browser tab, already unlocked: reads the page key from the container with
 # `podman exec`, asks the Desk for a one-time link (60 s, one use) and opens it. The key stays in this process's
-# memory, never in a file. Run by start-desk.ps1 at every start, by Apri in the tool-dashboard (its openCommand), by
-# the "Apri TIM Desk" Start menu shortcut and by the click on a toast (the tim-desk: protocol, see notifier.ps1).
+# memory, never in a file. Run by start-desk.ps1 at every start, by Apri in the tool-dashboard (its openCommand) and
+# by the "Apri TIM Desk" Start menu shortcut.
 param(
     [string]$Name = 'tim-desk',
     [int]$PagePort = 8479,
     [int]$WaitSeconds = 0,  # how long to wait for the Desk's server to come up
-    [string]$Browser = '',   # App Paths name (chrome.exe, msedge.exe, firefox.exe); empty: the Windows default browser
+    [string]$Browser = '',   # App Paths name or .exe path; empty: the configuration's (see browser.ps1)
+    [string]$ConfigDir = (Join-Path $env:LOCALAPPDATA 'tim-desk'),
     [switch]$Print,          # from Apri in the tool-dashboard: write the link on stdout, the dashboard's page opens it
-    [switch]$Interactive,    # from the shortcut: say it in a message box when the Desk is off
-    [string]$Uri = ''        # from a toast: tim-desk:<section>[/<id>], the part of the page to open
+    [switch]$Interactive     # from the shortcut: say it in a message box when the Desk is off
 )
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'pino.ps1')
+. (Join-Path $PSScriptRoot 'browser.ps1')
 function Say($m, $level = 'info') { Write-Pino -Name open-desk -Msg $m -Level $level }
 function Fail($m) {
     Say $m 'error'
@@ -41,12 +42,7 @@ $key = @($out)[0]
 if ($LASTEXITCODE -ne 0 -or -not $key) { Fail 'Non riesco a leggere la chiave della pagina dal container.' }
 
 $client.Headers['Authorization'] = "Bearer $($key.Trim())"
-$to = ''
-if ($Uri) {
-    if ($Uri -notmatch '^tim-desk:(//)?([a-z]+(/\d+)?)/?$') { Fail "Link di TIM Desk non valido: $Uri" }
-    $to = "?to=$($Matches[2])"
-}
-try { $url = ($client.DownloadString("$base/login/link$to") | ConvertFrom-Json).url }
+try { $url = ($client.DownloadString("$base/login/link") | ConvertFrom-Json).url }
 catch { Fail "Il Desk non ha dato il link monouso: $($_.Exception.Message)" }
 if ($Print) {
     # The tool-dashboard keeps this line out of its log and opens it in the browser where Apri was clicked.
@@ -54,16 +50,6 @@ if ($Print) {
     Say 'one-time link handed to the tool-dashboard'
     exit 0
 }
-# The cookie goes to the browser that opens the link: the default one, unless -Browser names another.
-$exe = if ($Browser) {
-    foreach ($root in 'HKCU:\SOFTWARE', 'HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node') {
-        $k = Get-ItemProperty "$root\Microsoft\Windows\CurrentVersion\App Paths\$Browser" -ErrorAction SilentlyContinue
-        if ($k -and $k.'(default)' -and (Test-Path $k.'(default)')) { $k.'(default)'; break }
-    }
-}
-if ($exe) { Start-Process $exe -ArgumentList $url }
-else {
-    if ($Browser) { Say "$Browser not found, using the default browser" }
-    Start-Process $url
-}
+# The cookie goes to the browser that opens the link.
+Open-DeskLink $url $ConfigDir $Browser
 Say 'page opened with a one-time link'

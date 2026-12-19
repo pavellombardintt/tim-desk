@@ -1,48 +1,71 @@
 # The notifier of TIM Desk on the host: started by start-desk.ps1, it ends with it. It listens to the Desk's
 # confirmations (GET /host/events, with the page key) and raises a native Windows toast under "TIM Desk" for each one
 # pending: it expires with the confirmation, after 2 minutes, and goes away as soon as the confirmation is resolved.
-# A click opens Edge on that confirmation, even with the browser closed, through the tim-desk: protocol: open-desk.ps1
-# asks the Desk for a one-time link at that moment. Nothing leaves the PC. The page key stays in this process's
-# memory, read with podman exec as host-helper.ps1 does, and read again after Rigenera.
+# A click, on the popup or later in the notification centre, comes back to this process, which asks the Desk for a
+# one-time link to that confirmation and opens it in the page's browser (browser.ps1), even with the browser closed:
+# no other process, no window. Nothing leaves the PC. The page key stays in this process's memory, read with podman
+# exec as host-helper.ps1 does, and read again after Rigenera.
 param(
     [string]$Name = 'tim-desk',
     [int]$PagePort = 8479,
+    [string]$ConfigDir = (Join-Path $env:LOCALAPPDATA 'tim-desk'),
     [int]$ParentPid = 0,  # the wrapper: the notifier ends when it does
     [string]$Podman = 'podman.exe'
 )
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'pino.ps1')
+. (Join-Path $PSScriptRoot 'browser.ps1')
 function Say($m, $level = 'info') { Write-Pino -Name notifier -Msg $m -Level $level }
 $base = "http://127.0.0.1:$PagePort"
 $app = 'TIM Desk'
 $group = 'conferme'
 
-# The AUMID the toasts show under, and the protocol of their click: both for this Windows user only, no admin.
-function Key($path) { if (-not (Test-Path $path)) { $null = New-Item -Path $path -Force } }
-$classes = 'HKCU:\Software\Classes'
-Key "$classes\AppUserModelId\$app"
-Set-ItemProperty "$classes\AppUserModelId\$app" -Name DisplayName -Value $app
-$open = Join-Path $PSScriptRoot 'open-desk.ps1'
-$powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-Key "$classes\tim-desk\shell\open\command"
-Set-ItemProperty "$classes\tim-desk" -Name '(default)' -Value 'URL:TIM Desk'
-Set-ItemProperty "$classes\tim-desk" -Name 'URL Protocol' -Value ''
-Set-ItemProperty "$classes\tim-desk\shell\open\command" -Name '(default)' -Value (
-    "`"$powershell`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$open`" " +
-    "-Name $Name -PagePort $PagePort -Browser msedge.exe -Interactive -Uri `"%1`"")
+# The AUMID the toasts show under: for this Windows user only, no admin.
+$aumid = "HKCU:\Software\Classes\AppUserModelId\$app"
+if (-not (Test-Path $aumid)) { $null = New-Item -Path $aumid -Force }
+Set-ItemProperty $aumid -Name DisplayName -Value $app
 
 $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
 $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+# A toast's Activated is a WinRT event: Windows PowerShell cannot subscribe to it, and it fires on a thread with no
+# runspace. This puts the clicked confirmations in a queue the loop below reads.
+Add-Type -ReferencedAssemblies ([System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeMarshal].Assembly.Location) -TypeDefinition @'
+using System;
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Runtime.InteropServices.WindowsRuntime;
+
+public static class TimDeskToastClicks {
+    public static readonly ConcurrentQueue<string> Clicked = new ConcurrentQueue<string>();
+
+    public static void Watch(object toast, string id) {
+        EventInfo activated = toast.GetType().GetEvent("Activated");
+        Type handlerType = activated.EventHandlerType;
+        Delegate handler = Delegate.CreateDelegate(handlerType, new Click(id), typeof(Click).GetMethod("On"));
+        Delegate add = Delegate.CreateDelegate(
+            typeof(Func<,>).MakeGenericType(handlerType, typeof(EventRegistrationToken)), toast, activated.GetAddMethod());
+        Delegate remove = Delegate.CreateDelegate(typeof(Action<EventRegistrationToken>), toast, activated.GetRemoveMethod());
+        typeof(WindowsRuntimeMarshal).GetMethod("AddEventHandler").MakeGenericMethod(handlerType)
+            .Invoke(null, new object[] { add, remove, handler });
+    }
+
+    class Click {
+        readonly string id;
+        public Click(string id) { this.id = id; }
+        public void On(object sender, object args) { Clicked.Enqueue(id); }
+    }
+}
+'@
 $toasts = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app)
 $history = [Windows.UI.Notifications.ToastNotificationManager]::History
-$shown = @{}  # confirmation id -> $true, while its toast is up
+$shown = @{}  # confirmation id -> its toast, while it is up: the reference keeps its click handler alive
 
 function Escape($text) { [Security.SecurityElement]::Escape([string]$text) }
 
 function Show($c) {
     $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
     $xml.LoadXml(@"
-<toast activationType="protocol" launch="tim-desk:conferme/$($c.id)" duration="long">
+<toast launch="conferme/$($c.id)" duration="long">
   <visual><binding template="ToastGeneric">
     <text>L'agente aspetta la tua conferma</text>
     <text>$(Escape $c.sentence)</text>
@@ -54,8 +77,9 @@ function Show($c) {
     $toast.Tag = "$($c.id)"
     $toast.Group = $group
     $toast.ExpirationTime = [DateTimeOffset]::Now.AddSeconds($c.expires_in)
+    [TimDeskToastClicks]::Watch($toast, "$($c.id)")
     $toasts.Show($toast)
-    $shown["$($c.id)"] = $true
+    $shown["$($c.id)"] = $toast
     Say "toast for confirmation $($c.id)"
 }
 
@@ -73,6 +97,21 @@ function HideAll {
     $shown.Clear()
 }
 
+function OpenClicked {
+    $id = $null
+    while ([TimDeskToastClicks]::Clicked.TryDequeue([ref]$id)) {
+        Say "toast for confirmation $id clicked"
+        try {
+            $wc = New-Object Net.WebClient
+            $wc.Proxy = $null  # 127.0.0.1, never through the corporate proxy or Zscaler
+            $wc.Headers['Authorization'] = "Bearer $script:key"
+            $url = ($wc.DownloadString("$base/login/link?to=conferme/$id") | ConvertFrom-Json).url
+            Open-DeskLink $url $ConfigDir
+        }
+        catch { Say "confirmation $id not opened: $($_.Exception.Message)" 'warn' }
+    }
+}
+
 function Alive { -not $ParentPid -or (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) }
 
 function PageKey {
@@ -87,16 +126,26 @@ function PageKey {
 
 function Listen {
     $request = [Net.HttpWebRequest]::Create("$base/host/events")
-    $request.Proxy = $null  # 127.0.0.1, never through the corporate proxy or Zscaler
+    $request.Proxy = $null
     $request.Headers['Authorization'] = "Bearer $script:key"
     $request.Timeout = 10000
-    $request.ReadWriteTimeout = 45000  # the Desk sends a heartbeat every 15 s
     $response = $request.GetResponse()
     try {
         $reader = New-Object IO.StreamReader($response.GetResponseStream(), [Text.Encoding]::UTF8)
         $kind = $null
-        # Each line, heartbeats included, is a chance to notice that the wrapper is gone.
-        while ((Alive) -and $null -ne ($line = $reader.ReadLine())) {
+        # Read in the background, so that a click is opened at once and a gone wrapper is noticed.
+        $read = $reader.ReadLineAsync()
+        $heard = Get-Date
+        while (Alive) {
+            OpenClicked
+            if (-not $read.Wait(250)) {
+                # The Desk sends a heartbeat every 15 s: a stream silent for longer is dead.
+                if (((Get-Date) - $heard).TotalSeconds -gt 45) { return }
+                continue
+            }
+            $line = $read.Result
+            if ($null -eq $line) { return }
+            $heard = Get-Date
             if ($line.StartsWith('event: ')) { $kind = $line.Substring(7) }
             elseif ($line.StartsWith('data: ')) {
                 $c = $line.Substring(6) | ConvertFrom-Json
@@ -104,6 +153,7 @@ function Listen {
                 elseif ($kind -eq 'resolved') { Hide $c.id }
             }
             elseif (-not $line) { $kind = $null }
+            $read = $reader.ReadLineAsync()
         }
     }
     finally { $response.Close() }

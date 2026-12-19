@@ -36,7 +36,7 @@ if ($LASTEXITCODE -ne 0) { Fail 'La macchina podman non è pronta: vedi i messag
 $open = Join-Path $PSScriptRoot 'open-desk.ps1'
 if (& $podman ps -q --filter "name=^$Name$") {
     Say "$Name is already running: opening the page instead"
-    & $open -Name $Name -PagePort $PagePort
+    & $open -Name $Name -PagePort $PagePort -ConfigDir $ConfigDir
     exit 0
 }
 
@@ -52,7 +52,7 @@ Say "watchdog pid $($created.ProcessId), session $session, log $watchdogLog"
 
 # Opens the page, already unlocked, once the Desk's server is up (it gives up after 120 s). Not a job: its output
 # goes to this console (the shortcut's window, or the tool-dashboard's log).
-Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$open`" -Name $Name -PagePort $PagePort -WaitSeconds 120"
+Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$open`" -Name $Name -PagePort $PagePort -ConfigDir `"$ConfigDir`" -WaitSeconds 120"
 
 # The helper on the host: "Client sull'host" on the page sets up git, kube, the browser profiles and the Start menu
 # through it. It ends when this wrapper does.
@@ -62,7 +62,7 @@ Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteract
 # The notifier: a Windows toast for each confirmation the agent waits for, even with the browser closed. It ends when
 # this wrapper does.
 $notifier = Join-Path $PSScriptRoot 'notifier.ps1'
-Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$notifier`" -Name $Name -PagePort $PagePort -ParentPid $PID -Podman `"$podman`""
+Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$notifier`" -Name $Name -PagePort $PagePort -ConfigDir `"$ConfigDir`" -ParentPid $PID -Podman `"$podman`""
 
 # The user lane's TCP forwards, one per Kubernetes cluster of the configuration, from 8482: the Desk opens them at its
 # start, so their ports are published now; a cluster added later needs a restart.

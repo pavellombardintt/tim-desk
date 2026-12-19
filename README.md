@@ -58,7 +58,10 @@ tokens) is Desk configuration, never code.
 - `scripts/start-desk.ps1`: the wrapper that runs the Desk (from **Avvia TIM Desk** or the tool-dashboard);
   `scripts/stop-desk.ps1`: stops it cleanly; `scripts/watchdog.ps1`: stops the container when the wrapper dies;
   `scripts/pino.ps1`: the scripts' log lines.
-- `scripts/open-desk.ps1`: opens the page in the default browser, already unlocked (see below).
+- `scripts/open-desk.ps1`: opens the page in the page's browser, already unlocked (see below).
+- `scripts/browser.ps1`: the page's browser, **Browser della pagina** in Configurazione › Personale: an App Paths
+  name (`chrome.exe`, `msedge.exe`, `firefox.exe`) or the path of an `.exe`; empty, or not found, the Windows
+  default browser. Read at each opening, by `open-desk.ps1` and `notifier.ps1`.
 - `scripts/desk-clients.ps1`: sets up the host's clients; run by you (or by the page through `host-helper.ps1`),
   never by the agent. Without parameters it shows a checklist of the clients it can set up, each with what it does
   and "già configurato" when present; `-Clients menu,git,…` chooses without asking, `-List` prints the catalog as
@@ -185,11 +188,11 @@ with `podman exec tim-desk /opt/desk/bin/python -m tim_desk.page_key`.
 
 - A browser gets the cookie (`HttpOnly`, `SameSite=Strict`, valid until Rigenera, across Desk restarts) only from a
   one-time link `http://127.0.0.1:8479/login?code=…`, valid 60 s and used once. `open-desk.ps1` asks the Desk for
-  one with the page key (`GET /login/link`, `Authorization: Bearer <key>`) and opens it in the default browser
+  one with the page key (`GET /login/link`, `Authorization: Bearer <key>`) and opens it in the page's browser
   (`-Browser` names another one, `-Print` only writes the link). The wrapper runs it at every start, **Apri** in the
   tool-dashboard (with `-Print`: the link opens in the browser where you clicked) and the **Apri TIM Desk**
-  shortcut whenever you want a new tab, without restarting the Desk; a toast's click runs it with `-Uri`, and the
-  link (`GET /login/link?to=conferme/<id>`) leads to that section. The cookie belongs
+  shortcut whenever you want a new tab, without restarting the Desk. A toast's click asks for a link that leads to
+  its confirmation (`GET /login/link?to=conferme/<id>`). The cookie belongs
   to the browser that opened the link: another browser, or another Chrome instance such as a TIM Desk profile,
   needs its own. In the Desk's logs the code is masked.
 - Every `POST` needs the cookie and `Origin: http://127.0.0.1:8479`, else 403.
@@ -396,9 +399,10 @@ The page's Conferme section, with the number of requests waiting next to it in t
 - **Toasts**: `notifier.ps1` on the host raises a Windows toast under "TIM Desk" for each request waiting ("L'agente
   aspetta la tua conferma", the sentence, the technical line), even with the page hidden or the browser closed. It
   expires with the confirmation after 2 minutes and goes away as soon as it is resolved, or when the Desk stops. A
-  click opens Edge on `#/conferme/<id>` through the `tim-desk:` protocol: `open-desk.ps1 -Uri tim-desk:conferme/<id>`
-  asks the Desk for a one-time link at that moment. The AUMID "TIM Desk" and the protocol are registered in
-  `HKCU\Software\Classes` by the notifier at its start. Nothing leaves the PC.
+  click, on the popup or later in the notification centre, comes back to the notifier (no other process, no
+  window), which asks the Desk for a one-time link to that confirmation (`GET /login/link?to=conferme/<id>`) and opens
+  it in the page's browser, even with the browser closed. The AUMID "TIM Desk" is registered in
+  `HKCU\Software\Classes\AppUserModelId` by the notifier at its start. Nothing leaves the PC.
 - `GET /api/confirmations` gives `{now, pending, decided}`, `GET /api/confirmations/<id>` one of them,
   `POST /api/confirmations/<id>` with `{"answer": "yes" | "no"}` answers it (`409` with the confirmation when it is
   closed already). The page's stream carries `pending`, `resolved` and `settled` (the agent got its answer), each with

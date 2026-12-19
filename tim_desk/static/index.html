@@ -535,9 +535,10 @@ async function importShared(input) {
 }
 const PLACEHOLDER = { networks: "uno per riga, per esempio 10.0.0.0/8", clusters: "uno per riga: nome=progetto/location/cluster",
   domains: "uno per riga, per esempio gitlab.esempio.it o .esempio.it", hosts: "uno per riga, per esempio wf-*-evo.esempio.it o api.esempio.it/cbe/wf/" };
+const TEXT_PLACEHOLDER = { "personal.browser": "vuoto: il browser predefinito; oppure chrome.exe, msedge.exe, firefox.exe o il percorso di un .exe" };
 function fieldHtml(f) {
   const id = `f-${f.path}`, v = esc(S.draft[f.path] ?? ""), req = f.mandatory ? ` <span class="warn small">obbligatorio</span>` : "";
-  const input = f.kind === "text" ? `<input id="${id}" data-path="${f.path}" value="${v}" autocomplete="off">`
+  const input = f.kind === "text" ? `<input id="${id}" data-path="${f.path}" value="${v}" placeholder="${TEXT_PLACEHOLDER[f.path] || ""}" autocomplete="off">`
     : `<textarea id="${id}" data-path="${f.path}" rows="3" placeholder="${PLACEHOLDER[f.kind] || "uno per riga"}">${v}</textarea>`;
   const help = LEVEL_HELP[f.kind] ? `<span class="small faint">${LEVEL_HELP[f.kind]}</span>` : "";
   return `<label class="field"><span class="small dim">${esc(f.label)}${req}</span>${input}${help}</label>`;

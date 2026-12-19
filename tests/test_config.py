@@ -27,6 +27,7 @@ PERSONAL = {
     "postman_folders": ["C:\\postman"],
     "chat_folders": ["C:\\code"],
     "chat_model": "un-modello",
+    "browser": "chrome.exe",
 }
 
 
@@ -41,7 +42,9 @@ async def test_a_first_start_has_an_empty_configuration(desk):
         "environments": {"collaudo": {"hosts": [], "kibana": ""}, "produzione": {"hosts": [], "kibana": ""}},
         "clients": {"gitlab": "", "kube_clusters": []},
     }
-    assert r.json()["personal"] == {"matricola": "", "postman_folders": [], "chat_folders": [], "chat_model": ""}
+    assert r.json()["personal"] == {
+        "matricola": "", "postman_folders": [], "chat_folders": [], "chat_model": "", "browser": "",
+    }  # fmt: skip
 
 
 async def test_accesso_saves_the_shared_and_personal_configuration_with_an_event_without_values(desk):

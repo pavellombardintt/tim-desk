@@ -148,8 +148,10 @@ As in Confirmations, with the Desk started from **Avvia TIM Desk** (the wrapper'
 
 1. **Toast**: a held `kib.ps1 -Method POST -Path /api/saved_objects/_find` raises a toast under "TIM Desk" with
    "L'agente aspetta la tua conferma", the sentence and the technical line, also with the page minimised.
-2. **Click, browser closed**: with every Edge window closed, a click on the toast (or on it in the notification
-   centre) opens Edge on Conferme with that confirmation, already unlocked.
+2. **Click, browser closed**: with every window of the page's browser closed (the Windows default one, with
+   **Browser della pagina** empty), wait for the popup to go, then click the toast in the notification centre: the
+   browser opens on Conferme with that confirmation, already unlocked, and no PowerShell or terminal window shows.
+   With **Browser della pagina** set to another browser (for example `chrome.exe`), the next click opens that one.
 3. **Resolved**: Sì or No on the page removes the toast from the notification centre at once.
 4. **Expiry**: a confirmation left 2 minutes leaves no toast behind; a toast clicked after its confirmation closed
    opens the page on "Questa conferma è già chiusa".

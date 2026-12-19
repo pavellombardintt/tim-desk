@@ -79,6 +79,8 @@ FIELDS = [
     Field(("personal", "postman_folders"), "Personale", "Cartelle Postman", "list"),
     Field(("personal", "chat_folders"), "Personale", "Cartelle della chat", "list"),
     Field(("personal", "chat_model"), "Personale", "Modello della chat", "text"),
+    # Where the Desk's scripts on the host open the page (toasts, Apri TIM Desk): empty is the Windows default.
+    Field(("personal", "browser"), "Personale", "Browser della pagina", "text"),
 ]
 
 
