@@ -591,16 +591,28 @@ async function chImport(input) {
   S.ch.msg = bad.length ? { err: bad.join("; ") } : { ok: `Importati e tenuti dal Desk: ${done.join(", ")}` };
   await chLoad(); render();
 }
-// The query of the URL as a table: editing one edits the other.
-function chQuery() {
-  const u = S.ch.call.url, i = u.indexOf("?");
-  if (i < 0) return [];
-  return u.slice(i + 1).split("&").map(p => { const j = p.indexOf("="); return j < 0 ? { key: p, value: "" } : { key: p.slice(0, j), value: p.slice(j + 1) }; });
+// The query parameters, as Postman's Params: the ticked ones are the URL's query, the unticked ones stay listed (and in
+// the file) without leaving. Editing the table edits the URL and the other way round.
+function chParseQuery(url) {
+  const q = url.split("#")[0], i = q.indexOf("?");
+  if (i < 0 || i === q.length - 1) return [];
+  return q.slice(i + 1).split("&").map(p => { const j = p.indexOf("="); return { key: j < 0 ? p : p.slice(0, j), value: j < 0 ? "" : p.slice(j + 1), enabled: true }; });
 }
+const chQuery = () => S.ch.call.query;
 function chSetQuery(list) {
-  const base = S.ch.call.url.split("?")[0];
-  S.ch.call.url = list.length ? `${base}?${list.map(p => p.value === "" ? p.key : `${p.key}=${p.value}`).join("&")}` : base;
+  const c = S.ch.call, base = c.url.split("?")[0], on = list.filter(p => p.enabled !== false);
+  c.query = list;
+  c.url = on.length ? `${base}?${on.map(p => p.value === "" ? p.key : `${p.key}=${p.value}`).join("&")}` : base;
 }
+// The URL typed: its query takes the place of the ticked parameters, the unticked ones keep their place.
+function chSyncQuery() {
+  const c = S.ch.call, parsed = chParseQuery(c.url), out = [];
+  for (const p of c.query) {
+    if (p.enabled === false) out.push(p); else if (parsed.length) out.push(parsed.shift());
+  }
+  c.query = [...out, ...parsed];
+}
+const chCall0 = call => ({ path_variables: [], ...call, query: call.query || chParseQuery(call.url || "") });
 const chList = name => name === "query" ? chQuery() : name === "headers" ? S.ch.call.headers
   : name === "pathvars" ? S.ch.call.path_variables : S.ch.call.body.form;
 function chSetList(name, list) {
@@ -620,7 +632,7 @@ function chRemove(name, i) { const l = chList(name); l.splice(i, 1); chSetList(n
 function chToggle(name, i, on) { const l = chList(name); l[i].enabled = on; chSetList(name, l); render(); }
 function chInput(t) {
   const b = t.dataset.bind, c = S.ch.call;
-  if (b === "url") { c.url = t.value; chDest(); if (chSyncPathVars() || S.ch.tab === "params") render(); return; }
+  if (b === "url") { c.url = t.value; chSyncQuery(); chDest(); if (chSyncPathVars() || S.ch.tab === "params") render(); return; }
   if (b === "raw") c.body.raw = t.value;
   else if (b === "token") c.auth.token = t.value;
   else {
@@ -664,9 +676,9 @@ function chTree() {
 function chCall() {
   if (!S.ch.call) return `<div class="card pad dim">Scegli una chiamata da una collection.</div>`;
   const c = S.ch.call, b = c.body, a = c.auth;
-  const tabs = [["params", `Query (${chQuery().length + c.path_variables.length})`], ["headers", `Header (${c.headers.length})`], ["body", "Body"], ["auth", "Auth"]];
+  const tabs = [["params", `Params (${chQuery().filter(p => p.enabled !== false).length + c.path_variables.length})`], ["headers", `Header (${c.headers.length})`], ["body", "Body"], ["auth", "Auth"]];
   let part;
-  if (S.ch.tab === "params") part = kvTable(chQuery(), "query", { toggles: false }) + (c.path_variables.length
+  if (S.ch.tab === "params") part = kvTable(chQuery(), "query") + (c.path_variables.length
     ? `<div class="small dim" style="margin-top:10px">Variabili di percorso</div>${kvTable(c.path_variables, "pathvars", { toggles: false, fixed: true })}` : "");
   else if (S.ch.tab === "headers") part = kvTable(c.headers, "headers");
   else if (S.ch.tab === "body") part = `<div class="row">${(b.mode === "other" ? [["other", "altro (dal file)"], ...BODY_MODES] : BODY_MODES).map(([k, n]) =>
@@ -746,7 +758,7 @@ async function chReopen(id) {
   try {
     const e = await api("POST", `/api/calls/history/${id}/reveal`);
     Object.assign(S.ch, { sel: { collection: e.collection.id, path: e.item.path, name: e.item.name },
-      call: { path_variables: [], ...e.call }, saved: null,
+      call: chCall0(e.call), saved: null,
       result: null, revealed: null, msg: { ok: `Riaperta la chiamata delle ${hhmmss(e.at)}: Salva la scrive nella collection.` } });
     if (e.postman_environment) { S.ch.env = e.postman_environment; localStorage.setItem("tim-desk-env", e.postman_environment); }
     location.hash = "#/chiamate"; chDest();

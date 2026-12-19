@@ -462,7 +462,7 @@ confirmations, green included.
   line ends and BOM, and what the editor does not show (descriptions, other auth types, form files) as it was: a
   repository like `wf-configs` gets a diff of the changed lines only. A call moved in the file meanwhile is not
   overwritten (`409`). A configured folder the Desk does not see (added after the start) is listed as such.
-- **Editor**: method, URL, query, headers, body (none, JSON, text, form urlencoded, form-data), auth (inherited,
+- **Editor**: method, URL, query parameters (as Postman's Params: the unticked ones stay listed and in the file, without leaving), headers, body (none, JSON, text, form urlencoded, form-data), auth (inherited,
   none, Bearer). The URL as the Desk resolves it shows under it, with a red **produzione** badge when the destination
   host is a host of produzione in the configuration.
 - **Scripts**: the collection's, folders' and call's pre-request and test scripts run with `postman-runtime` in the

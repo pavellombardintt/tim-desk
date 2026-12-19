@@ -231,18 +231,20 @@ def run_collection(doc, path, request):
 
 
 def call_of(request):
-    """The editor's call from a Postman request: method, URL (query included), its path variables (`:name`), headers,
-    body, auth."""
+    """The editor's call from a Postman request: method, URL (query included), its query parameters (disabled ones
+    too, as Postman lists them unticked), its path variables (`:name`), headers, body, auth."""
     if isinstance(request, str):
         request = {"url": request}
     url = request.get("url") or ""
+    raw = url if isinstance(url, str) else url.get("raw") or _raw_of(url)
     headers = [
         {"key": str(h.get("key", "")), "value": str(h.get("value", "")), "enabled": not h.get("disabled")}
         for h in request.get("header") or [] if isinstance(h, dict)
     ]  # fmt: skip
     return {
         "method": str(request.get("method") or "GET").upper(),
-        "url": url if isinstance(url, str) else url.get("raw") or _raw_of(url),
+        "url": raw,
+        "query": _query_of(url, raw),
         "path_variables": [
             {"key": str(v.get("key", "")), "value": str(v.get("value") or "")}
             for v in (url.get("variable") or [] if isinstance(url, dict) else []) if isinstance(v, dict)
@@ -251,6 +253,36 @@ def call_of(request):
         "body": _body_of(request.get("body") or {}),
         "auth": _auth_of(request.get("auth")),
     }
+
+
+def _parse_query(raw):
+    """The query of a raw URL as [(key, value)]."""
+    _, mark, query = raw.partition("?")
+    query = query.partition("#")[0]
+    if not mark or not query:
+        return []
+    return [(k, v) for k, _, v in (p.partition("=") for p in query.split("&"))]
+
+
+def _query_of(url, raw):
+    if isinstance(url, dict) and isinstance(url.get("query"), list):
+        return [
+            {"key": str(q.get("key") or ""), "value": str(q.get("value") or ""), "enabled": not q.get("disabled")}
+            for q in url["query"] if isinstance(q, dict)
+        ]  # fmt: skip
+    return [{"key": k, "value": v, "enabled": True} for k, v in _parse_query(raw)]
+
+
+def _query(call, raw, old_query):
+    """The query parameters to write: the editor's list when its ticked ones are the URL's query, else the URL's query
+    with the editor's unticked ones after it."""
+    given = [q for q in call.get("query") or [] if isinstance(q, dict)]
+    parsed = _parse_query(raw)
+    if [(str(q.get("key", "")), str(q.get("value", ""))) for q in given if q.get("enabled", True)] != parsed:
+        given = [{"key": k, "value": v, "enabled": True} for k, v in parsed] + [
+            q for q in given if not q.get("enabled", True)
+        ]
+    return _entries(given, old_query, {})
 
 
 def _raw_of(url):
@@ -313,14 +345,20 @@ def request_of(call, original=None, *, for_run=False):
     old_url = original.get("url")
     old_variables = old_url.get("variable") or [] if isinstance(old_url, dict) else []
     variables = _entries(call.get("path_variables") or [], old_variables, {})
+    old_query = old_url.get("query") or [] if isinstance(old_url, dict) else []
+    query = _query(call, raw, old_query)
+    unticked = any(q.get("disabled") for q in query)
     if for_run or not (isinstance(old_url, dict) and (old_url.get("raw") or _raw_of(old_url)) == raw):
-        out["url"] = raw if isinstance(old_url, str) and not variables and not for_run else url_object(raw)
+        as_text = isinstance(old_url, str) and not variables and not unticked and not for_run
+        out["url"] = raw if as_text else url_object(raw)
     else:
         out["url"] = dict(old_url)
-    if variables and isinstance(out["url"], dict):
-        out["url"]["variable"] = variables
-    elif isinstance(out["url"], dict):
-        out["url"].pop("variable", None)
+    if isinstance(out["url"], dict):
+        for key, value in (("variable", variables), ("query", query)):
+            if value:
+                out["url"][key] = value
+            else:
+                out["url"].pop(key, None)
     _put_body(out, call.get("body") or {})
     auth = call.get("auth") or {}
     old_auth = original.get("auth") if isinstance(original.get("auth"), dict) else {}
@@ -354,7 +392,7 @@ def _entries(entries, original, new):
         if e.get("type") == "file":
             entry.update(type="file", src=e.get("src"))
             entry.pop("value", None)
-        else:
+        elif not (base.get("value") is None and "value" in base and str(e.get("value") or "") == ""):
             entry["value"] = str(e.get("value", ""))
         if e.get("enabled", True):
             entry.pop("disabled", None)

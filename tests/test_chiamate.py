@@ -554,3 +554,46 @@ async def test_the_cronologia_list_hides_the_secret_variables_in_the_url_too(des
         listed = (await browser.get("/api/calls/history")).json()["entries"]
 
     assert listed[0]["url"] == "http://svc-evo.example.test/ordini?t={{Subject Token}}"
+
+
+async def test_the_disabled_query_parameters_of_a_call_are_listed_ticked_off_sent_once_ticked_and_kept_in_the_file(
+    desk, postman
+):
+    doc = json.loads(json.dumps(COLLECTION))
+    # As getCompanyInfo of wf-configs: the company is given by one of its parameters, all disabled in the file.
+    doc["item"].append({"name": "Company info", "request": {"method": "GET", "header": [], "url": {
+        "raw": "{{orders URL}}/company-info", "host": ["{{orders URL}}"], "path": ["company-info"],
+        "query": [{"key": "companyFiscalCode", "value": "{{Company Fiscal Code}}", "disabled": True},
+                  {"key": "lineNumber", "value": "{{Line Number}}", "disabled": True}],
+    }}, "response": []})  # fmt: skip
+    path = postman / "collections" / "Wonderful.postman_collection.json"
+    path.write_text(json.dumps(doc, indent=2))
+    (postman / "environments" / "EVO.postman_environment.json").write_text(json.dumps(_environment("EVO", {
+        "orders URL": "http://svc-evo.example.test", "Company Fiscal Code": "01234567890"})))  # fmt: skip
+    seen = []
+    desk.network.add("svc-evo.example.test", 80, _service(seen))
+    async with desk.unlocked_browser() as browser:
+        collection, at = await _call(browser, "Company info")
+        call = (await browser.get(f"/api/calls/collections/{collection}/items/{at}")).json()["call"]
+        listed = json.loads(json.dumps(call["query"]))
+        unchanged = await browser.put(f"/api/calls/collections/{collection}/items/{at}",
+                                      json={"name": "Company info", "call": call}, headers=POST)  # fmt: skip
+        file_unchanged = json.loads(path.read_text())
+        # Ticked in the editor: the page puts it in the URL too.
+        call["query"][0]["enabled"] = True
+        call["url"] = "{{orders URL}}/company-info?companyFiscalCode={{Company Fiscal Code}}"
+        await _send(browser, "Company info", change=lambda c: c.update(query=call["query"], url=call["url"]))
+        await browser.put(f"/api/calls/collections/{collection}/items/{at}", json={"name": "Company info", "call": call},
+                          headers=POST)  # fmt: skip
+
+    assert listed == [
+        {"key": "companyFiscalCode", "value": "{{Company Fiscal Code}}", "enabled": False},
+        {"key": "lineNumber", "value": "{{Line Number}}", "enabled": False},
+    ]
+    assert unchanged.status_code == 200
+    assert file_unchanged == doc
+    assert seen[0]["line"] == "GET /company-info?companyFiscalCode=01234567890 HTTP/1.1"
+    saved = json.loads(path.read_text())["item"][2]["request"]["url"]
+    assert saved["raw"] == "{{orders URL}}/company-info?companyFiscalCode={{Company Fiscal Code}}"
+    assert saved["query"] == [{"key": "companyFiscalCode", "value": "{{Company Fiscal Code}}"},
+                              {"key": "lineNumber", "value": "{{Line Number}}", "disabled": True}]  # fmt: skip
