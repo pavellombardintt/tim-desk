@@ -128,11 +128,12 @@ Once, create the Start menu shortcuts (later, the page's Client sull'host does t
 `start-desk.ps1`:
 
 1. runs `prepare-machine.ps1` (machine started if needed, Zscaler root CA, MTU 1500, network `tim-desk`);
-2. if a container `tim-desk` is already running, opens the page and exits 0: a second `podman run --replace`
-   would kill the running Desk;
+2. if a container `tim-desk` is already running, exits 0 (from **Avvia TIM Desk**, after opening the page): a
+   second `podman run --replace` would kill the running Desk;
 3. creates the watchdog through WMI, outside the wrapper's process tree;
-4. starts `open-desk.ps1`, which waits for the Desk and opens the page, already unlocked, `host-helper.ps1`,
-   the helper on the host for Client sull'host, and `notifier.ps1`, the toasts of the confirmations;
+4. from **Avvia TIM Desk** only (`-Interactive`), starts `open-desk.ps1`, which waits for the Desk and opens the
+   page, already unlocked; always starts `host-helper.ps1`, the helper on the host for Client sull'host, and
+   `notifier.ps1`, the toasts of the confirmations;
 5. runs `podman run --rm --init --replace --name tim-desk --label tim-desk.session=<guid> --stop-timeout 30` in the
    foreground, with `NET_ADMIN` and `/dev/net/tun` for the levels, the three ports and one port per Kubernetes
    cluster of `config.json` (from `8482`) published on `127.0.0.1`, the
@@ -171,7 +172,7 @@ The same scripts, behind the dashboard's buttons. The entry in `%LOCALAPPDATA%\t
 }
 ```
 
-**Avvia** runs `start-desk.ps1`. **Arresta** and **Riavvia** run the `stopCommand`, `stop-desk.ps1`; the wrapper
+**Avvia** runs `start-desk.ps1`, which does not open the page: **Apri** does. **Arresta** and **Riavvia** run the `stopCommand`, `stop-desk.ps1`; the wrapper
 exits 0, so the ports are free when Riavvia starts it again. If the wrapper does not exit within 15 s, the dashboard
 kills its process tree. **Apri** runs the `openCommand`, `open-desk.ps1 -Print`, which hands the dashboard a
 one-time link; the dashboard opens it in a new tab of the browser where you clicked Apri (Chrome, Edge, Firefox),

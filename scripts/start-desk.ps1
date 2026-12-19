@@ -33,10 +33,15 @@ try { $Host.UI.RawUI.WindowTitle = 'TIM Desk - chiudi questa finestra per fermar
 if ($LASTEXITCODE -ne 0) { Fail 'La macchina podman non è pronta: vedi i messaggi "machine" nel log.' }
 
 # Started twice (the shortcut clicked again): `podman run --replace` would kill the running Desk and its levels.
+# Only the "Avvia TIM Desk" shortcut opens the page; the tool-dashboard has its own Apri.
 $open = Join-Path $PSScriptRoot 'open-desk.ps1'
 if (& $podman ps -q --filter "name=^$Name$") {
-    Say "$Name is already running: opening the page instead"
-    & $open -Name $Name -PagePort $PagePort -ConfigDir $ConfigDir
+    if ($Interactive) {
+        Say "$Name is already running: opening the page instead"
+        & $open -Name $Name -PagePort $PagePort -ConfigDir $ConfigDir
+    } else {
+        Say "$Name is already running"
+    }
     exit 0
 }
 
@@ -50,9 +55,11 @@ $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Argumen
 if ($created.ReturnValue -ne 0) { Fail "Watchdog non avviato (rc $($created.ReturnValue)): non avvio un container che nessuno potrebbe fermare." }
 Say "watchdog pid $($created.ProcessId), session $session, log $watchdogLog"
 
-# Opens the page, already unlocked, once the Desk's server is up (it gives up after 120 s). Not a job: its output
-# goes to this console (the shortcut's window, or the tool-dashboard's log).
-Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$open`" -Name $Name -PagePort $PagePort -ConfigDir `"$ConfigDir`" -WaitSeconds 120"
+# From the "Avvia TIM Desk" shortcut only: opens the page, already unlocked, once the Desk's server is up (it gives up
+# after 120 s). Not a job: its output goes to this console (the shortcut's window).
+if ($Interactive) {
+    Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$open`" -Name $Name -PagePort $PagePort -ConfigDir `"$ConfigDir`" -WaitSeconds 120"
+}
 
 # The helper on the host: "Client sull'host" on the page sets up git, kube, the browser profiles and the Start menu
 # through it. It ends when this wrapper does.
