@@ -108,3 +108,16 @@ async def test_after_rigenera_the_new_page_key_opens_the_page(desk):
         page = await browser.get("/")
 
     assert page.status_code == 200
+
+
+async def test_a_one_time_link_can_lead_to_a_section_of_the_page(desk):
+    bearer = {"Authorization": f"Bearer {desk.page_key()}"}
+    url = (await desk.page.get("/login/link", params={"to": "conferme/7"}, headers=bearer)).json()["url"]
+    odd = await desk.page.get("/login/link", params={"to": '");alert(1);("'}, headers=bearer)
+
+    async with desk.new_browser() as browser:
+        r = await desk.open_link(browser, url)
+
+    assert r.status_code == 200
+    assert 'location.replace("/#/conferme/7")' in r.text
+    assert odd.status_code == 400

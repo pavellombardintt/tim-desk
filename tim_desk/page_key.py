@@ -1,7 +1,7 @@
 """The page key: one persistent value in the Desk's secrets file, in the `tim-desk-secrets` volume.
 
-`python -m tim_desk.page_key` prints it: the wrapper and the "Apri TIM Desk" shortcut read it with `podman exec`,
-so on the host it lives only in the memory of the Desk's own processes, never in a file.
+`python -m tim_desk.page_key` prints it: the wrapper, the "Apri TIM Desk" shortcut, the helper and the notifier read
+it with `podman exec`, so on the host it lives only in the memory of the Desk's own processes, never in a file.
 """
 
 import hashlib

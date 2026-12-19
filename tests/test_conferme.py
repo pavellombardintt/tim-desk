@@ -265,3 +265,62 @@ async def test_an_agent_that_hangs_up_withdraws_its_confirmation_and_a_late_si_s
     assert late.status_code == 409
     assert seen == []
     assert [r["verdict"] for r in rows if r["kind"] == "agent lane"] == ["withdrawn"]
+
+async def test_the_notifier_hears_a_pending_confirmation_and_its_resolution(desk):
+    desk.upstreams.add("ordini.prod.example.test", _answer([]))
+    await _connetti(desk)
+
+    async with desk.notifier_stream() as notifier, desk.unlocked_browser() as browser:
+        request = asyncio.create_task(desk.agent_lane.get("/" + GREEN))
+        pending = await notifier.next()
+        desk.clock.advance(30)
+        await browser.post(f"/api/confirmations/{pending[1]['id']}", json={"answer": "yes"}, headers=POST)
+        await asyncio.wait_for(request, 5)
+        resolved = await notifier.next()
+
+    assert notifier.status == 200
+    assert pending == ("pending", {
+        "id": pending[1]["id"], "sentence": "L'agente vuole leggere da produzione: ordini.prod.example.test",
+        "technical": f"GET {GREEN}", "expires_in": 120, "closed": None,
+    })  # fmt: skip
+    assert resolved == ("resolved", {
+        "id": pending[1]["id"], "sentence": "L'agente vuole leggere da produzione: ordini.prod.example.test",
+        "technical": f"GET {GREEN}", "expires_in": 90, "closed": "confirmed",
+    })  # fmt: skip
+
+
+async def test_the_notifier_hears_at_once_the_confirmations_already_pending(desk):
+    desk.upstreams.add("ordini.prod.example.test", _answer([]))
+    await _connetti(desk)
+
+    async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
+        await _next(stream, "rows")
+        request, pending = await _held(desk, stream)
+        desk.clock.advance(100)
+        async with desk.notifier_stream() as notifier:
+            announced = await notifier.next()
+            desk.clock.advance(20)
+            await asyncio.wait_for(request, 5)
+            expired = await notifier.next()
+
+    assert announced == ("pending", {
+        "id": pending["id"], "sentence": pending["sentence"], "technical": pending["technical"], "expires_in": 20,
+        "closed": None,
+    })  # fmt: skip
+    assert (expired[0], expired[1]["id"], expired[1]["closed"]) == ("resolved", pending["id"], "expired")
+
+
+async def test_the_notifier_stream_needs_the_page_key_and_ends_at_rigenera(desk):
+    old_key = desk.page_key()
+    async with desk.notifier_stream(key="not-the-key") as stranger:
+        refused = await stranger.next()
+
+    async with desk.notifier_stream() as notifier, desk.unlocked_browser() as browser:
+        await browser.post("/api/page-key/regenerate", headers=POST)
+        ended = await notifier.next()
+    async with desk.notifier_stream(key=old_key) as late:
+        late_refused = await late.next()
+
+    assert (stranger.status, refused) == (401, None)
+    assert ended is None
+    assert (late.status, late_refused) == (401, None)

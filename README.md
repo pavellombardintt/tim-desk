@@ -87,6 +87,8 @@ tokens) is Desk configuration, never code.
 - `scripts/host-helper.ps1`: the helper on the host, started by `start-desk.ps1` and ending with it: it takes the
   page's Client sull'host jobs from the Desk (`GET /host/work`, `POST /host/work/<id>`, with the page key as a Bearer
   token, read with `podman exec` and again after Rigenera) and runs `desk-clients.ps1` in its own console.
+- `scripts/notifier.ps1`: the notifier on the host, started by `start-desk.ps1` and ending with it: a Windows toast
+  for each confirmation the agent waits for (see Conferme below), with the page key read as `host-helper.ps1` does.
 - `skills/tim-access/`: the agent's skill on top of the agent lane (see Agent lane below), installed by
   `desk-clients.ps1`.
 
@@ -118,8 +120,8 @@ Once, create the Start menu shortcuts (later, the page's Client sull'host does t
 2. if a container `tim-desk` is already running, opens the page and exits 0: a second `podman run --replace`
    would kill the running Desk;
 3. creates the watchdog through WMI, outside the wrapper's process tree;
-4. starts `open-desk.ps1`, which waits for the Desk and opens the page, already unlocked, and `host-helper.ps1`,
-   the helper on the host for Client sull'host;
+4. starts `open-desk.ps1`, which waits for the Desk and opens the page, already unlocked, `host-helper.ps1`,
+   the helper on the host for Client sull'host, and `notifier.ps1`, the toasts of the confirmations;
 5. runs `podman run --rm --init --replace --name tim-desk --label tim-desk.session=<guid> --stop-timeout 30` in the
    foreground, with `NET_ADMIN` and `/dev/net/tun` for the levels, the three ports and one port per Kubernetes
    cluster of `config.json` (from `8482`) published on `127.0.0.1`, the
@@ -167,7 +169,7 @@ and keeps it out of its log. Without the `openCommand` the dashboard would open 
 Everything the Desk and its scripts write is one pino JSON line per event (`level`, `time`, `pid`, `hostname`,
 `name`, `msg`), the format TIM Release Desk and the ticket board write and the tool-dashboard formats. `name` says
 who wrote it: `desk` (the application in the container), `wrapper`, `machine`, `open-desk`, `stop-desk`,
-`host-helper`, `watchdog <session>`. Each request to the page and the agent lane is an `incoming request` and a
+`host-helper`, `notifier`, `watchdog <session>`. Each request to the page and the agent lane is an `incoming request` and a
 `request completed` line sharing a `reqId`, with `listener` set to `page` or `agent lane`; the dashboard hides its own
 checks of `/healthz`. Each user lane connection, forwards included, is one `user lane connection` line with
 `client`, `target`, `outcome`, `bytesOut`, `bytesIn` and `duration`. Only podman's own messages, if any, stay plain
@@ -186,7 +188,8 @@ with `podman exec tim-desk /opt/desk/bin/python -m tim_desk.page_key`.
   one with the page key (`GET /login/link`, `Authorization: Bearer <key>`) and opens it in the default browser
   (`-Browser` names another one, `-Print` only writes the link). The wrapper runs it at every start, **Apri** in the
   tool-dashboard (with `-Print`: the link opens in the browser where you clicked) and the **Apri TIM Desk**
-  shortcut whenever you want a new tab, without restarting the Desk. The cookie belongs
+  shortcut whenever you want a new tab, without restarting the Desk; a toast's click runs it with `-Uri`, and the
+  link (`GET /login/link?to=conferme/<id>`) leads to that section. The cookie belongs
   to the browser that opened the link: another browser, or another Chrome instance such as a TIM Desk profile,
   needs its own. In the Desk's logs the code is masked.
 - Every `POST` needs the cookie and `Origin: http://127.0.0.1:8479`, else 403.
@@ -390,10 +393,18 @@ The page's Conferme section, with the number of requests waiting next to it in t
   the last 200, until it stops.
 - `#/conferme/<id>` opens on one confirmation; on one already closed the page says so, on one the Desk does not know
   (from before a restart) too.
+- **Toasts**: `notifier.ps1` on the host raises a Windows toast under "TIM Desk" for each request waiting ("L'agente
+  aspetta la tua conferma", the sentence, the technical line), even with the page hidden or the browser closed. It
+  expires with the confirmation after 2 minutes and goes away as soon as it is resolved, or when the Desk stops. A
+  click opens Edge on `#/conferme/<id>` through the `tim-desk:` protocol: `open-desk.ps1 -Uri tim-desk:conferme/<id>`
+  asks the Desk for a one-time link at that moment. The AUMID "TIM Desk" and the protocol are registered in
+  `HKCU\Software\Classes` by the notifier at its start. Nothing leaves the PC.
 - `GET /api/confirmations` gives `{now, pending, decided}`, `GET /api/confirmations/<id>` one of them,
   `POST /api/confirmations/<id>` with `{"answer": "yes" | "no"}` answers it (`409` with the confirmation when it is
   closed already). The page's stream carries `pending`, `resolved` and `settled` (the agent got its answer), each with
-  the whole confirmation.
+  the whole confirmation. The notifier's stream, `GET /host/events` with the page key as a Bearer token, carries only
+  `pending` and `resolved`, with `{id, sentence, technical, expires_in, closed}`: first one `pending` for each
+  confirmation already waiting, then each change; it ends after Rigenera.
 
 ## User lane
 

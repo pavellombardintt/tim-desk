@@ -141,3 +141,18 @@ As above, with `PASSWORD_TIM` set for produzione and the page open on Registro.
    asks "L'agente vuole cercare nei log di produzione, su Kibana green"; `GET /api/status` on it asks as a write.
 6. **Already closed**: opening `#/conferme/<id>` of a decided one says "Questa conferma è già chiusa"; after
    restarting the Desk, "Il Desk non conosce questa conferma".
+
+## Toasts (issue #10)
+
+As in Confirmations, with the Desk started from **Avvia TIM Desk** (the wrapper's window shows `notifier` lines).
+
+1. **Toast**: a held `kib.ps1 -Method POST -Path /api/saved_objects/_find` raises a toast under "TIM Desk" with
+   "L'agente aspetta la tua conferma", the sentence and the technical line, also with the page minimised.
+2. **Click, browser closed**: with every Edge window closed, a click on the toast (or on it in the notification
+   centre) opens Edge on Conferme with that confirmation, already unlocked.
+3. **Resolved**: Sì or No on the page removes the toast from the notification centre at once.
+4. **Expiry**: a confirmation left 2 minutes leaves no toast behind; a toast clicked after its confirmation closed
+   opens the page on "Questa conferma è già chiusa".
+5. **Desk off**: **Arresta TIM Desk** with a toast up removes it, and no `notifier` process is left
+   (`Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | ? CommandLine -like '*notifier.ps1*'`).
+6. **Rigenera**: after Rigenera in Configurazione, a new held request still raises a toast within a few seconds.

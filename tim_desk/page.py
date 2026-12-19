@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import secrets
 from importlib import resources
 
@@ -27,12 +28,16 @@ HEARTBEAT = 15
 OPEN_PATHS = {"/healthz", "/login", "/login/link"}
 # Asked by the Desk's own processes on the host with the page key as a Bearer token, never by a browser.
 HOST_PATHS = "/host/"
+# What the notifier on the host turns into Windows toasts.
+NOTIFIER_EVENTS = {"pending", "resolved"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 # A navigation from the page itself, not a redirect: a SameSite=Strict cookie is not sent on a redirect chain that
 # started on another site (a link clicked elsewhere).
 _ENTER = """<!doctype html><meta charset="utf-8"><title>TIM Desk</title>
-<script>location.replace("/")</script>"""
+<script>location.replace("/{route}")</script>"""
+# Where a one-time link may lead: a section of the page, with the id of what to show (a toast: #/conferme/<id>).
+ROUTE = re.compile(r"[a-z]+(/\d+)?")
 
 
 def _locked(status):
@@ -48,22 +53,24 @@ class _OneTimeLinks:
         self._clock = clock
         self._codes = {}
 
-    def new(self):
+    def new(self, route=""):
         self._forget_expired()
         code = secrets.token_urlsafe(32)
-        self._codes[code] = self._clock.now() + LINK_TTL
+        self._codes[code] = (self._clock.now() + LINK_TTL, route)
         return code
 
     def use(self, code):
+        """The route the link leads to, or None if it is not a link of this Desk (any more)."""
         self._forget_expired()
-        return self._codes.pop(code, None) is not None
+        found = self._codes.pop(code, None)
+        return found[1] if found else None
 
     def forget_all(self):
         self._codes.clear()
 
     def _forget_expired(self):
         now = self._clock.now()
-        self._codes = {c: exp for c, exp in self._codes.items() if exp > now}
+        self._codes = {c: found for c, found in self._codes.items() if found[0] > now}
 
 
 def create_page(
@@ -78,16 +85,20 @@ def create_page(
         return PlainTextResponse("ok")
 
     async def new_one_time_link(request):
-        # Asked by the Desk's own processes on the host (wrapper, shortcut), which hold the page key.
+        # Asked by the Desk's own processes on the host (wrapper, shortcut, a toast's click), which hold the page key.
         if not _bearer_matches(request, page_key):
             return _locked(401)
-        return JSONResponse({"url": f"{origin}/login?code={links.new()}"})
+        to = request.query_params.get("to", "")
+        if to and not ROUTE.fullmatch(to):
+            return JSONResponse({"error": f"Non è una sezione della pagina: {to}"}, status_code=400)
+        return JSONResponse({"url": f"{origin}/login?code={links.new(f'#/{to}' if to else '')}"})
 
     async def open_one_time_link(request):
-        if not links.use(request.query_params.get("code", "")):
+        route = links.use(request.query_params.get("code", ""))
+        if route is None:
             return _locked(401)
         registro.add(DESK, "Pagina aperta con un link monouso")
-        response = HTMLResponse(_ENTER)
+        response = HTMLResponse(_ENTER.format(route=route))
         _set_cookie(response, page_key)
         return response
 
@@ -259,26 +270,52 @@ def create_page(
 
         return endpoint
 
-    async def stream(request):
-        cookie = request.cookies[COOKIE]
+    def event_stream(first, still_in, shown=lambda event, data: (event, data)):
+        """`first()` (what there is now), then each event that `shown` lets through (None skips it), with a heartbeat.
+        It ends when the Desk stops, and, checked at every wake-up, once `still_in()` says the key is gone (Rigenera).
+        """
 
         async def sse():
-            # Snapshot and listening start together, with no await between them: no row is lost or doubled. The
-            # page reads the Collegamento once it has the snapshot; from then on each change comes here.
+            # `first` and listening start together, with no await between them: nothing is lost or doubled.
             with events.listen() as queue:
-                yield _sse("rows", registro.rows())
+                for item in first():
+                    yield _sse(*item)
                 while True:
                     try:
                         item = await asyncio.wait_for(queue.get(), HEARTBEAT)
                     except TimeoutError:
                         item = ()
-                    # None: the Desk is stopping, the page reconnects to the next one on its own. Checked at every
-                    # wake-up: after Rigenera an open page gets nothing more.
-                    if item is None or not page_key.cookie_matches(cookie):
+                    if item is None or not still_in():
                         return
-                    yield _sse(*item) if item else ": \n\n"
+                    if not item:
+                        yield ": \n\n"
+                    elif (item := shown(*item)) is not None:
+                        yield _sse(*item)
 
         return StreamingResponse(sse(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+
+    async def stream(request):
+        cookie = request.cookies[COOKIE]
+        # The page reads the Collegamento once it has the rows; from then on each change comes here. When the Desk
+        # stops, the page reconnects to the next one on its own; after Rigenera it gets nothing more.
+        return event_stream(lambda: [("rows", registro.rows())], lambda: page_key.cookie_matches(cookie))
+
+    def _for_notifier(c):
+        # Only what a toast shows: the request's details stay on the page.
+        return {
+            "id": c["id"], "sentence": c["sentence"], "technical": c["technical"],
+            "expires_in": max(0, round(c["expires_at"] - clock.now())), "closed": c["closed"],
+        }  # fmt: skip
+
+    async def notifier_stream(request):
+        key = request.headers["authorization"].partition(" ")[2]
+        # The confirmations already pending first. After Rigenera the stream ends: the notifier reads the new key and
+        # comes back.
+        return event_stream(
+            lambda: [("pending", _for_notifier(c)) for c in confirmations.snapshot()["pending"]],
+            lambda: page_key.matches(key),
+            lambda event, c: (event, _for_notifier(c)) if event in NOTIFIER_EVENTS else None,
+        )
 
     app = Starlette(
         routes=[
@@ -315,6 +352,7 @@ def create_page(
             Route("/api/clients/{action:str}", clients_action, methods=["POST"]),
             Route("/host/work", host_work),
             Route("/host/work/{job:int}", host_work_done, methods=["POST"]),
+            Route("/host/events", notifier_stream),
             Route("/api/stream", stream),
             Route("/api/page-key/regenerate", regenerate, methods=["POST"]),
         ]

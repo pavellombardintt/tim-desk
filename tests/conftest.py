@@ -242,7 +242,17 @@ class Harness:
 
     @contextlib.asynccontextmanager
     async def event_stream(self, browser):
-        stream = EventStream(self.page_app, "/api/stream", dict(browser.cookies))
+        cookie = "; ".join(f"{k}={v}" for k, v in browser.cookies.items())
+        stream = EventStream(self.page_app, "/api/stream", {"cookie": cookie})
+        try:
+            yield stream
+        finally:
+            await stream.close()
+
+    @contextlib.asynccontextmanager
+    async def notifier_stream(self, key=None):
+        """What the notifier on the host listens to, with the page key it read with `podman exec`."""
+        stream = EventStream(self.page_app, "/host/events", {"authorization": f"Bearer {key or self.page_key()}"})
         try:
             yield stream
         finally:
@@ -254,18 +264,19 @@ def _client(app, port):
 
 
 class EventStream:
-    """A browser's EventSource on the page: httpx's ASGI transport waits for the whole body, a stream never ends."""
+    """An EventSource on the page listener (a browser's, or the notifier's): httpx's ASGI transport waits for the
+    whole body, a stream never ends."""
 
-    def __init__(self, app, path, cookies):
+    def __init__(self, app, path, headers):
         self.status = None
         self._events = asyncio.Queue()
         self._buffer = ""
         self._gone = asyncio.Event()
-        cookie = "; ".join(f"{k}={v}" for k, v in cookies.items())
         scope = {
             "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "scheme": "http",
             "path": path, "raw_path": path.encode(), "query_string": b"", "root_path": "",
-            "headers": [(b"host", f"127.0.0.1:{PAGE_PORT}".encode()), (b"cookie", cookie.encode())],
+            "headers": [(b"host", f"127.0.0.1:{PAGE_PORT}".encode())]
+                       + [(k.encode(), v.encode()) for k, v in headers.items()],
             "client": ("127.0.0.1", 50000), "server": ("127.0.0.1", PAGE_PORT),
         }  # fmt: skip
         self._task = asyncio.create_task(app(scope, self._receive, self._send))

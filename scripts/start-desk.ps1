@@ -59,6 +59,11 @@ Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteract
 $helper = Join-Path $PSScriptRoot 'host-helper.ps1'
 Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$helper`" -Name $Name -PagePort $PagePort -UserLanePort $UserLanePort -ParentPid $PID -Podman `"$podman`""
 
+# The notifier: a Windows toast for each confirmation the agent waits for, even with the browser closed. It ends when
+# this wrapper does.
+$notifier = Join-Path $PSScriptRoot 'notifier.ps1'
+Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$notifier`" -Name $Name -PagePort $PagePort -ParentPid $PID -Podman `"$podman`""
+
 # The user lane's TCP forwards, one per Kubernetes cluster of the configuration, from 8482: the Desk opens them at its
 # start, so their ports are published now; a cluster added later needs a restart.
 $forwards = @()

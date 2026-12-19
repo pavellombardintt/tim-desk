@@ -3,7 +3,8 @@ only place where they are answered. No answer within 2 minutes is a no (`expired
 answer withdraws it. Decided ones stay for the Conferme history, with what the agent got in the end.
 
 An open page hears `pending` when one is asked, `resolved` when it closes and `settled` once the agent has its
-answer; each carries the whole confirmation, with a `rev` that grows at every change of any of them."""
+answer; each carries the whole confirmation, with a `rev` that grows at every change of any of them. The notifier
+on the host hears only `pending` and `resolved`, for its toasts."""
 
 import asyncio
 import itertools
