@@ -16,11 +16,13 @@ from tim_desk.confirmations import Closed
 from tim_desk.connection import Busy, StepError
 from tim_desk.desk_secrets import SecretError, per_environment
 from tim_desk.host_clients import NO_HELPER, HostError
+from tim_desk.postman_files import Changed, FileError
 from tim_desk.registro import DESK
 
 LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard"
 ALREADY_CLOSED = "Questa conferma è già chiusa"
 NO_CONFIRMATION = "Il Desk non conosce questa conferma: è di prima di un riavvio, o non c'è mai stata"
+NO_CALL = "Questa chiamata non è più nella cronologia: le chiamate restano 30 giorni"
 COOKIE = "tim-desk-page"
 COOKIE_MAX_AGE = 400 * 24 * 3600  # the longest a browser keeps a cookie: in practice, until Rigenera
 LINK_TTL = 60
@@ -75,7 +77,7 @@ class _OneTimeLinks:
 
 def create_page(
     *, page_key, registro, events, desk_secrets, configuration, connection, confirmations, guided_setup, host_clients,
-    clock, origin,
+    calls, under_review, clock, origin,
 ):
     links = _OneTimeLinks(clock)
     page_html = resources.files("tim_desk").joinpath("static/index.html").read_text(encoding="utf-8")
@@ -257,6 +259,84 @@ def create_page(
         found = host_clients.finish(request.path_params["job"], await _json(request))
         return JSONResponse({"ok": found}, status_code=200 if found else 404)
 
+    def calls_endpoint(action):
+        """A Chiamate API: a file gone or not valid is a 400, an entry gone a 404, a file changed meanwhile a 409."""
+
+        async def endpoint(request):
+            body = await _json(request) if request.method not in SAFE_METHODS else {}
+            try:
+                result = await action(request, body)
+            except Changed:
+                return JSONResponse(
+                    {"error": "La collection è cambiata sul disco: riapri la chiamata e rifai le modifiche"},
+                    status_code=409,
+                )  # fmt: skip
+            except KeyError:
+                return JSONResponse({"error": NO_CALL}, status_code=404)
+            except FileError as e:
+                return JSONResponse({"error": str(e)}, status_code=400)
+            return result if isinstance(result, Response) else JSONResponse(result)
+
+        return endpoint
+
+    async def calls_tree(request, body):
+        return calls.tree()
+
+    async def calls_item(request, body):
+        return calls.item(request.path_params["collection"], request.path_params["path"])
+
+    async def calls_save(request, body):
+        if not isinstance(body.get("call"), dict) or not isinstance(body.get("name"), str):
+            raise FileError("Servono il nome della chiamata e la chiamata")
+        calls.save(request.path_params["collection"], request.path_params["path"], body["name"], body["call"])
+        return {"ok": True}
+
+    async def calls_import(request, body):
+        return {"ok": True, "file": calls.import_file(body.get("name") or "importato.json", body.get("doc"))}
+
+    def _call_of(body):
+        if not isinstance(body.get("call"), dict):
+            raise FileError("Manca la chiamata")
+        collection, path = body.get("collection"), str(body.get("path") or "")
+        return collection, path, body.get("postman_environment") or None, body["call"]
+
+    async def calls_destination(request, body):
+        return calls.destination(*_call_of(body))
+
+    async def calls_send(request, body):
+        return await calls.send(*_call_of(body))
+
+    async def calls_history(request, body):
+        q = request.query_params
+        return {"entries": calls.history(q.get("transaction", ""), q.get("path", ""), q.get("status", ""))}
+
+    async def calls_entry(request, body):
+        return calls.entry(request.path_params["id"])
+
+    async def calls_entry_reveal(request, body):
+        # The eye: the entry as it left and came back, to the page only.
+        return JSONResponse(calls.entry(request.path_params["id"], reveal=True), headers={"Cache-Control": "no-store"})
+
+    async def calls_variables(request, body):
+        return {"variables": calls.variables(request.path_params["name"])}
+
+    async def calls_variables_reveal(request, body):
+        return JSONResponse({"variables": calls.variables(request.path_params["name"], reveal=True)},
+                            headers={"Cache-Control": "no-store"})  # fmt: skip
+
+    async def calls_variable_set(request, body):
+        if not isinstance(body.get("value"), str):
+            raise FileError("Manca il valore")
+        calls.set_current(request.path_params["name"], request.path_params["key"], body["value"])
+        return {"ok": True}
+
+    async def calls_variables_reset(request, body):
+        calls.reset_current(request.path_params["name"])
+        return {"ok": True}
+
+    async def transaction_read(request):
+        return JSONResponse({"transaction": under_review.get()})
+
     def connection_action(action):
         async def endpoint(request):
             body = await _json(request)
@@ -348,6 +428,23 @@ def create_page(
             Route("/api/connection/step", connection_action(connection.submit), methods=["POST"]),
             Route("/api/connection/close", connection_action(lambda b: connection.close(b.get("step"))),
                   methods=["POST"]),
+            Route("/api/calls", calls_endpoint(calls_tree)),
+            Route("/api/calls/collections/{collection}/items/{path}", calls_endpoint(calls_item)),
+            Route("/api/calls/collections/{collection}/items/{path}", calls_endpoint(calls_save), methods=["PUT"]),
+            Route("/api/calls/import", calls_endpoint(calls_import), methods=["POST"]),
+            Route("/api/calls/destination", calls_endpoint(calls_destination), methods=["POST"]),
+            Route("/api/calls/send", calls_endpoint(calls_send), methods=["POST"]),
+            Route("/api/calls/history", calls_endpoint(calls_history)),
+            Route("/api/calls/history/{id:int}", calls_endpoint(calls_entry)),
+            Route("/api/calls/history/{id:int}/reveal", calls_endpoint(calls_entry_reveal), methods=["POST"]),
+            Route("/api/calls/postman-environments/{name}/variables", calls_endpoint(calls_variables)),
+            Route("/api/calls/postman-environments/{name}/variables", calls_endpoint(calls_variables_reset),
+                  methods=["DELETE"]),
+            Route("/api/calls/postman-environments/{name}/variables/reveal", calls_endpoint(calls_variables_reveal),
+                  methods=["POST"]),
+            Route("/api/calls/postman-environments/{name}/variables/{key}", calls_endpoint(calls_variable_set),
+                  methods=["PUT"]),
+            Route("/api/transaction", transaction_read),
             Route("/api/clients", clients_list),
             Route("/api/clients/{action:str}", clients_action, methods=["POST"]),
             Route("/host/work", host_work),

@@ -158,3 +158,32 @@ As in Confirmations, with the Desk started from **Avvia TIM Desk** (the wrapper'
 5. **Desk off**: **Arresta TIM Desk** with a toast up removes it, and no `notifier` process is left
    (`Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | ? CommandLine -like '*notifier.ps1*'`).
 6. **Rigenera**: after Rigenera in Configurazione, a new held request still raises a toast within a few seconds.
+
+## Chiamate (issue #15)
+
+What the fake postman-runtime of the tests cannot show: node and `postman-runtime` in the image, the `wf-configs`
+scripts, the folders mounted by the wrapper. With the image rebuilt, **Cartelle Postman** set to the
+`postman-collections` folder of `wf-configs` before starting the Desk, both levels up, and the Desk secrets of the
+Mailbot client imported (Importa da Postman) for collaudo.
+
+1. **Folders**: Chiamate lists the `Wonderful` collection and the EVO, EVO Direct, GREEN, GREEN Direct and LOCAL
+   environments; no folder is listed as "il Desk non vede". A folder added to the configuration after the start is
+   listed as not seen until a restart.
+2. **Login with scripts**: with EVO, Login › *Client Credentials* of Mailbot answers 200; Console shows the
+   collection's line "… - transactionID <24 hex>" and the test script's "access_token saved in "Subject Token"";
+   Variabili shows `Subject Token` changed; the header shows that transaction id as the transaction under review,
+   with "collaudo". **Valori correnti** shows `Subject Token` as `***` and, with the eye, the token; the EVO
+   environment file in `wf-configs` is unchanged (`git status` clean).
+3. **Desk secret**: Inviata shows `client_secret={{secret:<its secret>}}` and the eye the real value; the secret
+   shows "ultimo uso". With the secret deleted, the call leaves with the value of the environment file.
+4. **A call with the token**: a call of the collection that uses `{{Subject Token}}` as Bearer answers 200; Inviata
+   shows `Authorization: Bearer ***`.
+5. **Green**: with GREEN, the URL under the editor shows the red **produzione** badge; Invia sends at once, with no
+   confirmation.
+6. **Save**: change a query parameter of a call, **Salva**: `git diff` in `wf-configs` shows only that line, with
+   the file's line ends. Edit the same file in an editor: the tree on the page reloads within a few seconds.
+7. **Cronologia and Registro**: every send is in Cronologia, filtered by its transaction id, by `/token` and by
+   `2xx`; the Registro, under **chiamate**, has one row per send with a **cronologia** link that opens it; under
+   **corsia utente** the connections show the client `Postman`.
+8. **Script error**: a call whose test script throws shows the error and its console; the send is still in
+   Cronologia.

@@ -16,6 +16,7 @@ from tim_desk.configuration import CONFIG_DIR
 from tim_desk.desk import AGENT_LANE_PORT, PAGE_PORT, USER_LANE_PORT, create_desk
 from tim_desk.levels import LevelsSupervisor
 from tim_desk.log import setup as setup_log
+from tim_desk.runtime import PostmanRuntime
 from tim_desk.secrets_file import SECRETS_DIR
 from tim_desk.user_lane import Network, serve
 
@@ -50,6 +51,7 @@ def _server(app, host, port):
 async def main():
     # The origin the browser sees: the wrapper may publish the page on another host port than 8479.
     page_origin = os.environ.get("TIM_DESK_PAGE_ORIGIN", f"http://127.0.0.1:{PAGE_PORT}")
+    host = _bind_address()
     desk = create_desk(
         levels=LevelsSupervisor(),
         # The TIM hosts' certificates are not verified, as in the VM: their private CA is not public and Kibana's
@@ -61,8 +63,10 @@ async def main():
         secrets_dir=SECRETS_DIR,
         config_dir=CONFIG_DIR,
         page_origin=page_origin,
+        # The calls of the page leave through the user lane, as the user's own clients.
+        runtime=PostmanRuntime(),
+        user_lane_proxy=f"http://{host}:{USER_LANE_PORT}",
     )
-    host = _bind_address()
     servers = [
         _server(desk.page, host, PAGE_PORT),
         _server(desk.agent_lane, host, AGENT_LANE_PORT),
@@ -86,9 +90,10 @@ async def main():
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, on_signal)
 
-    watch = asyncio.create_task(desk.watch_gcloud())
+    watches = [asyncio.create_task(desk.watch_gcloud()), asyncio.create_task(desk.watch_calls())]
     await asyncio.gather(*(s.serve() for s in servers))
-    watch.cancel()
+    for watch in watches:
+        watch.cancel()
     log.info("listeners closed, stopping the levels")
     try:
         await asyncio.wait_for(desk.stop(), LEVELS_STOP_TIMEOUT)

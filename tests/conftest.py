@@ -2,12 +2,16 @@
 and its forwards are TCP listeners (CONNECT is a tunnel, not an HTTP request): they run on loopback ports."""
 
 import asyncio
+import base64
 import contextlib
 import json
+import re
+import socket
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -156,6 +160,86 @@ def _port(server):
     return server.sockets[0].getsockname()[1]
 
 
+@dataclass
+class Pm:
+    """What a collection's script sees, as `pm` in Postman: the Postman environment, the local variables (as
+    pm.variables.set leaves them) and the console, a list of (level, text)."""
+
+    environment: dict
+    variables: dict
+    console: list
+    response: httpx.Response | None = None
+
+
+class FakeRuntime:
+    """Stands in for node with postman-runtime: no JavaScript. Like it, it takes the call's collection (only the call
+    and its folders), the Postman environment and the proxy the Desk gives it, resolves the {{variables}} (local over
+    the environment's over the collection's) and sends the request through that proxy. A test plays the collection's
+    scripts with `prerequest(pm)` and `test(pm)`."""
+
+    def __init__(self):
+        self.jobs = []
+        self.prerequest = None
+        self.test = None
+        self.error = None  # what the runtime says instead of an answer, when a test sets it
+
+    async def run(self, *, collection, environment, proxy, timeout):
+        self.jobs.append({"collection": collection, "environment": environment, "proxy": proxy, "timeout": timeout})
+        out = {"request": None, "response": None, "console": [], "environment": {}, "error": None}
+        pm = Pm({v["key"]: v["value"] for v in environment["values"]}, {}, [])
+        if self.prerequest:
+            self.prerequest(pm)
+        item = collection["item"][0]
+        while "item" in item:
+            item = item["item"][0]
+        call = item["request"]
+
+        def resolve(text):
+            scopes = {v["key"]: v["value"] for v in collection.get("variable", [])} | pm.environment | pm.variables
+            return re.sub(r"\{\{([^{}]+)\}\}", lambda m: str(scopes.get(m[1], m[0])), text)
+
+        url = call["url"]["raw"]
+        for v in call["url"].get("variable", []):
+            url = re.sub(rf"/:{re.escape(v['key'])}(?=[/?#]|$)", lambda m, v=v: "/" + resolve(v["value"]), url)
+        method, url = call["method"], resolve(url)
+        headers = [(h["key"], resolve(h["value"])) for h in call.get("header", []) if not h.get("disabled")]
+        auth = call.get("auth") or {}
+        if auth.get("type") == "bearer":
+            token = resolve(next(p["value"] for p in auth["bearer"] if p["key"] == "token"))
+            if token:  # as postman-runtime: no header without a token
+                headers.append(("Authorization", f"Bearer {token}"))
+        body = call.get("body") or {}
+        content = None
+        if body.get("mode") == "raw":
+            content = resolve(body["raw"])
+        elif body.get("mode") == "urlencoded":
+            pairs = [p for p in body["urlencoded"] if not p.get("disabled")]
+            content = "&".join(f"{quote(p['key'])}={quote(resolve(p['value']))}" for p in pairs)
+            headers.append(("Content-Type", "application/x-www-form-urlencoded"))
+        headers.append(("User-Agent", "PostmanRuntime/7.57.0"))
+        out["request"] = {"method": method, "url": url, "headers": [list(h) for h in headers], "body": content}
+        if self.error:
+            out["error"] = self.error
+        else:
+            async with httpx.AsyncClient(proxy=proxy, trust_env=False) as client:
+                try:
+                    pm.response = await client.request(method, url, headers=headers, content=content)
+                except httpx.HTTPError as e:
+                    out["error"] = f"richiesta: {e}"
+            if pm.response is not None:
+                r = pm.response
+                out["response"] = {
+                    "status": r.status_code, "reason": r.reason_phrase,
+                    "headers": [[k, v] for k, v in r.headers.multi_items()],
+                    "body": base64.b64encode(r.content).decode(), "time": 120,
+                }  # fmt: skip
+                if self.test:
+                    self.test(pm)
+        out["console"] = [{"level": level, "text": text} for level, text in pm.console]
+        out["environment"] = pm.environment
+        return out
+
+
 class FakeClock:
     """Time that moves only when a test says so."""
 
@@ -202,7 +286,8 @@ class Harness:
     stop: Callable[[], Awaitable[None]]  # what __main__ does on SIGTERM, once the listeners are closed
     closing: Callable[[], None]  # what __main__ does on SIGTERM first: the long requests end, the listeners can close
     watch_gcloud: Callable[..., Awaitable[None]]  # the gcloud check __main__ runs every few minutes
-
+    runtime: "FakeRuntime"
+    config_dir: Path
     def through_user_lane(self, **kwargs):
         """A client that has the user lane as its proxy, as git or Postman on the host."""
         return httpx.AsyncClient(proxy=f"http://127.0.0.1:{self.user_lane_port}", trust_env=False, **kwargs)
@@ -316,17 +401,23 @@ def desk_config():
 @pytest.fixture
 async def desk(tmp_path, desk_config):
     levels, upstreams, network, clock = FakeLevels(), FakeUpstreams(), FakeNetwork(), FakeClock()
+    runtime = FakeRuntime()
     if desk_config is not None:
         (tmp_path / "config").mkdir()
         (tmp_path / "config" / "config.json").write_text(json.dumps(desk_config), encoding="utf-8")
+    # The user lane's port is known before the Desk is built: the calls go out through it.
+    lane_socket = socket.socket()
+    lane_socket.bind(("127.0.0.1", 0))
+    lane_port = lane_socket.getsockname()[1]
     d = create_desk(
         levels=levels, upstreams=upstreams, proxied=upstreams.via, network=network, clock=clock, secrets_dir=tmp_path,
-        config_dir=tmp_path / "config",
+        config_dir=tmp_path / "config", runtime=runtime, user_lane_proxy=f"http://127.0.0.1:{lane_port}",
+        host_folder=Path,
     )  # fmt: skip
     async with contextlib.AsyncExitStack() as stack:
         page = await stack.enter_async_context(_client(d.page, PAGE_PORT))
         agent = await stack.enter_async_context(_client(d.agent_lane, AGENT_LANE_PORT))
-        lane = await serve(d.user_lane.handle, "127.0.0.1", 0)
+        lane = await serve(d.user_lane.handle, sock=lane_socket)
         forwards = {port: await serve(handler, "127.0.0.1", 0) for port, handler in d.user_lane.forwards.items()}
         for server in (lane, *forwards.values()):
             stack.callback(server.close)
@@ -341,5 +432,5 @@ async def desk(tmp_path, desk_config):
         yield Harness(
             levels, upstreams, network, clock, page, agent, user, _port(lane),
             {port: _port(server) for port, server in forwards.items()}, tmp_path, new_browser, d.page, d.agent_lane,
-            d.stop, d.closing, d.watch_gcloud,
+            d.stop, d.closing, d.watch_gcloud, runtime, tmp_path / "config",
         )  # fmt: skip

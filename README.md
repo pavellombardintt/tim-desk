@@ -5,7 +5,7 @@ A podman container `tim-desk` that holds the 1st level, the 2nd level and the gc
 
 | Port   | Listener    | Today                                         |
 |--------|-------------|-----------------------------------------------|
-| `8479` | page        | the page behind the page key (see below), with Collegamento, Registro and Configurazione; `GET /healthz` without it: 200 as soon as the server is up, whatever the levels |
+| `8479` | page        | the page behind the page key (see below), with Collegamento, Conferme, Registro, Chiamate and Configurazione; `GET /healthz` without it: 200 as soon as the server is up, whatever the levels |
 | `8480` | agent lane  | the coding agent's only way in: `/https://…` through the guard, `/status` (see Agent lane below) |
 | `8481` | user lane   | the proxy for your own clients, `/kube/token`, `/kube/clusters` (see User lane below) |
 | `8482`… | kube forwards | one TCP forward per Kubernetes cluster of the configuration, in order |
@@ -30,7 +30,8 @@ tokens) is Desk configuration, never code.
   - `levels.py`: the levels supervisor: the 1st level with strongSwan, the 2nd level with
     `openconnect --protocol=pulse`, the gcloud login, the free checks before an OTP, and what the user lane asks
     gcloud (the token, a cluster's endpoint and CA); one at a time, as `connection.py` and `user_lane.py` ask.
-    `container/`: what it needs in the image (charon's configuration, the 2nd level's routing scripts).
+    `container/`: what it needs in the image (charon's configuration, the 2nd level's routing scripts, and
+    `calls/`, the node runner of Chiamate with `postman-runtime` pinned in its `package-lock.json`).
   - `pac.py`: the corporate PAC, downloaded at Connetti and read with `pacparser`.
   - `agent_lane.py`: the agent lane (see Agent lane below); `guard.py`: the guard, the only place of the agent's
     rules, a pure decision on each request.
@@ -43,13 +44,20 @@ tokens) is Desk configuration, never code.
     a network secret; the `{{secret:NAME}}` placeholders, the Kibana credential of each environment and the masks
     of everything that goes back to the agent or into the Registro.
   - `configuration.py`: the configuration in `config.json`, split into shared and personal (see below).
-  - `registro.py`: the Registro, in memory, in time order: Desk events, agent lane requests and user lane
-    connections.
+  - `registro.py`: the Registro, in memory, in time order: Desk events, agent lane requests, user lane
+    connections and the calls sent from Chiamate.
+  - `calls.py`: Chiamate (see below): the current values of each Postman environment, the Desk secrets that fill
+    its variables, the send through the user lane, the masks of the call history; `postman_files.py`: the Postman
+    files of the configured folders and the imported ones, read at every look and written back with their own
+    indentation, line ends and BOM; `call_history.py`: the call history (Cronologia), 30 days, in the volume;
+    `runtime.py`: node with `container/calls/run.js` and `postman-runtime`, one process per send;
+    `under_review.py`: the transaction under review in the page's header.
   - `log.py`: the pino log lines and the request log of the page and the agent lane.
 - `tests/`: `pytest` through the one seam: the listeners driven in-process (the user lane and its forwards on
-  loopback ports, CONNECT being a tunnel), with a fake levels supervisor, fake upstream TIM hosts, a fake TCP network
-  and a fake clock (`tests/conftest.py`). The real strongSwan, openconnect and gcloud, and the host-side PowerShell,
-  are checked by hand: [docs/manual-checks.md](docs/manual-checks.md).
+  loopback ports, CONNECT being a tunnel), with a fake levels supervisor, fake upstream TIM hosts, a fake TCP network,
+  a fake postman-runtime (no JavaScript: it resolves the variables and sends through the user lane; a test plays the
+  scripts) and a fake clock (`tests/conftest.py`). The real strongSwan, openconnect, gcloud and postman-runtime, and
+  the host-side PowerShell, are checked by hand: [docs/manual-checks.md](docs/manual-checks.md).
 - `scripts/prepare-machine.ps1`: gets the podman machine ready, for the build and for every start: exports the
   Zscaler root CA from the Windows store into `certs\` (ignored by git) if missing, starts the machine if needed,
   installs the CA in it (only when it changed), sets its `eth0` to MTU 1500 and creates the podman network
@@ -128,7 +136,9 @@ Once, create the Start menu shortcuts (later, the page's Client sull'host does t
 5. runs `podman run --rm --init --replace --name tim-desk --label tim-desk.session=<guid> --stop-timeout 30` in the
    foreground, with `NET_ADMIN` and `/dev/net/tun` for the levels, the three ports and one port per Kubernetes
    cluster of `config.json` (from `8482`) published on `127.0.0.1`, the
-   volume `tim-desk-secrets` on `/var/lib/tim-desk` and `%LOCALAPPDATA%\tim-desk` (created if missing) on `/config`.
+   volume `tim-desk-secrets` on `/var/lib/tim-desk`, `%LOCALAPPDATA%\tim-desk` (created if missing) on `/config`,
+   and each **Cartella Postman** of `config.json` that exists, read-write, on `/host/<drive>/<path>`
+   (`C:\a\b` on `/host/c/a/b`); a folder added later needs a restart.
 
 When the wrapper dies without the stop command (its window closed, its tree killed, or the tool-dashboard dead),
 the watchdog notices, runs `podman stop -t 30` for the container with this session's label only, and the Desk
@@ -437,6 +447,45 @@ authentication, no guard, no confirmations: the agent stays off it by rule.
 port `8481`, no authentication; Settings › General › *SSL certificate verification* off (the TIM CA is private).
 All of Postman's traffic then goes through the Desk: internet hosts leave as the PAC says, so they keep working, but
 with the Desk off Postman reaches nothing until you turn the proxy off.
+
+## Chiamate
+
+The page's Chiamate section: the calls you prepare and send to TIM services, as in Postman, from the collections in
+your folders. **Invia** is your own action: the call leaves through the user lane, with no guard and no
+confirmations, green included.
+
+- **Files**: collections and Postman environments (Postman v2.1 JSON) are read from the **Cartelle Postman** of the
+  personal configuration (every `*.json` below them) and from the files imported with **Importa…**, kept by the Desk
+  in `%LOCALAPPDATA%\tim-desk\collections`. They are read again at every look, and an open page reloads the tree
+  when one changes on disk. **Salva** writes the edited call back into its own file, with the file's indentation,
+  line ends and BOM, and what the editor does not show (descriptions, other auth types, form files) as it was: a
+  repository like `wf-configs` gets a diff of the changed lines only. A call moved in the file meanwhile is not
+  overwritten (`409`). A configured folder the Desk does not see (added after the start) is listed as such.
+- **Editor**: method, URL, query, headers, body (none, JSON, text, form urlencoded, form-data), auth (inherited,
+  none, Bearer). The URL as the Desk resolves it shows under it, with a red **produzione** badge when the destination
+  host is a host of produzione in the configuration.
+- **Scripts**: the collection's, folders' and call's pre-request and test scripts run with `postman-runtime` in the
+  container (`container/calls/run.js`, node), as in Postman: the `wf-configs` collection works unchanged. The
+  request leaves through the user lane (`CONNECT` for `https://`), certificates not verified as on the agent lane.
+- **Variables**: the Postman environment chosen at the top gives the variables; its **current values** (what the
+  scripts write in `pm.environment`, as login tokens, or what you set in **Valori correnti**) are kept by the Desk,
+  in `secrets.json` of the volume, never in the files. **Azzera i valori correnti** goes back to the files' values.
+- **Desk secrets**: a Desk secret with the same name as a variable (as it is, or as **Importa da Postman** names it:
+  `Mailbot Client Secret` is `MAILBOT_CLIENT_SECRET`), with a value in the environment of the destination host, fills
+  that variable at the send, empty or not; a host in no environment gets none. It is the secret's "ultimo uso".
+- **Transaction under review**: the transaction id that actually left (the `transactionid` header, any case, also
+  `transaction-id` or `x-transaction-id`) becomes the transaction under review, shown in the header of every section
+  with its environment; a call without one leaves it as it was (`GET /api/transaction`, the `transaction` event of
+  the stream).
+- **Cronologia**: every send, kept 30 days in the volume (`cronologia/`, one `0600` file each): what left (method,
+  URL, headers, body), the response (status, headers, body up to 1 MB), duration, the scripts' console, the variables
+  they changed and the ones Desk secrets filled. Filters by transaction id, path and status (`200`, `4xx`, `errore`);
+  **Riapri nell'editor** and **Salva nella collection**. It shows through the masks: Desk secrets by value as
+  `{{secret:NAME}}`, sensitive keys as `***`, `Authorization`, `Cookie` and API key headers as their scheme and
+  `***`, and the values of the secret variables of the send (by Postman type `secret` or by name, as
+  `Subject Token`) as `{{their name}}`; the eye shows the send as it was, on the page only.
+- **Registro**: each send is a row under the **chiamate** filter (method, URL, status, duration, transaction id),
+  linking to its Cronologia entry; never bodies.
 
 ## Tests
 

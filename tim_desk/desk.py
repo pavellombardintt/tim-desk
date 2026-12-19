@@ -1,5 +1,5 @@
 """The Desk: the page and the agent lane (ASGI) and the user lane with its forwards (TCP), over the levels supervisor,
-the TIM upstreams, the network and the clock."""
+the TIM upstreams, the network, the postman-runtime of the calls, the host's folders and the clock."""
 
 import asyncio
 import logging
@@ -10,6 +10,8 @@ from starlette.types import ASGIApp
 
 from tim_desk import guard
 from tim_desk.agent_lane import AgentLane
+from tim_desk.call_history import CallHistory
+from tim_desk.calls import Calls
 from tim_desk.configuration import Configuration
 from tim_desk.confirmations import Confirmations
 from tim_desk.connection import Connection
@@ -21,7 +23,9 @@ from tim_desk.log import RequestLog
 from tim_desk.pac import CorporatePac
 from tim_desk.page import create_page
 from tim_desk.page_key import PageKey
+from tim_desk.postman_files import PostmanFiles, mounted
 from tim_desk.registro import DESK, Registro
+from tim_desk.under_review import UnderReview
 from tim_desk.user_lane import UserLane
 
 PAGE_PORT = 8479
@@ -29,6 +33,8 @@ AGENT_LANE_PORT = 8480
 USER_LANE_PORT = 8481
 # How often the Desk asks gcloud whether its login still holds, so that the page shows an expiry nobody ran into.
 GCLOUD_CHECK = 300
+# How often the Desk looks at the Postman files, so that an open page shows a change on disk.
+CALLS_CHECK = 2
 
 log = logging.getLogger("tim_desk")
 
@@ -43,6 +49,7 @@ class Desk:
     clock: object
     events: Events
     host_clients: HostClients
+    postman_files: PostmanFiles
 
     def closing(self):
         """On SIGTERM, first: the requests that wait (an open page's stream, the helper's poll) end now, so the
@@ -62,13 +69,29 @@ class Desk:
             except Exception:
                 log.exception("the gcloud check failed")
 
+    async def watch_calls(self, every=CALLS_CHECK):
+        """Until cancelled: tells an open page when a Postman file is added, removed or written."""
+        seen = await asyncio.to_thread(self.postman_files.fingerprint)
+        while True:
+            await asyncio.sleep(every)
+            try:
+                now = await asyncio.to_thread(self.postman_files.fingerprint)
+            except Exception:
+                log.exception("the Postman files check failed")
+                continue
+            if now != seen:
+                seen = now
+                self.events.publish("calls", {})
+
 
 def create_desk(
-    *, levels, upstreams, proxied, network, clock, secrets_dir, config_dir, page_origin=f"http://127.0.0.1:{PAGE_PORT}",
-    own_hosts=None,
+    *, levels, upstreams, proxied, network, clock, secrets_dir, config_dir, runtime, user_lane_proxy,
+    page_origin=f"http://127.0.0.1:{PAGE_PORT}", own_hosts=None, host_folder=mounted,
 ):
     """`upstreams` is the transport towards the TIM hosts, `proxied(proxy_url)` one through a corporate proxy;
-    `own_hosts` the container's own names and addresses (found from its host name if not given)."""
+    `runtime` the postman-runtime of the calls, which go out through the user lane at `user_lane_proxy`;
+    `host_folder(path)` where a folder of the host is in the container; `own_hosts` the container's own names and
+    addresses (found from its host name if not given)."""
     events = Events()
     confirmations = Confirmations(clock, events)
     desk_secrets = DeskSecrets(secrets_dir, clock)
@@ -77,6 +100,13 @@ def create_desk(
     configuration = Configuration(config_dir)
     pac = CorporatePac(upstreams, clock)
     host_clients = HostClients(registro, clock)
+    postman_files = PostmanFiles(configuration, config_dir, host_folder)
+    under_review = UnderReview(events)
+    calls = Calls(
+        files=postman_files, configuration=configuration, desk_secrets=desk_secrets, runtime=runtime,
+        proxy=user_lane_proxy, history=CallHistory(secrets_dir, clock), under_review=under_review,
+        registro=registro, clock=clock, secrets_dir=secrets_dir,
+    )  # fmt: skip
     connection = Connection(
         levels=levels,
         registro=registro,
@@ -99,6 +129,8 @@ def create_desk(
             clock=clock, upstreams=upstreams,
         ),
         host_clients=host_clients,
+        calls=calls,
+        under_review=under_review,
         clock=clock,
         origin=page_origin,
     )
@@ -121,4 +153,5 @@ def create_desk(
         clock=clock,
         events=events,
         host_clients=host_clients,
+        postman_files=postman_files,
     )

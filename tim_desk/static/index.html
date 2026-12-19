@@ -133,6 +133,30 @@ details.cf[open] summary { margin-bottom: 8px; }
 .cf pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px;
   margin: 4px 0 0; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; }
 .outcome.confirmed { color: var(--ok); } .outcome.refused, .outcome.expired, .outcome.withdrawn { color: var(--danger); }
+.ch-grid { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 14px; align-items: start; }
+.ch-tree { position: sticky; top: 60px; max-height: calc(100vh - 80px); overflow: auto; padding: 6px 0; }
+.tn { padding: 4px 12px; cursor: pointer; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tn:hover { background: var(--bg-hover); } .tn.sel { background: var(--accent-soft); }
+.m { font-family: var(--mono); font-size: 10.5px; font-weight: 700; display: inline-block; width: 46px; color: var(--fg-dim); }
+.m-GET { color: var(--ok); } .m-POST { color: var(--warn); } .m-PUT, .m-PATCH { color: var(--accent); } .m-DELETE { color: var(--danger); }
+.prod { background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 9px; }
+.st { font-family: var(--mono); font-weight: 700; font-size: 12.5px; padding: 2px 8px; border-radius: 6px; }
+.st.good { color: var(--ok); background: var(--ok-soft); } .st.meh { color: var(--warn); background: var(--warn-soft); }
+.st.bad { color: var(--danger); background: var(--danger-soft); }
+pre.out { background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; margin: 0;
+  max-height: 480px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; }
+.lvl-error { color: var(--danger); } .lvl-warn { color: var(--warn); }
+table.kvt, table.vars { width: 100%; border-collapse: collapse; } table.kvt td { padding: 2px 4px; }
+table.kvt td.narrow { width: 1%; }
+table.vars th { text-align: left; font-size: 12px; color: var(--fg-dim); font-weight: 600; padding: 6px 4px; }
+table.vars td { padding: 5px 4px; border-top: 1px solid var(--border); vertical-align: top; }
+.hrow { display: grid; grid-template-columns: 64px 70px minmax(0, 1fr) auto auto 230px; gap: 10px; align-items: center;
+  padding: 7px 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.hrow:hover { background: var(--bg-hover); } .hrow.sel { background: var(--accent-soft); }
+.hrow .t { font-family: var(--mono); font-size: 12px; color: var(--fg-faint); }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.txbar { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 6px 12px; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--bg-card); }
 </style>
 </head>
 <body>
@@ -142,12 +166,13 @@ details.cf[open] summary { margin-bottom: 8px; }
 const LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard";
 const SECTIONS = [
   ["collegamento", "Collegamento"], ["conferme", "Conferme"], ["registro", "Registro"],
-  ["transaction", "Transaction", true], ["chiamate", "Chiamate", true], ["configurazione", "Configurazione"],
+  ["transaction", "Transaction", true], ["chiamate", "Chiamate"], ["configurazione", "Configurazione"],
 ];
 const LIGHTS = [["container", "Container"], ["level1", "1° livello"], ["level2", "2° livello"], ["gcloud", "gcloud"], ["proxy", "Proxy"]];
 // Kinds of Registro rows: the Desk's own events, the agent lane's requests and the user lane's connections (off by
-// default: the user's own traffic would flood the rest); the calls add theirs.
-const KINDS = [["desk", "eventi del Desk", true], ["agent lane", "corsia agente", true], ["user lane", "corsia utente", false]];
+// default: the user's own traffic would flood the rest) and the calls sent from Chiamate.
+const KINDS = [["desk", "eventi del Desk", true], ["agent lane", "corsia agente", true], ["user lane", "corsia utente", false],
+  ["call", "chiamate", true]];
 
 const S = {
   container: "connecting", rows: [], q: "", from: "", to: "",
@@ -232,7 +257,7 @@ function hl(s) {
   return s.replace(re, m => `<mark>${m}</mark>`);
 }
 const rowHtml = r => `<div class="item" title="${esc(when(r.at))}"><span class="t">${hhmmss(r.at)}</span>` +
-  `<span class="${r.kind === "desk" ? "desk" : ""}">${hl(r.text)}</span></div>`;
+  `<span class="${r.kind === "desk" ? "desk" : ""}">${hl(r.text)}${r.call ? ` · <a href="#/chiamate/cronologia/${+r.call}">cronologia</a>` : ""}</span></div>`;
 function renderRows() {
   const box = document.getElementById("rows"); if (!box) return;
   const rows = visibleRows();
@@ -481,6 +506,346 @@ setInterval(() => {
 }, 1000);
 
 const placeholder = title => `<h1>${title}</h1><p class="dim">Qui c'è solo il posto: la sezione arriva presto.</p>`;
+
+// ---- Chiamate: the collections of the Postman folders, the call editor, the call history and the current values ----
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+const BODY_MODES = [["none", "nessuno"], ["json", "JSON"], ["raw", "testo"], ["urlencoded", "form urlencoded"], ["formdata", "form-data"]];
+const AUTH_TYPES = [["inherit", "eredita dalla cartella"], ["noauth", "nessuna"], ["bearer", "Bearer token"]];
+const chRoute = () => (location.hash.match(/^#\/chiamate\/(\w+)(?:\/(\d+))?/) || []).slice(1);
+const chView = () => chRoute()[0] || "editor";
+S.ch = { tree: null, err: null, env: localStorage.getItem("tim-desk-env") || "", open: {}, sel: null, call: null, saved: null,
+  tab: "params", rtab: "body", busy: false, msg: null, result: null, revealed: null, dest: null,
+  hist: { entries: [], f: { transaction: "", path: "", status: "" }, entry: null, revealed: null, tab: "body", err: null },
+  vars: { rows: [], revealed: false, editing: null, value: "", err: null } };
+S.tx = null;  // the transaction under review
+const prodBadge = d => d === "produzione" ? `<span class="prod">produzione</span>` : d === "collaudo" ? `<span class="chip" style="border:1px solid var(--border)">collaudo</span>` : "";
+const statusClass = st => st == null ? "bad" : st < 300 ? "good" : st < 500 ? "meh" : "bad";
+const chDirty = () => !!S.ch.call && JSON.stringify(S.ch.call) !== S.ch.saved;
+const chBody = () => ({ collection: S.ch.sel.collection, path: S.ch.sel.path, postman_environment: S.ch.env || null, call: S.ch.call });
+
+async function chLoad() {
+  try { S.ch.tree = await api("GET", "/api/calls"); S.ch.err = null; } catch (e) { S.ch.err = e.message; }
+}
+async function chEnter() {
+  const [view, id] = chRoute();
+  if (!S.ch.tree) await chLoad();
+  if (view === "cronologia") { await chHistory(); if (id) await chEntry(+id); else S.ch.hist.entry = null; }
+  if (view === "variabili") await chVars();
+  render();
+}
+async function chOpen(collection, path) {
+  if (chDirty() && !await ask({ title: "Lasciare le modifiche?", ok: "Lascia", danger: true,
+    body: "La chiamata aperta ha modifiche che non sono nella collection." })) return;
+  try {
+    const r = await api("GET", `/api/calls/collections/${collection}/items/${path}`);
+    Object.assign(S.ch, { sel: { collection, path, name: r.name }, call: r.call, saved: JSON.stringify(r.call), result: null,
+      revealed: null, msg: null, dest: null });
+    chDest();
+  } catch (e) { S.ch.msg = { err: e.message }; }
+  render();
+}
+let chDestTimer = null;
+// Where the call goes, as the Desk resolves it: the red "produzione" badge comes from the destination host.
+function chDest() {
+  clearTimeout(chDestTimer);
+  chDestTimer = setTimeout(async () => {
+    if (!S.ch.call) return;
+    try { S.ch.dest = await api("POST", "/api/calls/destination", chBody()); } catch { S.ch.dest = null; }
+    const el = document.getElementById("ch-dest"); if (el) el.innerHTML = chDestHtml();
+  }, 250);
+}
+function chDestHtml() {
+  const d = S.ch.dest; if (!d) return "";
+  return `${prodBadge(d.destination)} <code class="faint">${esc(d.url)}</code>${d.destination ? "" : ` <span class="faint">· host in nessun ambiente: senza segreti del Desk</span>`}`;
+}
+function chEnv(v) {
+  S.ch.env = v; localStorage.setItem("tim-desk-env", v); chDest();
+  if (chView() === "variabili") chVars().then(render); else render();
+}
+async function chSend() {
+  if (S.ch.busy || !S.ch.call) return;
+  S.ch.busy = true; S.ch.msg = null; render();
+  try {
+    S.ch.result = await api("POST", "/api/calls/send", chBody()); S.ch.revealed = null;
+    S.ch.rtab = S.ch.result.response ? "body" : "console";
+  } catch (e) { S.ch.msg = { err: e.message }; }
+  S.ch.busy = false; render();
+}
+async function chSave() {
+  S.ch.msg = null;
+  try {
+    await api("PUT", `/api/calls/collections/${S.ch.sel.collection}/items/${S.ch.sel.path}`, { name: S.ch.sel.name, call: S.ch.call });
+    S.ch.saved = JSON.stringify(S.ch.call); S.ch.msg = { ok: "Salvata nella collection." };
+  } catch (e) { S.ch.msg = { err: e.message }; }
+  render();
+}
+async function chImport(input) {
+  const files = [...input.files]; input.value = "";
+  const done = [], bad = [];
+  for (const f of files) {
+    try {
+      let doc; try { doc = JSON.parse(await f.text()); } catch { throw new Error("non è JSON"); }
+      done.push((await api("POST", "/api/calls/import", { name: f.name, doc })).file);
+    } catch (e) { bad.push(`${f.name}: ${e.message}`); }
+  }
+  S.ch.msg = bad.length ? { err: bad.join("; ") } : { ok: `Importati e tenuti dal Desk: ${done.join(", ")}` };
+  await chLoad(); render();
+}
+// The query of the URL as a table: editing one edits the other.
+function chQuery() {
+  const u = S.ch.call.url, i = u.indexOf("?");
+  if (i < 0) return [];
+  return u.slice(i + 1).split("&").map(p => { const j = p.indexOf("="); return j < 0 ? { key: p, value: "" } : { key: p.slice(0, j), value: p.slice(j + 1) }; });
+}
+function chSetQuery(list) {
+  const base = S.ch.call.url.split("?")[0];
+  S.ch.call.url = list.length ? `${base}?${list.map(p => p.value === "" ? p.key : `${p.key}=${p.value}`).join("&")}` : base;
+}
+const chList = name => name === "query" ? chQuery() : name === "headers" ? S.ch.call.headers
+  : name === "pathvars" ? S.ch.call.path_variables : S.ch.call.body.form;
+function chSetList(name, list) {
+  if (name === "query") chSetQuery(list); else if (name === "headers") S.ch.call.headers = list;
+  else if (name === "pathvars") S.ch.call.path_variables = list; else S.ch.call.body.form = list;
+}
+// The path variables follow the :name segments of the URL, as in Postman: a value stays with its name.
+function chSyncPathVars() {
+  const c = S.ch.call, path = c.url.split("?")[0];
+  const names = [...path.matchAll(/\/:([A-Za-z0-9_.-]+)(?=\/|$)/g)].map(m => m[1]);
+  const before = c.path_variables.map(v => v.key).join("/");
+  c.path_variables = names.map(k => c.path_variables.find(v => v.key === k) || { key: k, value: "" });
+  return before !== names.join("/");
+}
+function chAdd(name) { const l = chList(name); l.push({ key: "", value: "", enabled: true }); chSetList(name, l); render(); }
+function chRemove(name, i) { const l = chList(name); l.splice(i, 1); chSetList(name, l); render(); chDest(); }
+function chToggle(name, i, on) { const l = chList(name); l[i].enabled = on; chSetList(name, l); render(); }
+function chInput(t) {
+  const b = t.dataset.bind, c = S.ch.call;
+  if (b === "url") { c.url = t.value; chDest(); if (chSyncPathVars() || S.ch.tab === "params") render(); return; }
+  if (b === "raw") c.body.raw = t.value;
+  else if (b === "token") c.auth.token = t.value;
+  else {
+    const [name, i, field] = b.split("."), l = chList(name);
+    l[+i][field] = t.value; chSetList(name, l);
+    if (name === "query") { const u = document.getElementById("ch-url"); if (u) u.value = c.url; chDest(); }
+  }
+  const mark = document.getElementById("ch-dirty"); if (mark) mark.hidden = !chDirty();
+}
+function chPretty() {
+  try { S.ch.call.body.raw = JSON.stringify(JSON.parse(S.ch.call.body.raw), null, 2); S.ch.msg = null; }
+  catch (e) { S.ch.msg = { err: `Il body non è JSON: ${e.message}` }; }
+  render();
+}
+function kvTable(list, name, { toggles = true, fixed = false } = {}) {
+  return `<table class="kvt">${list.map((p, i) => `<tr>
+      <td class="narrow">${toggles ? `<input type="checkbox" ${p.enabled !== false ? "checked" : ""} onchange="chToggle('${name}',${i},this.checked)">` : ""}</td>
+      <td>${fixed ? `<code>:${esc(p.key)}</code>` : `<input id="ch-${name}-${i}-k" data-bind="${name}.${i}.key" value="${esc(p.key)}" placeholder="chiave" autocomplete="off" spellcheck="false">`}</td>
+      <td>${p.type === "file" ? `<span class="small faint">file: ${esc(p.src || "")}</span>`
+        : `<input id="ch-${name}-${i}-v" data-bind="${name}.${i}.value" value="${esc(p.value)}" placeholder="valore" autocomplete="off" spellcheck="false">`}</td>
+      <td class="narrow">${fixed ? "" : `<button class="ghost" title="Togli" onclick="chRemove('${name}',${i})">×</button>`}</td></tr>`).join("")}</table>
+    ${fixed ? "" : `<button class="ghost small" onclick="chAdd('${name}')">+ aggiungi</button>`}`;
+}
+function chNodes(c, items, depth) {
+  return items.map(n => {
+    const k = `${c.id}:${n.path}`, pad = `style="padding-left:${12 + depth * 14}px"`;
+    if (n.items) return `<div class="tn" ${pad} onclick="S.ch.open['${k}']=!S.ch.open['${k}'];render()">${S.ch.open[k] ? "▾" : "▸"} ${esc(n.name)}</div>${S.ch.open[k] ? chNodes(c, n.items, depth + 1) : ""}`;
+    const sel = S.ch.sel && S.ch.sel.collection === c.id && S.ch.sel.path === n.path;
+    return `<div class="tn ${sel ? "sel" : ""}" ${pad} title="${esc(n.name)}" onclick="chOpen('${c.id}','${n.path}')"><span class="m m-${esc(n.method)}">${esc(n.method)}</span>${esc(n.name)}</div>`;
+  }).join("");
+}
+function chTree() {
+  const t = S.ch.tree;
+  if (!t) return `<div class="pad dim">${S.ch.err ? esc(S.ch.err) : "Caricamento…"}</div>`;
+  const collections = t.collections.map(c => `<div class="tn" title="${esc(c.file)}" onclick="S.ch.open['${c.id}']=!S.ch.open['${c.id}'];render()">
+      ${S.ch.open[c.id] ? "▾" : "▸"} <b>${esc(c.name)}</b></div>${S.ch.open[c.id] ? chNodes(c, c.items, 1) : ""}`).join("");
+  return (collections || `<div class="pad small dim">Nessuna collection: imposta le <b>Cartelle Postman</b> in <a href="#/configurazione">Configurazione</a> e riavvia il Desk, o usa <b>Importa…</b>.</div>`)
+    + t.missing.map(f => `<div class="pad small warn">Il Desk non vede <code>${esc(f)}</code>: una cartella aggiunta dopo l'avvio vuole un riavvio del Desk.</div>`).join("")
+    + t.errors.map(e => `<div class="pad small warn">${esc(e.file)}: ${esc(e.error)}</div>`).join("");
+}
+function chCall() {
+  if (!S.ch.call) return `<div class="card pad dim">Scegli una chiamata da una collection.</div>`;
+  const c = S.ch.call, b = c.body, a = c.auth;
+  const tabs = [["params", `Query (${chQuery().length + c.path_variables.length})`], ["headers", `Header (${c.headers.length})`], ["body", "Body"], ["auth", "Auth"]];
+  let part;
+  if (S.ch.tab === "params") part = kvTable(chQuery(), "query", { toggles: false }) + (c.path_variables.length
+    ? `<div class="small dim" style="margin-top:10px">Variabili di percorso</div>${kvTable(c.path_variables, "pathvars", { toggles: false, fixed: true })}` : "");
+  else if (S.ch.tab === "headers") part = kvTable(c.headers, "headers");
+  else if (S.ch.tab === "body") part = `<div class="row">${(b.mode === "other" ? [["other", "altro (dal file)"], ...BODY_MODES] : BODY_MODES).map(([k, n]) =>
+      `<label class="row small" style="gap:4px"><input type="radio" name="ch-mode" ${b.mode === k ? "checked" : ""} ${k === "other" ? "disabled" : ""} onchange="S.ch.call.body.mode='${k}';render()">${n}</label>`).join("")}
+      ${b.mode === "json" ? `<span class="grow"></span><button class="ghost small" onclick="chPretty()">Formatta</button>` : ""}</div>
+    <div style="margin-top:8px">${["raw", "json"].includes(b.mode) ? `<textarea id="ch-raw" data-bind="raw" rows="14" spellcheck="false">${esc(b.raw)}</textarea>`
+      : ["urlencoded", "formdata"].includes(b.mode) ? kvTable(b.form, "form") : b.mode === "other" ? `<div class="small dim">Un body che l'editor non modifica: parte com'è nel file.</div>` : ""}</div>`;
+  else part = `<div class="row"><select style="max-width:260px" onchange="S.ch.call.auth.type=this.value;render()">
+      ${(a.type === "other" ? [["other", `${a.name} (dal file)`], ...AUTH_TYPES] : AUTH_TYPES).map(([k, n]) => `<option value="${k}" ${a.type === k ? "selected" : ""} ${k === "other" ? "disabled" : ""}>${esc(n)}</option>`).join("")}</select>
+      ${a.type === "bearer" ? `<input id="ch-token" data-bind="token" value="${esc(a.token)}" placeholder="token, per esempio {{Session Token}}" class="mono" autocomplete="off" spellcheck="false">` : ""}</div>
+    <div class="small faint" style="margin-top:6px">${a.type === "inherit" ? "L'autorizzazione della cartella o della collection, come in Postman." : a.type === "other" ? "Un'autorizzazione che l'editor non modifica: parte com'è nel file." : ""}</div>`;
+  return `<div class="card pad">
+    <div class="row"><b class="grow ellipsis">${esc(S.ch.sel.name)} <span id="ch-dirty" class="small warn" ${chDirty() ? "" : "hidden"}>modificata</span></b></div>
+    <div class="row" style="margin-top:8px">
+      <select style="width:110px" onchange="S.ch.call.method=this.value;render()">${[...new Set([c.method, ...METHODS])].map(m => `<option ${m === c.method ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+      <input id="ch-url" data-bind="url" value="${esc(c.url)}" class="mono" autocomplete="off" spellcheck="false">
+      <button class="primary" onclick="chSend()" ${S.ch.busy ? "disabled" : ""}>${S.ch.busy ? "Invio…" : "Invia"}</button>
+      <button onclick="chSave()" title="Scrive la chiamata nel suo file della collection">Salva</button></div>
+    <div id="ch-dest" class="small" style="margin-top:6px">${chDestHtml()}</div>
+    <div class="row" style="margin-top:10px">${tabs.map(([k, n]) => `<button class="chip ${S.ch.tab === k ? "on" : ""}" onclick="S.ch.tab='${k}';render()">${n}</button>`).join("")}</div>
+    <div style="margin-top:8px">${part}</div></div>`;
+}
+function chFormat(r) {
+  if (r.binary) return `[binario, ${r.size} byte]`;
+  try { return JSON.stringify(JSON.parse(r.body), null, 2); } catch { return r.body; }
+}
+// One send, from the editor ("ed") or the call history ("hist"): masked, or as it left and came back with the eye.
+function chEntryHtml(e, rev, where) {
+  const x = rev || e, r = x.response, holder = where === "ed" ? "S.ch.rtab" : "S.ch.hist.tab", tab = where === "ed" ? S.ch.rtab : S.ch.hist.tab;
+  const tabs = [["body", "Body"], ["headers", `Header${r ? ` (${r.headers.length})` : ""}`], ["sent", "Inviata"],
+    ["console", `Console (${x.console.length})`], ["vars", `Variabili (${x.changed.length})`]];
+  const pre = t => `<pre class="out">${esc(t)}</pre>`;
+  const pairs = l => `<div class="kv">${l.map(([k, v]) => `<span class="dim">${esc(k)}</span><code>${esc(v)}</code>`).join("")}</div>`;
+  let body;
+  if (tab === "body") body = r ? pre(chFormat(r)) + (r.cut ? `<div class="small warn">Tenuto solo il primo MB di ${r.size} byte.</div>` : "") : `<div class="err">${esc(x.error || "Nessuna risposta")}</div>`;
+  else if (tab === "headers") body = r ? pairs(r.headers) : "";
+  else if (tab === "sent") body = x.sent ? `<div class="mono small">${esc(x.sent.method)} ${esc(x.sent.url)}</div>${pairs(x.sent.headers)}${x.sent.body ? pre(x.sent.body) : ""}` : `<div class="dim small">Non è partita.</div>`;
+  else if (tab === "console") body = x.console.length ? `<pre class="out">${x.console.map(l => `<span class="lvl-${esc(l.level)}">${esc(l.text)}</span>`).join("\n")}</pre>` : `<div class="dim small">Gli script non hanno scritto nulla.</div>`;
+  else body = (x.changed.map(c => `<div class="small"><code>${esc(c.key)}</code>: <code>${esc(c.before || "—")}</code> → <code>${esc(c.after)}</code></div>`).join("")
+      || `<div class="dim small">Gli script non hanno cambiato variabili d'ambiente.</div>`)
+    + (x.filled.length ? `<div class="small dim" style="margin-top:6px">Dai segreti del Desk: ${x.filled.map(f => `<code>${esc(f.variable)}</code> ← <code>${esc(f.secret)}</code>`).join(", ")}</div>` : "");
+  return `<div class="card pad" style="margin-top:12px">
+    <div class="row" style="flex-wrap:wrap"><span class="st ${statusClass(r && r.status)}">${r ? `${r.status} ${esc(r.reason || "")}` : "errore"}</span>
+      <span class="small dim">${Math.round(x.duration * 1000)} ms${r ? ` · ${r.size} byte` : ""}</span>${prodBadge(x.destination)}
+      ${x.transaction ? `<span class="small">transaction <code>${esc(x.transaction)}</code></span>` : ""}
+      <span class="grow"></span><span class="small faint">${esc(x.postman_environment || "senza variabili d'ambiente")} · ${when(x.at)}</span>
+      <button class="ghost" title="${rev ? "Nascondi" : "Mostra"} i valori segreti" onclick="chReveal('${where}')">${rev ? "🙈" : "👁"}</button></div>
+    ${x.error && r ? `<div class="err">${esc(x.error)}</div>` : ""}
+    <div class="row" style="margin-top:8px">${tabs.map(([k, n]) => `<button class="chip ${tab === k ? "on" : ""}" onclick="${holder}='${k}';render()">${n}</button>`).join("")}</div>
+    <div style="margin-top:8px">${body}</div></div>`;
+}
+async function chReveal(where) {
+  const holder = where === "ed" ? S.ch : S.ch.hist, e = where === "ed" ? S.ch.result : S.ch.hist.entry;
+  if (holder.revealed) { holder.revealed = null; return render(); }
+  try { holder.revealed = await api("POST", `/api/calls/history/${e.id}/reveal`); } catch (err) { S.ch.msg = { err: err.message }; }
+  render();
+}
+function chEditor() {
+  return `<div class="ch-grid"><div class="card ch-tree">${chTree()}</div>
+    <div>${chCall()}${S.ch.result ? chEntryHtml(S.ch.result, S.ch.revealed, "ed") : ""}</div></div>`;
+}
+// ---- Cronologia ----
+let chHistTimer = null;
+async function chHistory() {
+  const q = new URLSearchParams(Object.entries(S.ch.hist.f).filter(([, v]) => v.trim())).toString();
+  try { S.ch.hist.entries = (await api("GET", `/api/calls/history${q ? `?${q}` : ""}`)).entries; S.ch.hist.err = null; }
+  catch (e) { S.ch.hist.err = e.message; }
+}
+async function chEntry(id) {
+  try { S.ch.hist.entry = await api("GET", `/api/calls/history/${id}`); S.ch.hist.err = null; }
+  catch (e) { S.ch.hist.entry = null; S.ch.hist.err = e.message; }
+  S.ch.hist.revealed = null;
+}
+async function chReopen(id) {
+  if (chDirty() && !await ask({ title: "Lasciare le modifiche?", ok: "Lascia", danger: true,
+    body: "La chiamata aperta nell'editor ha modifiche che non sono nella collection." })) return;
+  try {
+    const e = await api("POST", `/api/calls/history/${id}/reveal`);
+    Object.assign(S.ch, { sel: { collection: e.collection.id, path: e.item.path, name: e.item.name },
+      call: { path_variables: [], ...e.call }, saved: null,
+      result: null, revealed: null, msg: { ok: `Riaperta la chiamata delle ${hhmmss(e.at)}: Salva la scrive nella collection.` } });
+    if (e.postman_environment) { S.ch.env = e.postman_environment; localStorage.setItem("tim-desk-env", e.postman_environment); }
+    location.hash = "#/chiamate"; chDest();
+  } catch (err) { S.ch.hist.err = err.message; render(); }
+}
+async function chSaveFrom(id) {
+  try {
+    const e = await api("POST", `/api/calls/history/${id}/reveal`);
+    if (!await ask({ title: `Salvare «${esc(e.item.name)}» nella collection?`, ok: "Salva",
+      body: `La chiamata di questo invio sostituisce quella che c'è ora in <b>${esc(e.collection.name)}</b>, nel suo file.` })) return;
+    await api("PUT", `/api/calls/collections/${e.collection.id}/items/${e.item.path}`, { name: e.item.name, call: e.call });
+    S.ch.msg = { ok: `«${e.item.name}» salvata nella collection.` };
+  } catch (err) { S.ch.msg = { err: err.message }; }
+  render();
+}
+function chCronologia() {
+  const h = S.ch.hist, f = h.f, open = +(chRoute()[1] || 0), e = h.entry && h.entry.id === open ? h.entry : null;
+  const detail = e ? `<div class="pad" style="border-bottom:1px solid var(--border)">
+      <div class="row"><span class="small dim grow">${esc(e.collection.name)} › ${esc(e.item.name)}</span>
+        <button onclick="chReopen(${e.id})">Riapri nell'editor</button><button onclick="chSaveFrom(${e.id})">Salva nella collection</button></div>
+      ${chEntryHtml(e, h.revealed, "hist")}</div>` : "";
+  const listed = h.entries.some(x => x.id === open);
+  return `<div class="tools">
+      <input id="ch-f-transaction" data-hf="transaction" value="${esc(f.transaction)}" placeholder="transaction id" style="width:220px" autocomplete="off">
+      <input id="ch-f-path" data-hf="path" value="${esc(f.path)}" placeholder="percorso, per esempio /token" style="width:220px" autocomplete="off">
+      <input id="ch-f-status" data-hf="status" value="${esc(f.status)}" placeholder="stato: 200, 4xx, errore" style="width:170px" autocomplete="off">
+      <span class="grow"></span><span class="small faint">${h.entries.length} chiamate · restano 30 giorni</span></div>
+    ${h.err ? `<div class="err">${esc(h.err)}</div>` : ""}
+    <div class="card">${listed ? "" : detail}${h.entries.map(x => `<div id="ch-h-${x.id}" class="hrow ${open === x.id ? "sel" : ""}" onclick="location.hash='#/chiamate/cronologia/${open === x.id ? "" : x.id}'">
+        <span class="t" title="${esc(when(x.at))}">${hhmmss(x.at)}</span><span class="st ${statusClass(x.status)}">${x.status ?? "errore"}</span>
+        <span class="mono small ellipsis">${esc(x.method || "")} ${esc(x.url || x.error || "")}</span>${prodBadge(x.destination) || "<span></span>"}
+        <span class="small faint">${esc(x.postman_environment || "")}</span><span class="small mono ellipsis">${esc(x.transaction || "")}</span></div>
+      ${open === x.id ? detail : ""}`).join("") || `<div class="empty faint">Nessuna chiamata${Object.values(f).some(v => v.trim()) ? " con questi filtri" : ""}.</div>`}</div>`;
+}
+// ---- Variabili: the current values the Desk keeps for each Postman environment ----
+async function chVars() {
+  const v = S.ch.vars;
+  if (!S.ch.env) { v.rows = []; return; }
+  const url = `/api/calls/postman-environments/${encodeURIComponent(S.ch.env)}/variables`;
+  try { v.rows = (v.revealed ? await api("POST", `${url}/reveal`) : await api("GET", url)).variables; v.err = null; }
+  catch (e) { v.rows = []; v.err = e.message; }
+}
+async function chVarsReveal() { S.ch.vars.revealed = !S.ch.vars.revealed; await chVars(); render(); }
+function chVarEdit(i) {
+  const v = S.ch.vars, r = v.rows[i];
+  v.editing = r.key; v.value = r.hidden ? "" : r.current ?? r.initial ?? ""; render();
+  const el = document.getElementById("ch-var-edit"); if (el) el.focus();
+}
+async function chVarSave() {
+  const v = S.ch.vars;
+  try { await api("PUT", `/api/calls/postman-environments/${encodeURIComponent(S.ch.env)}/variables/${encodeURIComponent(v.editing)}`, { value: v.value }); v.editing = null; }
+  catch (e) { v.err = e.message; }
+  await chVars(); render();
+}
+async function chVarsReset() {
+  if (!await ask({ title: `Azzerare i valori correnti di ${esc(S.ch.env)}?`, ok: "Azzera", danger: true,
+    body: "Restano i valori iniziali dei file; i token scritti dagli script vanno rifatti con i login." })) return;
+  try { await api("DELETE", `/api/calls/postman-environments/${encodeURIComponent(S.ch.env)}/variables`); } catch (e) { S.ch.vars.err = e.message; }
+  await chVars(); render();
+}
+function chVariabili() {
+  const v = S.ch.vars;
+  if (!S.ch.env) return `<div class="card pad dim">Scegli le variabili d'ambiente in alto.</div>`;
+  return `<div class="card pad"><div class="row"><b class="grow">${esc(S.ch.env)}</b>
+      <button class="ghost" title="${v.revealed ? "Nascondi" : "Mostra"} i valori segreti" onclick="chVarsReveal()">${v.revealed ? "🙈" : "👁"}</button>
+      <button onclick="chVarsReset()">Azzera i valori correnti</button></div>
+    <div class="small faint" style="margin-top:4px">Il valore iniziale è quello del file; il valore corrente lo tiene il Desk, mai nei file: lo scrivono gli
+      script (i token dei login) o lo cambi qui. All'invio, un segreto del Desk con lo stesso nome, nell'ambiente dell'host chiamato, prende il posto di entrambi.</div>
+    <table class="vars" style="margin-top:8px"><tr><th>Variabile</th><th>Valore iniziale (file)</th><th>Valore corrente (Desk)</th><th></th></tr>
+    ${v.rows.map((r, i) => `<tr><td><code>${esc(r.key)}</code>${r.desk_secret ? `<div class="small" style="color:var(--ok)">dal segreto ${esc(r.desk_secret)}</div>` : ""}</td>
+      <td><code class="value">${esc(r.initial ?? "")}</code></td>
+      <td>${v.editing === r.key ? `<input id="ch-var-edit" data-var="1" value="${esc(v.value)}" autocomplete="off" spellcheck="false">`
+        : r.current == null ? `<span class="faint">—</span>` : `<code class="value">${esc(r.current)}</code>`}</td>
+      <td style="white-space:nowrap">${v.editing === r.key ? `<button class="primary" onclick="chVarSave()">Salva</button><button class="ghost" onclick="S.ch.vars.editing=null;render()">Annulla</button>`
+        : `<button class="ghost" onclick="chVarEdit(${i})">Cambia</button>`}</td></tr>`).join("")}</table>
+    ${v.err ? `<div class="err">${esc(v.err)}</div>` : ""}</div>`;
+}
+function chiamate() {
+  const view = chView(), envs = S.ch.tree ? S.ch.tree.postman_environments : [], m = S.ch.msg;
+  const known = envs.some(e => e.name === S.ch.env);
+  return `<h1>Chiamate</h1>
+    <div class="tools">${[["editor", "Editor"], ["cronologia", "Cronologia"], ["variabili", "Valori correnti"]].map(([k, n]) =>
+        `<a class="chip ${view === k ? "on" : ""}" style="border:1px solid var(--border);text-decoration:none;color:inherit" href="#/chiamate${k === "editor" ? "" : `/${k}`}">${n}</a>`).join("")}
+      <span class="grow"></span><span class="small dim">Variabili d'ambiente</span>
+      <select onchange="chEnv(this.value)" style="width:200px"><option value="">nessuna</option>
+        ${envs.map(e => `<option value="${esc(e.name)}" title="${esc(e.file)}" ${e.name === S.ch.env ? "selected" : ""}>${esc(e.name)}</option>`).join("")}
+        ${S.ch.env && !known ? `<option selected value="${esc(S.ch.env)}">${esc(S.ch.env)} (non trovato)</option>` : ""}</select>
+      <button onclick="document.getElementById('ch-import').click()" title="Collection o ambienti Postman v2.1: il Desk li tiene in %LOCALAPPDATA%\\tim-desk\\collections">Importa…</button>
+      <input type="file" id="ch-import" accept=".json,application/json" multiple hidden onchange="chImport(this)"></div>
+    ${m ? `<div class="${m.err ? "err" : "small dim"}" style="margin:0 0 10px">${esc(m.err || m.ok)}</div>` : ""}
+    ${view === "cronologia" ? chCronologia() : view === "variabili" ? chVariabili() : chEditor()}`;
+}
+// The transaction under review, in the header of every section.
+function txBar() {
+  const t = S.tx; if (!t) return "";
+  return `<div class="txbar"><span class="small dim">transaction in esame</span><code>${esc(t.id)}</code>${prodBadge(t.environment)}
+    <span class="small faint">${t.call ? `dalla <a href="#/chiamate/cronologia/${t.call}">chiamata delle ${hhmmss(t.at)}</a>` : `dalle ${hhmmss(t.at)}`}</span>
+    <button class="ghost small" title="Copia" onclick="navigator.clipboard.writeText(S.tx.id)">⧉</button></div>`;
+}
 
 // ---- Configurazione ----
 const getPath = (o, p) => p.split(".").reduce((a, k) => a == null ? a : a[k], o);
@@ -1162,7 +1527,7 @@ function render() {
     // The guided setup takes the whole page: no navigation while it is open.
     document.getElementById("app").innerHTML = `<main class="setup">${cfNotice()}${guided()}</main>`;
   } else {
-  const body = { collegamento, conferme, registro, configurazione }[page] || (() => placeholder(known ? known[1] : "TIM Desk"));
+  const body = { collegamento, conferme, registro, chiamate, configurazione }[page] || (() => placeholder(known ? known[1] : "TIM Desk"));
   const waiting = cfPending().length;
   document.getElementById("app").innerHTML = `
   <div class="shell">
@@ -1172,7 +1537,7 @@ function render() {
       <div class="lights">${LIGHTS.map(([k, n]) => `<a href="#/collegamento" title="${esc(lightText(k).replace(/<[^>]+>/g, ""))}">
         <span class="dot ${lightState(k)}"></span><span class="grow">${n}</span></a>`).join("")}</div>
     </nav>
-    <main>${page === "conferme" ? "" : cfNotice()}${body()}</main>
+    <main>${page === "conferme" ? "" : cfNotice()}${txBar()}${body()}</main>
   </div>`;
   }
   renderRows();
@@ -1182,6 +1547,13 @@ function render() {
 
 document.addEventListener("input", ev => {
   const t = ev.target;
+  if (t.dataset.bind) { chInput(t); return; }
+  if (t.dataset.hf) {
+    S.ch.hist.f[t.dataset.hf] = t.value;
+    clearTimeout(chHistTimer); chHistTimer = setTimeout(async () => { await chHistory(); render(); }, 300);
+    return;
+  }
+  if (t.dataset.var) { S.ch.vars.value = t.value; return; }
   if (t.dataset.conn) { S.form[t.dataset.conn] = t.value; return; }
   if (t.dataset.gs) { S.gs.form[t.dataset.gs] = t.value; return; }
   if (t.dataset.path) { S.draft[t.dataset.path] = t.value; return; }
@@ -1193,6 +1565,8 @@ document.addEventListener("input", ev => {
   renderRows();
 });
 document.addEventListener("keydown", ev => {
+  if (ev.key === "Enter" && ev.target.id === "ch-url") { ev.preventDefault(); chSend(); }
+  if (ev.key === "Enter" && ev.target.id === "ch-var-edit") { ev.preventDefault(); chVarSave(); }
   if (ev.key === "Enter" && ev.target.dataset && ev.target.dataset.conn) { ev.preventDefault(); submitStep(); }
   if (ev.key === "Enter" && ev.target.dataset && ev.target.dataset.gs && ev.target.tagName === "INPUT") {
     ev.preventDefault();
@@ -1205,6 +1579,7 @@ addEventListener("hashchange", () => {
   if (section() === "benvenuto" && !S.gs.step && S.setup) gsSet(S.setup.resume);
   if (cfRoute()) S.cf.open[cfRoute()] = true;
   render(); section() === "registro" ? toBottom() : cfScroll();
+  if (section() === "chiamate") chEnter();
 });
 // Opened on one confirmation (from the notice or a notification): that one in view.
 function cfScroll() {
@@ -1221,7 +1596,8 @@ function connect() {
     // A (re)connection may be to a Desk started again: its confirmations start over, ids and all. What the stream
     // brings while the list loads is kept.
     S.cf.items = {};
-    await Promise.all([loadConfig(true), loadConnection(), loadConfirmations()]);
+    await Promise.all([loadConfig(true), loadConnection(), loadConfirmations(),
+      api("GET", "/api/transaction").then(r => { S.tx = r.transaction; }).catch(() => {})]);
     // Every page open lands on the guided setup until it is completed, and again whenever mandatory data is
     // missing; Configura a mano leaves it for this visit.
     if (!S.opened && S.setup && S.setup.open) { gsSet(S.setup.resume); location.hash = "#/benvenuto"; }
@@ -1231,7 +1607,15 @@ function connect() {
     render();
     if (section() === "registro") toBottom();
     else if (first) cfScroll();
+    if (section() === "chiamate") chEnter();
   });
+  // A Postman file added, removed or written on disk: the tree is read again.
+  es.addEventListener("calls", async () => {
+    if (!S.ch.tree) return;
+    await chLoad();
+    if (section() === "chiamate" && chView() === "editor") render();
+  });
+  es.addEventListener("transaction", ev => { S.tx = JSON.parse(ev.data); render(); });
   for (const name of ["pending", "resolved", "settled"]) es.addEventListener(name, ev => {
     cfKeep(JSON.parse(ev.data));
     const follow = section() === "registro" && atBottom();
@@ -1241,7 +1625,8 @@ function connect() {
   es.addEventListener("registro", ev => {
     const follow = section() === "registro" && atBottom();
     S.rows.push(JSON.parse(ev.data));
-    section() === "registro" ? renderRows() : render();
+    // Not while a call is edited: nothing there shows the rows.
+    if (section() === "registro") renderRows(); else if (section() !== "chiamate") render();
     if (follow) toBottom();
   });
   es.addEventListener("collegamento", async ev => {

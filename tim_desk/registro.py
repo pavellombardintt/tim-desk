@@ -1,5 +1,6 @@
-"""The Registro: one store, in time order, for the Desk's events, agent lane requests, user lane connections and,
-later, calls. Never bodies, never secret values: every text that enters it goes through the Desk secrets' masks."""
+"""The Registro: one store, in time order, for the Desk's events, agent lane requests, user lane connections and the
+calls sent from the page. Never bodies, never secret values: every text that enters it goes through the Desk secrets'
+masks."""
 
 import itertools
 from collections import deque
@@ -9,6 +10,7 @@ LIMIT = 10_000
 DESK = "desk"
 AGENT_LANE = "agent lane"
 USER_LANE = "user lane"
+CALLS = "call"
 
 
 class Registro:

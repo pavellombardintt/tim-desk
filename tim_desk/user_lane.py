@@ -46,9 +46,9 @@ _DROPPED = {"proxy-authorization", "proxy-connection", "connection", "keep-alive
 log = logging.getLogger("tim_desk.user_lane")
 
 
-async def serve(handler, host, port):
-    """A TCP listener of the user lane (the lane itself or a forward)."""
-    return await asyncio.start_server(handler, host, port, limit=CHUNK)
+async def serve(handler, host=None, port=None, *, sock=None):
+    """A TCP listener of the user lane (the lane itself or a forward), on host:port or on a socket already bound."""
+    return await asyncio.start_server(handler, host, port, sock=sock, limit=CHUNK)
 
 
 class Network:

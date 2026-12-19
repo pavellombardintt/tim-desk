@@ -28,6 +28,15 @@ COPY container/charon-desk.conf /etc/strongswan.d/charon-desk.conf
 COPY container/vpnc-wrapper.sh container/pin-excludes.sh /opt/desk/network/
 RUN chmod +x /opt/desk/network/*.sh
 
+# node with postman-runtime for the Chiamate section: the collections' scripts run as in Postman
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends nodejs npm \
+ && rm -rf /var/lib/apt/lists/*
+COPY container/calls/package.json container/calls/package-lock.json /opt/desk/calls/
+RUN cd /opt/desk/calls && npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+COPY container/calls/run.js /opt/desk/calls/
+
 COPY pyproject.toml /src/
 COPY tim_desk/ /src/tim_desk/
 RUN python3 -m venv /opt/desk && /opt/desk/bin/pip install --no-cache-dir /src && rm -rf /src

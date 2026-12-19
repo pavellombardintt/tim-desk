@@ -67,11 +67,24 @@ Start-Process powershell.exe -NoNewWindow -ArgumentList "-NoProfile -NonInteract
 # The user lane's TCP forwards, one per Kubernetes cluster of the configuration, from 8482: the Desk opens them at its
 # start, so their ports are published now; a cluster added later needs a restart.
 $forwards = @()
+$folders = @()
 $configFile = Join-Path $ConfigDir 'config.json'
 if (Test-Path $configFile) {
-    try { $clusters = @((Get-Content -Raw -Encoding UTF8 $configFile | ConvertFrom-Json).shared.clients.kube_clusters | Where-Object { $_ }) }
-    catch { $clusters = @(); Say "config.json not readable, no kube forwards: $($_.Exception.Message)" 'warn' }
+    try { $config = Get-Content -Raw -Encoding UTF8 $configFile | ConvertFrom-Json }
+    catch { $config = $null; Say "config.json not readable, no kube forwards and no Postman folders: $($_.Exception.Message)" 'warn' }
+    $clusters = @($config.shared.clients.kube_clusters | Where-Object { $_ })
     for ($i = 0; $i -lt $clusters.Count; $i++) { $forwards += @('-p', "127.0.0.1:$(8482 + $i):$(8482 + $i)") }
+    # The Cartelle Postman of the Chiamate section, read and written by the Desk: C:\a\b on /host/c/a/b, as
+    # tim_desk/postman_files.py looks for them. A folder added later needs a restart.
+    foreach ($folder in @($config.personal.postman_folders | Where-Object { $_ })) {
+        $path = ($folder -replace '/', '\').TrimEnd('\')
+        if ($path -notmatch '^[A-Za-z]:\\.' -or -not (Test-Path -LiteralPath $path -PathType Container)) {
+            Say "Postman folder not mounted, not found: $folder" 'warn'
+            continue
+        }
+        $inside = '/host/' + $path.Substring(0, 1).ToLower() + '/' + ($path.Substring(3) -replace '\\', '/')
+        $folders += @('-v', "${path}:${inside}")
+    }
 }
 
 # The page key and the Desk secrets live in the volume, reachable from the host only with podman. The configuration
@@ -84,7 +97,7 @@ New-Item -ItemType Directory -Force $ConfigDir | Out-Null
     -v "${ConfigDir}:/config" `
     -e "TIM_DESK_PAGE_ORIGIN=http://127.0.0.1:$PagePort" `
     -p "127.0.0.1:${PagePort}:8479" -p "127.0.0.1:${AgentLanePort}:8480" -p "127.0.0.1:${UserLanePort}:8481" `
-    @forwards `
+    @forwards @folders `
     $Image
 $code = $LASTEXITCODE
 Say "podman run exited with $code"
