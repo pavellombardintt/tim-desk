@@ -37,7 +37,10 @@ tokens) is Desk configuration, never code.
     rules, a pure decision on each request.
   - `user_lane.py`: the user lane and its kube forwards (see User lane below).
   - `host_clients.py`: Client sull'host: the jobs the page gives `host-helper.ps1` on the host.
-  - `events.py`: what an open page is told as it happens (Registro rows, Collegamento changes), over `/api/stream`.
+  - `events.py`: what an open page is told as it happens (Registro rows, Collegamento changes, the levels' log
+    lines), over `/api/stream`.
+  - `levels_log.py`: Log dei programmi on Collegamento, a logging handler on `tim_desk.levels` that keeps its last
+    lines, masked.
   - `page_key.py`: the page key in `secrets.json` of the `tim-desk-secrets` volume (`/var/lib/tim-desk`);
     `python -m tim_desk.page_key` prints it. `secrets_file.py` reads and writes that file (`0600`).
   - `desk_secrets.py`: the Desk secrets, in the same `secrets.json`: one value per environment, or one value for
@@ -239,6 +242,12 @@ Desk, as the Registro says. Each Scollega asks first, saying what it takes to co
 rejections, the gcloud logout and the killed session are Desk events in the Registro. On SIGTERM (Arresta) the Desk
 does the same as Scollega tutto before exiting. The page says "2° livello"; Ivanti appears only in technical details
 and events.
+
+Under the levels, **Log dei programmi** shows the lines of strongSwan (`swanctl:`), openconnect and gcloud as they
+come (the last 500, masked like the Registro, from `levels_log.py`): it opens by itself when a step fails, since the
+error on top keeps only the last line. strongSwan installs the 1st level's route with MTU 1300 and MSS 1260
+(`container/charon-desk.conf`): with full-size packets the ESP fragments get lost on the way, and the 2nd level stops
+at "SSL connection failure: The operation timed out".
 
 Drops and Ricollega of the 1st and 2nd level come with issue #11. The gcloud login is checked every 5 minutes (and at
 each agent-lane `/status` and kubectl token): when Google refuses its refresh the light turns yellow, "scaduto", and

@@ -17,7 +17,9 @@ inside the container, `/var/log/charon.log`.
    esempio con FortiClient)." In `/var/log/charon.log` there is one XAuth attempt only; the VM stays connected.
 4. **2nd level with the saved password**: only the OTP is asked; the light goes green; the Registro says
    "2° livello su (Ivanti)". GitLab answers from the container
-   (`podman exec tim-desk curl -sSI https://<GitLab TIM>`).
+   (`podman exec tim-desk curl -sSI https://<GitLab TIM>`). `podman exec tim-desk ip route show table 220` shows
+   `mtu 1300 advmss 1260` on the default route; **Log dei programmi** on Collegamento has the `swanctl:` and
+   `openconnect:` lines of both logins.
 5. **Rejected password**: change `PASSWORD_2_LIVELLO` to a wrong value, Connetti: the 2nd level asks the password
    and a new OTP, the Registro says "2° livello: password rifiutata", the secret shows the last rejection. With the
    right password the 2nd level comes up and the secret is "cambiato".

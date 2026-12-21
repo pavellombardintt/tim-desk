@@ -76,8 +76,8 @@ class _OneTimeLinks:
 
 
 def create_page(
-    *, page_key, registro, events, desk_secrets, configuration, connection, confirmations, guided_setup, host_clients,
-    calls, under_review, clock, origin,
+    *, page_key, registro, events, desk_secrets, configuration, connection, levels_log, confirmations, guided_setup,
+    host_clients, calls, under_review, clock, origin,
 ):
     links = _OneTimeLinks(clock)
     page_html = resources.files("tim_desk").joinpath("static/index.html").read_text(encoding="utf-8")
@@ -208,6 +208,9 @@ def create_page(
 
     async def connection_read(request):
         return JSONResponse(connection.snapshot())
+
+    async def levels_log_read(request):
+        return JSONResponse({"lines": levels_log.lines()})
 
     async def confirmations_list(request):
         return JSONResponse(confirmations.snapshot())
@@ -421,6 +424,7 @@ def create_page(
             Route("/api/secrets/{name}", secret_delete, methods=["DELETE"]),
             Route("/api/secrets/{name}/reveal", secret_reveal, methods=["POST"]),
             Route("/api/connection", connection_read),
+            Route("/api/connection/log", levels_log_read),
             Route("/api/confirmations", confirmations_list),
             Route("/api/confirmations/{id:int}", confirmation_read),
             Route("/api/confirmations/{id:int}", confirmation_answer, methods=["POST"]),

@@ -5,6 +5,7 @@ import asyncio
 import base64
 import contextlib
 import json
+import logging
 import re
 import socket
 from collections import deque
@@ -18,6 +19,7 @@ import pytest
 
 from tim_desk.desk import AGENT_LANE_PORT, PAGE_PORT, create_desk
 from tim_desk.levels import GcloudToken, GkeCluster, Level1Up, Level2Up
+from tim_desk.levels_log import LOGGER as LEVELS_LOGGER
 from tim_desk.page_key import read_page_key
 from tim_desk.user_lane import serve
 
@@ -414,7 +416,13 @@ async def desk(tmp_path, desk_config):
         config_dir=tmp_path / "config", runtime=runtime, user_lane_proxy=f"http://127.0.0.1:{lane_port}",
         host_folder=Path,
     )  # fmt: skip
+    # As __main__: the levels supervisor's lines reach the levels' log.
+    levels_logger = logging.getLogger(LEVELS_LOGGER)
+    levels_logger.addHandler(d.levels_log)
+    levels_logger.setLevel(logging.INFO)
     async with contextlib.AsyncExitStack() as stack:
+        stack.callback(levels_logger.setLevel, logging.NOTSET)
+        stack.callback(levels_logger.removeHandler, d.levels_log)
         page = await stack.enter_async_context(_client(d.page, PAGE_PORT))
         agent = await stack.enter_async_context(_client(d.agent_lane, AGENT_LANE_PORT))
         lane = await serve(d.user_lane.handle, sock=lane_socket)

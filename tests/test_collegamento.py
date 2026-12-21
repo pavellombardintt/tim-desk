@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 import httpx
 
@@ -317,6 +318,28 @@ async def test_an_open_page_is_told_each_change_of_the_levels(desk):
 
     assert [s["levels"]["level1"]["state"] for s in seen] == ["down", "connecting", "up"]
     assert [s["step"] for s in seen] == [{"name": "otp1"}, {"name": "otp1"}, {"name": "level2", "password": False}]
+
+
+async def test_the_page_shows_the_lines_of_the_levels_programs_with_the_secrets_masked(desk):
+    programs = logging.getLogger("tim_desk.levels")
+    async with desk.unlocked_browser() as browser:
+        await _configure(browser)
+        async with desk.event_stream(browser) as stream:
+            await stream.next()
+            programs.info("openconnect: SSL negotiation with %s", "10.1.2.3")
+            programs.warning("openconnect: login with password-salvata timed out")
+            streamed = []
+            while len(streamed) < 2:
+                event, data = await stream.next()
+                if event == "levels-log":
+                    streamed.append(data)
+        lines = (await browser.get("/api/connection/log")).json()["lines"]
+
+    assert [(line["level"], line["text"]) for line in lines] == [
+        ("info", "openconnect: SSL negotiation with 10.1.2.3"),
+        ("warn", "openconnect: login with {{secret:PASSWORD_2_LIVELLO}} timed out"),
+    ]
+    assert streamed == lines
 
 
 PAC = """function FindProxyForURL(url, host) {

@@ -15,6 +15,7 @@ from tim_desk.clock import SystemClock
 from tim_desk.configuration import CONFIG_DIR
 from tim_desk.desk import AGENT_LANE_PORT, PAGE_PORT, USER_LANE_PORT, create_desk
 from tim_desk.levels import LevelsSupervisor
+from tim_desk.levels_log import LOGGER as LEVELS_LOGGER
 from tim_desk.log import setup as setup_log
 from tim_desk.runtime import PostmanRuntime
 from tim_desk.secrets_file import SECRETS_DIR
@@ -67,6 +68,7 @@ async def main():
         runtime=PostmanRuntime(),
         user_lane_proxy=f"http://{host}:{USER_LANE_PORT}",
     )
+    logging.getLogger(LEVELS_LOGGER).addHandler(desk.levels_log)
     servers = [
         _server(desk.page, host, PAGE_PORT),
         _server(desk.agent_lane, host, AGENT_LANE_PORT),

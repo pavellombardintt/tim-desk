@@ -19,6 +19,7 @@ from tim_desk.desk_secrets import DeskSecrets
 from tim_desk.events import Events
 from tim_desk.guided_setup import GuidedSetup
 from tim_desk.host_clients import HostClients
+from tim_desk.levels_log import LevelsLog
 from tim_desk.log import RequestLog
 from tim_desk.pac import CorporatePac
 from tim_desk.page import create_page
@@ -50,6 +51,7 @@ class Desk:
     events: Events
     host_clients: HostClients
     postman_files: PostmanFiles
+    levels_log: LevelsLog  # a logging handler: whoever runs the Desk adds it to the `tim_desk.levels` logger
 
     def closing(self):
         """On SIGTERM, first: the requests that wait (an open page's stream, the helper's poll) end now, so the
@@ -97,6 +99,7 @@ def create_desk(
     desk_secrets = DeskSecrets(secrets_dir, clock)
     registro = Registro(clock, events, desk_secrets.mask)
     registro.add(DESK, "Desk avviato")
+    levels_log = LevelsLog(clock, events, desk_secrets.mask)
     configuration = Configuration(config_dir)
     pac = CorporatePac(upstreams, clock)
     host_clients = HostClients(registro, clock)
@@ -123,6 +126,7 @@ def create_desk(
         desk_secrets=desk_secrets,
         configuration=configuration,
         connection=connection,
+        levels_log=levels_log,
         confirmations=confirmations,
         guided_setup=GuidedSetup(
             connection=connection, configuration=configuration, desk_secrets=desk_secrets, registro=registro,
@@ -154,4 +158,5 @@ def create_desk(
         events=events,
         host_clients=host_clients,
         postman_files=postman_files,
+        levels_log=levels_log,
     )

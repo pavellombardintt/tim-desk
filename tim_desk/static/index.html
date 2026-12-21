@@ -183,6 +183,8 @@ const S = {
   add: { name: "", purpose: "", environment: "collaudo", value: "" },
   pm: { fields: [], err: null, msg: null },
   conn: null, connBusy: false, connErr: null, form: { psk: "", otp: "", password: "", code: "" }, changePw: false,
+  // The levels' programs' lines; open null: the box opens by itself on an error, until the user toggles it.
+  lv: { lines: [], open: null },
   hc: { loaded: false, busy: false, helper: false, clients: [], chosen: {}, err: null, output: null },
   gs: { step: null, busy: false, err: null, imported: null, manual: false, change: false, form: {} },
   // The confirmations by id, the Desk's clock minus this browser's, the decided rows open, the one being answered.
@@ -313,6 +315,20 @@ const closeAll = async () => {
 async function loadConnection() {
   try { S.conn = await api("GET", "/api/connection"); } catch (e) { S.connErr = e.message; }
 }
+async function loadLevelsLog() {
+  try { S.lv.lines = (await api("GET", "/api/connection/log")).lines; } catch {}
+}
+const LV_LIMIT = 500;
+const lvLineHtml = l => `<span class="faint">${hhmmss(l.at)}</span> <span class="${l.level === "info" ? "" : `lvl-${l.level}`}">${esc(l.text)}</span>`;
+// Only the box's lines, not the whole page: the OTP being typed stays as it is. Kept at the bottom when it was there.
+function renderLevelsLog() {
+  const box = document.getElementById("lv-lines"); if (!box) return;
+  const follow = !box.dataset.filled || box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  box.dataset.filled = "1";
+  box.innerHTML = S.lv.lines.map(lvLineHtml).join("\n") || `<span class="faint">Ancora nessuna riga: arrivano a Connetti.</span>`;
+  document.getElementById("lv-count").textContent = `${S.lv.lines.length} righe`;
+  if (follow) box.scrollTop = box.scrollHeight;
+}
 async function connAction(path, body) {
   if (S.connBusy) return;
   S.connBusy = true; S.connErr = null; render();
@@ -385,6 +401,10 @@ const collegamento = () => {
   </div>
   ${anyUp() || (S.conn && ["up", "expired"].includes(S.conn.levels.gcloud.state)) ? `<div style="margin-top:14px"><button onclick="closeAll()" ${S.connBusy ? "disabled" : ""}>Scollega tutto</button>
     <span class="small faint">logout di gcloud, poi chiude il 2° livello e il 1°; il Desk resta acceso</span></div>` : ""}
+  <details class="card pad" style="margin-top:14px" ${(S.lv.open ?? !!error) ? "open" : ""} ontoggle="S.lv.open=this.open">
+    <summary style="cursor:pointer"><b>Log dei programmi</b> <span class="small faint">strongSwan, openconnect, gcloud · <span id="lv-count"></span></span></summary>
+    <pre class="out" id="lv-lines" style="margin-top:10px;max-height:360px"></pre>
+  </details>
   </div>`;
 };
 
@@ -1553,6 +1573,7 @@ function render() {
   </div>`;
   }
   renderRows();
+  renderLevelsLog();
   const el = focus && document.getElementById(focus);
   if (el) { el.focus(); try { el.setSelectionRange(caret, caret); } catch {} }
 }
@@ -1608,7 +1629,7 @@ function connect() {
     // A (re)connection may be to a Desk started again: its confirmations start over, ids and all. What the stream
     // brings while the list loads is kept.
     S.cf.items = {};
-    await Promise.all([loadConfig(true), loadConnection(), loadConfirmations(),
+    await Promise.all([loadConfig(true), loadConnection(), loadLevelsLog(), loadConfirmations(),
       api("GET", "/api/transaction").then(r => { S.tx = r.transaction; }).catch(() => {})]);
     // Every page open lands on the guided setup until it is completed, and again whenever mandatory data is
     // missing; Configura a mano leaves it for this visit.
@@ -1628,6 +1649,11 @@ function connect() {
     if (section() === "chiamate" && chView() === "editor") render();
   });
   es.addEventListener("transaction", ev => { S.tx = JSON.parse(ev.data); render(); });
+  es.addEventListener("levels-log", ev => {
+    S.lv.lines.push(JSON.parse(ev.data));
+    if (S.lv.lines.length > LV_LIMIT) S.lv.lines.splice(0, S.lv.lines.length - LV_LIMIT);
+    renderLevelsLog();
+  });
   for (const name of ["pending", "resolved", "settled"]) es.addEventListener(name, ev => {
     cfKeep(JSON.parse(ev.data));
     const follow = section() === "registro" && atBottom();
