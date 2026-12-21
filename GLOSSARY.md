@@ -83,8 +83,8 @@ _Avoid_: lane token, page password, login
 
 **Status lights**:
 The always-visible signs of whether the container, the 1st level, the 2nd level, the gcloud login and the proxy are
-up, connecting, dropped or expired. Page label: "spie".
-_Avoid_: indicators, health, semaphore
+up, connecting, dropped or expired. Page label: "Stato" / "Status".
+_Avoid_: indicators, health, semaphore, spie (the old page label)
 
 **Transaction under review**:
 The one transaction the page is showing, shared by every section and by the Desk chat, kept while the user moves
