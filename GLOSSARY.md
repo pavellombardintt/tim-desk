@@ -28,14 +28,14 @@ _Avoid_: login on its own (each level has its own), dial
 
 **Close**:
 Taking down, on the user's request, everything the Desk holds: the gcloud login, then the 2nd level, then the 1st,
-with the Desk left running. Page label: "Scollega tutto".
-_Avoid_: disconnect, stop (that is Arresta, which stops the whole Desk)
+with the Desk left running. Page label: "Scollega tutto" / "Disconnect all".
+_Avoid_: disconnect (allowed only as the English page label), stop (that is Arresta, which stops the whole Desk)
 
 **Close a step**:
 Taking down, on the user's request, one of the 1st level, the 2nd level or the gcloud login, together with what
 cannot stay up without it (the 2nd level on the 1st). Closing the gcloud login is a real logout: coming back needs a
-new Google link and code. Page label: "Scollega", on that step.
-_Avoid_: disconnect a level, logout on its own
+new Google link and code. Page label: "Scollega" / "Disconnect", on that step.
+_Avoid_: disconnect a level (outside the English page label), logout on its own
 
 **Reconnect**:
 Bringing back up, on the user's request, what dropped (a level, or the gcloud login once expired), asking only for
@@ -65,11 +65,26 @@ _Avoid_: approval, prompt
 
 ### The page
 
+**Activity**:
+The Desk's own record of what happened: its events, the agent lane's requests, the user lane's connections and the
+calls sent from the page. Page label: "Registro" / "Activity".
+_Avoid_: log (pino logs and the levels log are other things), history (that is the call history)
+
+**Levels log**:
+What the programs that bring up the 1st level, the 2nd level and the gcloud login (strongSwan, openconnect, gcloud)
+write while they run, shown next to the steps of the connection. Page label: "Log dei programmi" / "Program output".
+_Avoid_: Activity, VPN log
+
 **Page key**:
 What lets a browser use the page and everything behind it (secrets, configuration, confirmations); the user's
 browser gets it by opening the page from the Start menu, the tool-dashboard or a notification, the agent never
 holds it.
 _Avoid_: lane token, page password, login
+
+**Status lights**:
+The always-visible signs of whether the container, the 1st level, the 2nd level, the gcloud login and the proxy are
+up, connecting, dropped or expired. Page label: "spie".
+_Avoid_: indicators, health, semaphore
 
 **Transaction under review**:
 The one transaction the page is showing, shared by every section and by the Desk chat, kept while the user moves
@@ -100,7 +115,7 @@ _Avoid_: environment on its own (that is collaudo or produzione), variable set
 **Call history**:
 The record of every call sent from the page, with what actually left and what came back, kept for a limited time.
 Page label: "cronologia".
-_Avoid_: call log, Registro (that is the Desk's own events)
+_Avoid_: call log, Activity (that is the Desk's own record of everything)
 
 **Login sequence**:
 A named, ordered set of calls that logs a bot in and leaves its token in a variable (Mailbot, DCC, …). Page label:
@@ -126,7 +141,7 @@ _Avoid_: VPN credentials
 
 **Secret placeholder**:
 `{{secret:NAME}}`, written by the agent where a Desk secret goes; the Desk fills in the value of the destination
-host's environment, and puts it back in place of that value in everything going to the agent or into the Registro.
+host's environment, and puts it back in place of that value in everything going to the agent or into the Activity.
 Page label: "segnaposto".
 _Avoid_: variable (that is Postman's), token
 
