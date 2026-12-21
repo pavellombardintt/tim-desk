@@ -189,3 +189,23 @@ Mailbot client imported (Importa da Postman) for collaudo.
    **corsia utente** the connections show the client `Postman`.
 8. **Script error**: a call whose test script throws shows the error and its console; the send is still in
    Cronologia.
+
+## Transaction (issue #18)
+
+What the fake Kibanas of the tests cannot show: the real Kibanas through the user lane, their indices and fields, and
+the page in the browser. With both levels up, `KIBANA_API_KEY` (collaudo) and `PASSWORD_TIM` (produzione) set and
+the Kibana hosts in Configurazione. Checked on 2026-12-21: Discover's `POST /internal/search/es` answers on evo
+(Kibana 7.17, `hits.total` a number) with the same body as green.
+
+1. **From a call**: send a wf-* call with a `transactionid` from Chiamate; Transaction shows "in arrivo" and, within
+   a minute, the gateway, the BFF and its provider calls; the window is "± 5 minuti dall'ora"; the strip "Chiamate di
+   questa transaction" opens the send in Cronologia.
+2. **Rows**: a provider call retried shows one row per attempt; a failed one is red and the first is highlighted.
+   A click opens the fields without bodies; **Mostra i corpi** shows the bodies and the headers with
+   `Authorization` and `sessionjwt` as `***`; opening another record's bodies closes the first.
+3. **Trova**: a line number and ± 15 minutes list the gateway's calls (time, proxy, status); **Scegli** puts one in
+   the header and loads its path.
+4. **Green**: Produzione shows the red badge and a path from green with no confirmation; the Registro has the user
+   lane's connections to green Kibana, no agent lane row.
+5. **Nothing found**: an unknown id in the last 24 hours offers **Allarga a ultimi 7 giorni**.
+6. **Copia riepilogo**: the text pasted in an editor has one line per row and no body.

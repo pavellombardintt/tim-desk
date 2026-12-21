@@ -55,10 +55,13 @@ tokens) is Desk configuration, never code.
     indentation, line ends and BOM; `call_history.py`: the call history (Cronologia), 30 days, in the volume;
     `runtime.py`: node with `container/calls/run.js` and `postman-runtime`, one process per send;
     `under_review.py`: the transaction under review in the page's header.
+  - `transaction_path.py`: the transaction engine of the Transaction section (see below): the transaction path and
+    Trova la transaction, from the Kibana of one environment.
   - `log.py`: the pino log lines and the request log of the page and the agent lane.
 - `tests/`: `pytest` through the one seam: the listeners driven in-process (the user lane and its forwards on
   loopback ports, CONNECT being a tunnel), with a fake levels supervisor, fake upstream TIM hosts, a fake TCP network,
-  a fake postman-runtime (no JavaScript: it resolves the variables and sends through the user lane; a test plays the
+  Discover-shaped fake Kibanas on it for evo (7.17) and green (8.19), a fake postman-runtime (no JavaScript: it
+  resolves the variables and sends through the user lane; a test plays the
   scripts) and a fake clock (`tests/conftest.py`). The real strongSwan, openconnect, gcloud and postman-runtime, and
   the host-side PowerShell, are checked by hand: [docs/manual-checks.md](docs/manual-checks.md).
 - `scripts/prepare-machine.ps1`: gets the podman machine ready, for the build and for every start: exports the
@@ -496,6 +499,44 @@ confirmations, green included.
   `Subject Token`) as `{{their name}}`; the eye shows the send as it was, on the page only.
 - **Registro**: each send is a row under the **chiamate** filter (method, URL, status, duration, transaction id),
   linking to its Cronologia entry; never bodies.
+
+## Transaction
+
+The page's Transaction section: the **transaction path** of the transaction under review, the records it left in
+Kibana (API gateway, BFFs, provider calls and their attempts), to see where it went wrong. The search is your own
+action: it leaves through the user lane, with no guard and no confirmations, green included, with the Desk secret
+Kibana takes in that environment (`KIBANA_API_KEY` on collaudo, the matricola and `PASSWORD_TIM` on produzione; a
+`401` marks the secret's "ultimo rifiuto").
+
+- **Engine** (`transaction_path.py`): one query shape for both environments, Discover's search API
+  (`POST /internal/search/es`, as Kibana 7.17 on evo and 8.19 on green both take it) with `match_phrase` on
+  `Evento.transaction_id`. The rules are in code: the gateway's and the containers' indices of each environment
+  (evo: `fly.channel.application.business.json-*` and `fly.channel.business.application-*`; green: the data
+  streams `fly.channel.business.application.json` and `fly.channel.business.application`), the fields read, the
+  record order of `log-search.md` §3 (in `wf-docs`) and the first bad record. Each environment adds only its Kibana
+  (Configurazione) and its Desk secret. It assumes the `wf-*` BFFs write JSON logs on evo as on green: no fallback on
+  pod logs.
+- **Path**: grouped by inbound exchange (the gateway, each BFF with its provider calls, one row per attempt, and its
+  own lines, a second BFF, a `bu-*` provider's lines); each row has time, who calls whom, status, `error_code` and
+  time taken. The first bad record (an error status, an error code other than `…_OK`, an `ERROR` line) is
+  highlighted. A BFF the gateway passed the call to that left no rows shows "nessuna riga di wf-X in Kibana"; a
+  gateway refusal (`GW…`) says so.
+- **Record**: a click on a row opens the fields of its records (bodies, headers and the whole line left out,
+  `session_jwt` as `***`); **Mostra i corpi** opens one record's bodies, in clear, and its headers with
+  `Authorization`, `Cookie`, `sessionjwt`, API keys and passwords masked by name.
+- **Trova la transaction**: the gateway's calls on a proxy and with a text of their URL (for example the line),
+  within ± 5, 15, 30 or 60 minutes of a time (now, if empty), with time, proxy and status; **Scegli** makes one the
+  transaction under review. Kibana matches whole words in order (`consistency-v2-mobile`, `lines/888`, a full line
+  number), not a part of one.
+- **Environment and window**: Collaudo / Produzione (red badge), set from the call when the transaction comes from
+  one, never both at once. The window is ± 5 minutes around the transaction's time when known (a call's, a found
+  one's), else the last 24 hours, 7 or 30 days; with nothing found the section offers the next one.
+- **After a send** from Chiamate the section reloads every 5 s for 1 minute ("in arrivo"), then **Aggiorna**.
+- **Links**: "Chiamate di questa transaction" opens the Cronologia entries with the same transaction id; **Copia
+  riepilogo** copies the path as text, without bodies, for a ticket.
+- **API** (page key): `GET /api/transaction/path?environment=&id=&window=around|24h|7d|30d[&at=]`,
+  `GET /api/transaction/find?environment=&proxy=&url=&at=&minutes=`, `GET /api/transaction/record?environment=&key=`,
+  `GET /api/transaction/record/bodies?environment=&key=`, `PUT /api/transaction` (`{id, environment, at}`).
 
 ## Tests
 

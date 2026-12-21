@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import math
 import re
 import secrets
 from importlib import resources
@@ -11,13 +12,14 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from tim_desk.configuration import FIELDS, ConfigError
+from tim_desk.configuration import ENVIRONMENTS, FIELDS, ConfigError
 from tim_desk.confirmations import Closed
 from tim_desk.connection import Busy, StepError
 from tim_desk.desk_secrets import SecretError, per_environment
 from tim_desk.host_clients import NO_HELPER, HostError
 from tim_desk.postman_files import Changed, FileError
 from tim_desk.registro import DESK
+from tim_desk.transaction_path import TransactionError
 
 LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard"
 ALREADY_CLOSED = "Questa conferma è già chiusa"
@@ -77,7 +79,7 @@ class _OneTimeLinks:
 
 def create_page(
     *, page_key, registro, events, desk_secrets, configuration, connection, levels_log, confirmations, guided_setup,
-    host_clients, calls, under_review, clock, origin,
+    host_clients, calls, under_review, transaction_paths, clock, origin,
 ):
     links = _OneTimeLinks(clock)
     page_html = resources.files("tim_desk").joinpath("static/index.html").read_text(encoding="utf-8")
@@ -340,6 +342,36 @@ def create_page(
     async def transaction_read(request):
         return JSONResponse({"transaction": under_review.get()})
 
+    def transaction_endpoint(action):
+        """A Transaction API: what Kibana or the Desk refuses comes back as {error} with its status."""
+
+        async def endpoint(request):
+            try:
+                return JSONResponse(await action(request.query_params))
+            except TransactionError as e:
+                return JSONResponse({"error": str(e)}, status_code=e.status)
+
+        return endpoint
+
+    async def transaction_path(q):
+        return await transaction_paths.path(q.get("environment", ""), q.get("id", ""), q.get("window", "24h"),
+                                            _number(q.get("at")))  # fmt: skip
+
+    async def transaction_find(q):
+        minutes = _number(q.get("minutes"))
+        return await transaction_paths.find(q.get("environment", ""), q.get("proxy", ""), q.get("url", ""),
+                                            _number(q.get("at")), 5 if minutes is None else minutes)  # fmt: skip
+
+    async def transaction_choose(request):
+        # A transaction typed in the Transaction section, or chosen from Trova: the one under review, in every section.
+        body = await _json(request)
+        tx, environment, at = str(body.get("id") or "").strip(), body.get("environment"), body.get("at")
+        known_time = at is None or (isinstance(at, int | float) and not isinstance(at, bool) and math.isfinite(at))
+        if not tx or environment not in ENVIRONMENTS or not known_time:
+            return JSONResponse({"error": "Servono il transaction id, l'ambiente e, se nota, l'ora"}, status_code=400)
+        under_review.set(tx, environment=environment, at=at)
+        return JSONResponse({"transaction": under_review.get()})
+
     def connection_action(action):
         async def endpoint(request):
             body = await _json(request)
@@ -449,6 +481,13 @@ def create_page(
             Route("/api/calls/postman-environments/{name}/variables/{key}", calls_endpoint(calls_variable_set),
                   methods=["PUT"]),
             Route("/api/transaction", transaction_read),
+            Route("/api/transaction", transaction_choose, methods=["PUT"]),
+            Route("/api/transaction/path", transaction_endpoint(transaction_path)),
+            Route("/api/transaction/find", transaction_endpoint(transaction_find)),
+            Route("/api/transaction/record", transaction_endpoint(
+                lambda q: transaction_paths.record(q.get("environment", ""), q.get("key", "")))),
+            Route("/api/transaction/record/bodies", transaction_endpoint(
+                lambda q: transaction_paths.bodies(q.get("environment", ""), q.get("key", "")))),
             Route("/api/clients", clients_list),
             Route("/api/clients/{action:str}", clients_action, methods=["POST"]),
             Route("/host/work", host_work),
@@ -476,6 +515,15 @@ async def _json(request):
     except ValueError:
         body = None
     return body if isinstance(body, dict) else {}
+
+
+def _number(value):
+    """A finite number of a query string, or None."""
+    try:
+        number = float(value) if value not in (None, "") else None
+    except ValueError:
+        return None
+    return number if number is None or math.isfinite(number) else None
 
 
 class _BehindPageKey:

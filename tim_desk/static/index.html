@@ -157,6 +157,18 @@ table.vars td { padding: 5px 4px; border-top: 1px solid var(--border); vertical-
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .txbar { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 6px 12px; border: 1px solid var(--border);
   border-radius: var(--radius-sm); background: var(--bg-card); }
+.tr-x { margin-top: 12px; }
+.tr-x h3 { margin: 0; padding: 10px 14px; font-size: 13.5px; border-bottom: 1px solid var(--border); display: flex; gap: 8px; align-items: baseline; }
+.tr-row { display: grid; grid-template-columns: 96px minmax(180px, 1.2fr) minmax(0, 2fr) 60px 150px 80px; gap: 10px; align-items: center;
+  padding: 6px 14px; border-bottom: 1px solid var(--border); cursor: pointer; font-size: 13px; }
+.tr-row:hover { background: var(--bg-hover); }
+.tr-row.child { padding-left: 32px; }
+.tr-row.bad .who, .tr-row.bad .code { color: var(--danger); }
+.tr-row.first { box-shadow: inset 3px 0 0 var(--danger); background: var(--danger-soft); }
+.tr-row .t { font-family: var(--mono); font-size: 12px; color: var(--fg-faint); }
+.tr-open { padding: 8px 14px 12px 32px; border-bottom: 1px solid var(--border); background: var(--bg-elev); }
+.tr-cand { display: grid; grid-template-columns: 96px minmax(0, 1.4fr) 60px 140px minmax(0, 2fr) auto; gap: 10px; align-items: center;
+  padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
 </style>
 </head>
 <body>
@@ -166,7 +178,7 @@ table.vars td { padding: 5px 4px; border-top: 1px solid var(--border); vertical-
 const LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard";
 const SECTIONS = [
   ["collegamento", "Collegamento"], ["conferme", "Conferme"], ["registro", "Registro"],
-  ["transaction", "Transaction", true], ["chiamate", "Chiamate"], ["configurazione", "Configurazione"],
+  ["transaction", "Transaction"], ["chiamate", "Chiamate"], ["configurazione", "Configurazione"],
 ];
 const LIGHTS = [["container", "Container"], ["level1", "1° livello"], ["level2", "2° livello"], ["gcloud", "gcloud"], ["proxy", "Proxy"]];
 // Kinds of Registro rows: the Desk's own events, the agent lane's requests and the user lane's connections (off by
@@ -871,11 +883,182 @@ function chiamate() {
     ${m ? `<div class="${m.err ? "err" : "small dim"}" style="margin:0 0 10px">${esc(m.err || m.ok)}</div>` : ""}
     ${view === "cronologia" ? chCronologia() : view === "variabili" ? chVariabili() : chEditor()}`;
 }
+// ---- Transaction: the transaction path of the transaction under review, from the Kibana of one environment ----
+const TR_WINDOWS = [["around", "± 5 minuti dall'ora"], ["24h", "ultime 24 ore"], ["7d", "ultimi 7 giorni"], ["30d", "ultimi 30 giorni"]];
+const TR_KINDS = { gateway: "Gateway", bff: "BFF", provider: "Righe di" };
+const TR_POLL = 5000, TR_INCOMING = 60000;
+S.tr = { env: "collaudo", window: "24h", typed: "", data: null, err: null, busy: false, for: null, seq: 0, open: null, rec: {},
+  bodies: null, calls: [], incomingUntil: 0, pollTimer: null,
+  find: { open: false, proxy: "", url: "", at: "", minutes: "5", busy: false, err: null, res: null } };
+const msHms = ms => { const d = new Date(ms); return d.toTimeString().slice(0, 8) + "." + String(d.getMilliseconds()).padStart(3, "0"); };
+const trLabel = w => (TR_WINDOWS.find(([k]) => k === w) || [w, w])[1];
+const trKey = () => S.tx ? `${S.tx.id}|${S.tr.env}|${S.tr.window}` : null;
+// A new transaction under review: the environment is its own (the destination of its call), the window its time ± 5
+// minutes when known, else the last 24 hours.
+function trFollow(t) {
+  S.tr.env = t && t.environment || "collaudo";
+  S.tr.window = t && t.at ? "around" : "24h";
+  S.tr.typed = t ? t.id : "";
+  Object.assign(S.tr, { data: null, err: null, open: null, rec: {}, bodies: null });
+}
+async function trLoad() {
+  if (!S.tx) return;
+  // Only the last search counts: a reply to an earlier one (another environment, window or transaction) is dropped.
+  const seq = ++S.tr.seq, key = trKey(), id = S.tx.id;
+  const q = new URLSearchParams({ environment: S.tr.env, id, window: S.tr.window });
+  if (S.tr.window === "around") q.set("at", S.tx.at);
+  S.tr.busy = true; if (section() === "transaction") render();
+  let data = null, err = null, calls = [];
+  try { data = await api("GET", `/api/transaction/path?${q}`); } catch (e) { err = e.message; }
+  try { calls = (await api("GET", `/api/calls/history?${new URLSearchParams({ transaction: id })}`)).entries.filter(x => x.transaction === id); }
+  catch { calls = []; }
+  if (seq !== S.tr.seq) return;
+  Object.assign(S.tr, { data, err, calls, for: key, busy: false });
+  if (section() === "transaction") render();
+}
+function trEnter() { if (S.tx && S.tr.for !== trKey()) trLoad(); else render(); }
+// After a send the logs take a few seconds to reach Kibana: the section reloads every 5 s for a minute.
+function trIncoming() {
+  S.tr.incomingUntil = Date.now() + TR_INCOMING;
+  clearInterval(S.tr.pollTimer);
+  S.tr.pollTimer = setInterval(() => {
+    if (Date.now() > S.tr.incomingUntil) { clearInterval(S.tr.pollTimer); S.tr.pollTimer = null; if (section() === "transaction") render(); return; }
+    if (section() === "transaction" && !S.tr.busy) trLoad();
+  }, TR_POLL);
+}
+const trIncomingNow = () => S.tr.pollTimer && Date.now() < S.tr.incomingUntil;
+function trSet(field, value) { S.tr[field] = value; S.tr.open = null; S.tr.rec = {}; S.tr.bodies = null; trLoad(); }
+async function trChoose(id, environment, at) {
+  id = (id || "").trim(); if (!id) return;
+  try { await api("PUT", "/api/transaction", { id, environment, at: at ?? null }); }
+  catch (e) { S.tr.err = e.message; render(); }
+  // The `transaction` event of the stream brings it here and loads its path.
+}
+function trPick(i) { const res = S.tr.find.res, c = res.candidates[i]; trChoose(c.id, res.environment, c.at); }
+async function trRow(keys) {
+  const open = keys.join(",");
+  if (S.tr.open === open) { S.tr.open = null; return render(); }
+  S.tr.open = open; S.tr.bodies = null; render();
+  for (const key of keys) {
+    if (S.tr.rec[key]) continue;
+    try { S.tr.rec[key] = await api("GET", `/api/transaction/record?${new URLSearchParams({ environment: S.tr.env, key })}`); }
+    catch (e) { S.tr.rec[key] = { error: e.message }; }
+  }
+  render();
+}
+// One record's bodies at a time: opening another closes the one before.
+async function trBodies(key) {
+  if (S.tr.bodies && S.tr.bodies.key === key) { S.tr.bodies = null; return render(); }
+  S.tr.bodies = { key, loading: true }; render();
+  try { S.tr.bodies = await api("GET", `/api/transaction/record/bodies?${new URLSearchParams({ environment: S.tr.env, key })}`); }
+  catch (e) { S.tr.bodies = { key, error: e.message }; }
+  render();
+}
+async function trFind() {
+  const f = S.tr.find;
+  const at = f.at ? new Date(f.at).getTime() / 1000 : Date.now() / 1000;
+  f.busy = true; f.err = null; render();
+  try { f.res = await api("GET", `/api/transaction/find?${new URLSearchParams({ environment: S.tr.env, proxy: f.proxy, url: f.url, at, minutes: f.minutes })}`); }
+  catch (e) { f.res = null; f.err = e.message; }
+  f.busy = false; render();
+}
+const trPretty = t => { if (t == null) return ""; try { return JSON.stringify(JSON.parse(t), null, 2); } catch { return String(t); } };
+const trStatus = r => r.status != null ? `<span class="st ${statusClass(r.status)}">${r.status}</span>` : "<span></span>";
+function trRowHtml(r, child) {
+  const open = S.tr.open === r.records.join(","), first = S.tr.data.first_bad && r.records.includes(S.tr.data.first_bad);
+  const what = `${esc(r.what || "")}${r.attempt ? ` <span class="small faint">tentativo ${r.attempt}</span>` : ""}`;
+  return `<div class="tr-row ${child ? "child" : ""} ${r.bad ? "bad" : ""} ${first ? "first" : ""}" data-records="${esc(JSON.stringify(r.records))}"
+      onclick="trRow(JSON.parse(this.dataset.records))" title="${first ? "primo record andato male" : ""}">
+    <span class="t">${msHms(r.at * 1000)}</span><span class="who ellipsis">${esc(r.who)}</span><span class="ellipsis mono small">${what}</span>
+    ${trStatus(r)}<span class="code mono small ellipsis">${esc(r.error_code || (r.level && r.level !== "INFO" ? r.level : ""))}</span>
+    <span class="small dim">${r.elapsed != null ? `${r.elapsed} ms` : ""}</span></div>
+    ${open ? `<div class="tr-open">${r.records.map(trRecordHtml).join("")}</div>` : ""}`;
+}
+function trRecordHtml(key) {
+  const rec = S.tr.rec[key], b = S.tr.bodies && S.tr.bodies.key === key ? S.tr.bodies : null;
+  if (!rec) return `<div class="small dim">Caricamento…</div>`;
+  if (rec.error) return `<div class="err">${esc(rec.error)}</div>`;
+  const pairs = o => `<div class="kv">${Object.entries(o || {}).map(([k, v]) => `<span class="dim">${esc(k)}</span><code>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</code>`).join("")}</div>`;
+  let bodies = "";
+  if (b && b.loading) bodies = `<div class="small dim">Caricamento…</div>`;
+  else if (b && b.error) bodies = `<div class="err">${esc(b.error)}</div>`;
+  else if (b) bodies = [["Header della richiesta", b.headers_req], ["Corpo della richiesta", b.body_req], ["Header della risposta", b.headers_res], ["Corpo della risposta", b.body_res]]
+    .filter(([, v]) => v != null && v !== "").map(([n, v]) => `<div class="small dim" style="margin-top:8px">${n}</div>${typeof v === "object" ? pairs(v) : `<pre class="out">${esc(trPretty(v))}</pre>`}`).join("")
+    || `<div class="small dim">Questo record non ha corpi né header.</div>`;
+  return `<div style="margin-bottom:10px"><div class="row"><code class="small faint grow">${esc(key)}</code>
+      <button class="small" data-key="${esc(key)}" onclick="trBodies(this.dataset.key)">${b ? "Nascondi i corpi" : "Mostra i corpi"}</button></div>
+    ${pairs(rec.fields)}${bodies}</div>`;
+}
+// The path as text, without bodies, to paste in a ticket.
+function trSummary() {
+  const d = S.tr.data, lines = [`Transaction ${d.id} · ${d.environment} · ${trLabel(d.window.name)}`];
+  for (const x of d.exchanges) {
+    lines.push(`${TR_KINDS[x.kind]} ${x.name}`);
+    for (const r of x.rows) lines.push(`  ${msHms(r.at * 1000)}  ${r.who}  ${r.what || ""}${r.attempt ? ` (tentativo ${r.attempt})` : ""}`
+      + `${r.status != null ? `  ${r.status}` : ""}${r.error_code ? `  ${r.error_code}` : ""}${r.elapsed != null ? `  ${r.elapsed} ms` : ""}`
+      + `${d.first_bad && r.records.includes(d.first_bad) ? "  <- primo record andato male" : ""}`);
+  }
+  return [...lines, ...d.messages].join("\n");
+}
+async function trCopy() {
+  try { await navigator.clipboard.writeText(trSummary()); S.tr.copied = true; } catch { S.tr.copied = false; }
+  render(); setTimeout(() => { S.tr.copied = false; if (section() === "transaction") render(); }, 2000);
+}
+function trFindHtml() {
+  const f = S.tr.find, res = f.res;
+  return `<details class="card pad" style="margin-top:12px" ${f.open ? "open" : ""} ontoggle="S.tr.find.open=this.open">
+    <summary style="cursor:pointer"><b>Trova la transaction</b> <span class="small faint">dai record del gateway: proxy o testo dell'URL (per esempio la linea), intorno a un'ora</span></summary>
+    <div class="row" style="margin-top:10px;flex-wrap:wrap">
+      <input id="tr-f-proxy" data-trf="proxy" value="${esc(f.proxy)}" placeholder="proxy, per esempio consistency-v2-mobile-lines" style="width:300px" autocomplete="off">
+      <input id="tr-f-url" data-trf="url" value="${esc(f.url)}" placeholder="testo dell'URL, per esempio 3312404843" style="width:260px" autocomplete="off">
+      <input id="tr-f-at" data-trf="at" type="datetime-local" step="1" value="${esc(f.at)}" title="vuoto: adesso" style="width:210px">
+      <select style="width:120px" onchange="S.tr.find.minutes=this.value">${["5", "15", "30", "60"].map(m => `<option value="${m}" ${f.minutes === m ? "selected" : ""}>± ${m} min</option>`).join("")}</select>
+      <button class="primary" onclick="trFind()" ${f.busy ? "disabled" : ""}>${f.busy ? "Cerco…" : "Trova"}</button></div>
+    ${f.err ? `<div class="err">${esc(f.err)}</div>` : ""}
+    ${res ? `<div style="margin-top:10px">${res.candidates.map((c, i) => `<div class="tr-cand">
+        <span class="t mono small">${hhmmss(c.at)}</span><span class="ellipsis small">${esc(c.proxy || "")}</span>
+        ${c.status != null ? `<span class="st ${statusClass(c.status)}">${c.status}</span>` : `<span class="small faint">—</span>`}
+        <span class="mono small ellipsis">${esc(c.error_code || "")}</span><span class="mono small ellipsis faint" title="${esc(c.url || "")}">${esc(c.method || "")} ${esc(c.url || "")}</span>
+        <button class="small" onclick="trPick(${i})">Scegli</button></div>`).join("")
+      || `<div class="small dim">Nessuna chiamata del gateway in ${hhmmss(res.window.from)}–${hhmmss(res.window.to)}.</div>`}
+      ${res.cut ? `<div class="small warn">Mostrate solo le più recenti: stringi la ricerca.</div>` : ""}</div>` : ""}
+  </details>`;
+}
+function transaction() {
+  const t = S.tx, d = S.tr.data;
+  const envChips = [["collaudo", "Collaudo"], ["produzione", "Produzione"]].map(([k, n]) =>
+    `<button class="chip ${S.tr.env === k ? "on" : ""}" onclick="trSet('env','${k}')">${n}</button>`).join("");
+  const windows = TR_WINDOWS.filter(([k]) => k !== "around" || (t && t.at));
+  let body = "";
+  if (!t) body = `<div class="card pad dim">Nessuna transaction in esame: scrivi un transaction id qui sopra, usa <b>Trova la transaction</b> o invia una chiamata da <a href="#/chiamate">Chiamate</a>.</div>`;
+  else if (S.tr.err) body = `<div class="card pad err">${esc(S.tr.err)}</div>`;
+  else if (!d) body = `<div class="card pad dim">Caricamento…</div>`;
+  else if (!d.exchanges.length) body = `<div class="card pad"><span class="dim">Nessun record di questa transaction su Kibana ${esc(d.environment)} in ${esc(trLabel(d.window.name))}.</span>
+      ${d.wider ? `<button style="margin-left:8px" onclick="trSet('window','${d.wider}')">Allarga a ${esc(trLabel(d.wider))}</button>` : ""}</div>`;
+  else body = d.messages.map(m => `<div class="notice small warn" style="margin-top:8px">${esc(m)}</div>`).join("")
+    + (d.cut ? `<div class="small warn" style="margin-top:8px">Mostrati solo i primi ${d.exchanges.flatMap(x => x.rows).flatMap(r => r.records).length} record di ${d.total}.</div>` : "")
+    + d.exchanges.map(x => `<div class="card tr-x"><h3><span class="small dim">${TR_KINDS[x.kind]}</span>${esc(x.name)}</h3>
+        ${x.rows.map((r, i) => trRowHtml(r, x.kind === "bff" && i > 0)).join("")}</div>`).join("");
+  const calls = S.tr.calls.length ? `<div class="small" style="margin-top:8px">Chiamate di questa transaction:
+      ${S.tr.calls.map(c => `<a href="#/chiamate/cronologia/${c.id}">${hhmmss(c.at)} ${esc(c.method || "")} ${c.status ?? "errore"}</a>`).join(" · ")}</div>` : "";
+  return `<h1>Transaction</h1>
+    <div class="tools">
+      <input id="tr-typed" data-tr="typed" value="${esc(S.tr.typed)}" placeholder="transaction id" style="width:280px" class="mono" autocomplete="off" spellcheck="false">
+      <button onclick="trChoose(S.tr.typed, S.tr.env, null)">Esamina</button>
+      ${envChips}${S.tr.env === "produzione" ? `<span class="prod">produzione</span>` : ""}
+      <select style="width:190px" onchange="trSet('window',this.value)">${windows.map(([k, n]) => `<option value="${k}" ${S.tr.window === k ? "selected" : ""}>${n}</option>`).join("")}</select>
+      <span class="grow"></span>
+      ${trIncomingNow() ? `<span class="small warn">in arrivo…</span>` : ""}
+      <button onclick="trLoad()" ${!t || S.tr.busy ? "disabled" : ""}>${S.tr.busy ? "Cerco…" : "Aggiorna"}</button>
+      <button onclick="trCopy()" ${d && d.exchanges.length ? "" : "disabled"}>${S.tr.copied ? "Copiato" : "Copia riepilogo"}</button></div>
+    ${calls}${body}${trFindHtml()}`;
+}
 // The transaction under review, in the header of every section.
 function txBar() {
   const t = S.tx; if (!t) return "";
   return `<div class="txbar"><span class="small dim">transaction in esame</span><code>${esc(t.id)}</code>${prodBadge(t.environment)}
-    <span class="small faint">${t.call ? `dalla <a href="#/chiamate/cronologia/${t.call}">chiamata delle ${hhmmss(t.at)}</a>` : `dalle ${hhmmss(t.at)}`}</span>
+    <span class="small faint">${t.call ? `dalla <a href="#/chiamate/cronologia/${t.call}">chiamata delle ${hhmmss(t.at)}</a>` : t.at ? `dalle ${hhmmss(t.at)}` : ""}</span>
+    <a class="small" href="#/transaction">percorso</a>
     <button class="ghost small" title="Copia" onclick="navigator.clipboard.writeText(S.tx.id)">⧉</button></div>`;
 }
 
@@ -1559,7 +1742,7 @@ function render() {
     // The guided setup takes the whole page: no navigation while it is open.
     document.getElementById("app").innerHTML = `<main class="setup">${cfNotice()}${guided()}</main>`;
   } else {
-  const body = { collegamento, conferme, registro, chiamate, configurazione }[page] || (() => placeholder(known ? known[1] : "TIM Desk"));
+  const body = { collegamento, conferme, registro, transaction, chiamate, configurazione }[page] || (() => placeholder(known ? known[1] : "TIM Desk"));
   const waiting = cfPending().length;
   document.getElementById("app").innerHTML = `
   <div class="shell">
@@ -1587,6 +1770,8 @@ document.addEventListener("input", ev => {
     return;
   }
   if (t.dataset.var) { S.ch.vars.value = t.value; return; }
+  if (t.dataset.tr) { S.tr[t.dataset.tr] = t.value; return; }
+  if (t.dataset.trf) { S.tr.find[t.dataset.trf] = t.value; return; }
   if (t.dataset.conn) { S.form[t.dataset.conn] = t.value; return; }
   if (t.dataset.gs) { S.gs.form[t.dataset.gs] = t.value; return; }
   if (t.dataset.path) { S.draft[t.dataset.path] = t.value; return; }
@@ -1600,6 +1785,8 @@ document.addEventListener("input", ev => {
 document.addEventListener("keydown", ev => {
   if (ev.key === "Enter" && ev.target.id === "ch-url") { ev.preventDefault(); chSend(); }
   if (ev.key === "Enter" && ev.target.id === "ch-var-edit") { ev.preventDefault(); chVarSave(); }
+  if (ev.key === "Enter" && ev.target.id === "tr-typed") { ev.preventDefault(); trChoose(S.tr.typed, S.tr.env, null); }
+  if (ev.key === "Enter" && ev.target.dataset && ev.target.dataset.trf) { ev.preventDefault(); trFind(); }
   if (ev.key === "Enter" && ev.target.dataset && ev.target.dataset.conn) { ev.preventDefault(); submitStep(); }
   if (ev.key === "Enter" && ev.target.dataset && ev.target.dataset.gs && ev.target.tagName === "INPUT") {
     ev.preventDefault();
@@ -1613,6 +1800,7 @@ addEventListener("hashchange", () => {
   if (cfRoute()) S.cf.open[cfRoute()] = true;
   render(); section() === "registro" ? toBottom() : cfScroll();
   if (section() === "chiamate") chEnter();
+  if (section() === "transaction") trEnter();
 });
 // Opened on one confirmation (from the notice or a notification): that one in view.
 function cfScroll() {
@@ -1630,7 +1818,10 @@ function connect() {
     // brings while the list loads is kept.
     S.cf.items = {};
     await Promise.all([loadConfig(true), loadConnection(), loadLevelsLog(), loadConfirmations(),
-      api("GET", "/api/transaction").then(r => { S.tx = r.transaction; }).catch(() => {})]);
+      api("GET", "/api/transaction").then(r => {
+        if (!S.tx || !r.transaction || S.tx.id !== r.transaction.id) trFollow(r.transaction);
+        S.tx = r.transaction;
+      }).catch(() => {})]);
     // Every page open lands on the guided setup until it is completed, and again whenever mandatory data is
     // missing; Configura a mano leaves it for this visit.
     if (!S.opened && S.setup && S.setup.open) { gsSet(S.setup.resume); location.hash = "#/benvenuto"; }
@@ -1641,6 +1832,7 @@ function connect() {
     if (section() === "registro") toBottom();
     else if (first) cfScroll();
     if (section() === "chiamate") chEnter();
+    if (section() === "transaction") trEnter();
   });
   // A Postman file added, removed or written on disk: the tree is read again.
   es.addEventListener("calls", async () => {
@@ -1648,7 +1840,12 @@ function connect() {
     await chLoad();
     if (section() === "chiamate" && chView() === "editor") render();
   });
-  es.addEventListener("transaction", ev => { S.tx = JSON.parse(ev.data); render(); });
+  // A new transaction under review: from a send (its logs are on their way), from Trova or typed here.
+  es.addEventListener("transaction", ev => {
+    S.tx = JSON.parse(ev.data); trFollow(S.tx);
+    if (S.tx.call) trIncoming();
+    if (section() === "transaction") trLoad(); else render();
+  });
   es.addEventListener("levels-log", ev => {
     S.lv.lines.push(JSON.parse(ev.data));
     if (S.lv.lines.length > LV_LIMIT) S.lv.lines.splice(0, S.lv.lines.length - LV_LIMIT);
@@ -1663,8 +1860,8 @@ function connect() {
   es.addEventListener("registro", ev => {
     const follow = section() === "registro" && atBottom();
     S.rows.push(JSON.parse(ev.data));
-    // Not while a call is edited: nothing there shows the rows.
-    if (section() === "registro") renderRows(); else if (section() !== "chiamate") render();
+    // Not while a call is edited or a path read: nothing there shows the rows.
+    if (section() === "registro") renderRows(); else if (!["chiamate", "transaction"].includes(section())) render();
     if (follow) toBottom();
   });
   es.addEventListener("collegamento", async ev => {

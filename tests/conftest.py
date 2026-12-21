@@ -4,6 +4,7 @@ and its forwards are TCP listeners (CONNECT is a tunnel, not an HTTP request): t
 import asyncio
 import base64
 import contextlib
+import fnmatch
 import json
 import logging
 import re
@@ -11,6 +12,7 @@ import socket
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -162,6 +164,131 @@ def _port(server):
     return server.sockets[0].getsockname()[1]
 
 
+class FakeKibana:
+    """A Kibana as Discover asks it, over plain http on the fake network: `POST /internal/search/es` with
+    `{"params": {"index", "body"}}`, behind its Desk secret. It holds documents (index, source) and answers the
+    queries Elasticsearch would: bool filters of match_phrase (the words of the phrase, in order, among the field's), ids, a range on
+    @timestamp in epoch_millis, should with minimum_should_match; sort on @timestamp, size, _source includes. A
+    Kibana 7 (evo) gives hits.total as a number, a Kibana 8 (green) as {value, relation}."""
+
+    def __init__(self, version, authorization):
+        self.version = version
+        self.authorization = authorization
+        self.docs = []  # (index, id, source)
+        self.searches = []  # the params of each search
+
+    def add(self, index, source):
+        self.docs.append((index, f"doc{len(self.docs) + 1}", source))
+
+    async def handle(self, reader, writer):
+        head = await reader.readuntil(b"\r\n\r\n")
+        lines = head.decode("latin-1").split("\r\n")
+        headers = {k.strip().lower(): v.strip() for k, _, v in (line.partition(":") for line in lines[1:] if line)}
+        body = await reader.readexactly(int(headers.get("content-length", 0)))
+        method, path = lines[0].split(" ")[:2]
+        if headers.get("authorization") != self.authorization:
+            status, answer = 401, {"statusCode": 401, "error": "Unauthorized", "message": "[security_exception]"}
+        elif method != "POST" or path != "/internal/search/es":
+            status, answer = 404, {"statusCode": 404, "error": "Not Found", "message": "Not Found"}
+        elif headers.get("x-elastic-internal-origin") != "kibana":
+            status, answer = 400, {"statusCode": 400, "error": "Bad Request", "message": "not an internal request"}
+        else:
+            params = json.loads(body)["params"]
+            self.searches.append(params)
+            status, answer = 200, self._search(params)
+        data = json.dumps(answer).encode()
+        writer.write(b"HTTP/1.1 %d X\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n" % (status, len(data))
+                     + data)  # fmt: skip
+        await writer.drain()
+        writer.close()
+
+    def _search(self, params):
+        patterns = params["index"].split(",")
+        # A data stream (green) holds its documents in backing indices: .ds-<name>-<date>-<generation>.
+        patterns += [f".ds-{p}-*" for p in patterns]
+        query = params["body"].get("query", {"match_all": {}})
+        found = [d for d in self.docs if any(fnmatch.fnmatch(d[0], p) for p in patterns) and _matches(d, query)]
+        order = next(iter((params["body"].get("sort") or [{"@timestamp": "asc"}])[0].values()))
+        order = order["order"] if isinstance(order, dict) else order
+        found.sort(key=lambda d: _ms(d[2]["@timestamp"]), reverse=order == "desc")
+        total = len(found)
+        hits = [
+            {"_index": i, "_id": id_, "_score": None, "_source": _only(source, params["body"].get("_source")),
+             "sort": [_ms(source["@timestamp"])]}
+            for i, id_, source in found[: params["body"].get("size", 10)]
+        ]  # fmt: skip
+        return {
+            "rawResponse": {
+                "took": 3, "timed_out": False,
+                "hits": {"total": total if self.version == 7 else {"value": total, "relation": "eq"},
+                         "max_score": None, "hits": hits},
+            },
+            "isPartial": False, "isRunning": False, "total": 1, "loaded": 1,
+        }  # fmt: skip
+
+
+def _field(source, dotted):
+    for key in dotted.split("."):
+        if not isinstance(source, dict) or key not in source:
+            return None
+        source = source[key]
+    return source
+
+
+def _ms(timestamp):
+    return int(datetime.fromisoformat(timestamp.replace("Z", "+00:00")).timestamp() * 1000)
+
+
+def _words(text):
+    """The words of a text field as Elasticsearch's standard analyzer cuts them, near enough: lower case, split on
+    anything but letters, digits, "_" and a "." between them (a host name stays one word)."""
+    return re.findall(r"[a-z0-9_]+(?:\.[a-z0-9_]+)*", str(text).lower())
+
+
+def _matches(doc, query):
+    (kind, arg), = query.items()
+    if kind == "match_all":
+        return True
+    if kind == "ids":
+        return doc[1] in arg["values"]
+    if kind == "match_phrase":
+        (field, value), = arg.items()
+        found = _field(doc[2], field)
+        if found is None:
+            return False
+        words, phrase = _words(found), _words(value)
+        return any(words[i : i + len(phrase)] == phrase for i in range(len(words) - len(phrase) + 1))
+    if kind == "range":
+        (field, bounds), = arg.items()
+        at = _ms(_field(doc[2], field))
+        return bounds.get("gte", at) <= at <= bounds.get("lte", at)
+    if kind == "bool":
+        should = arg.get("should", [])
+        return (all(_matches(doc, q) for q in arg.get("filter", []) + arg.get("must", []))
+                and sum(_matches(doc, q) for q in should) >= arg.get("minimum_should_match", 1 if should else 0))  # fmt: skip
+    raise AssertionError(f"the fake Kibana does not know {kind}")
+
+
+def _only(source, wanted):
+    """The _source as Elasticsearch filters it: only the fields given (a list, or {"includes": [...]})."""
+    if wanted is None:
+        return source
+    includes = wanted if isinstance(wanted, list) else wanted.get("includes")
+    if not includes:
+        return source
+    out = {}
+    for dotted in includes:
+        value = _field(source, dotted)
+        if value is None:
+            continue
+        holder = out
+        *parents, last = dotted.split(".")
+        for key in parents:
+            holder = holder.setdefault(key, {})
+        holder[last] = value
+    return out
+
+
 @dataclass
 class Pm:
     """What a collection's script sees, as `pm` in Postman: the Postman environment, the local variables (as
@@ -290,6 +417,12 @@ class Harness:
     watch_gcloud: Callable[..., Awaitable[None]]  # the gcloud check __main__ runs every few minutes
     runtime: "FakeRuntime"
     config_dir: Path
+    def kibana(self, host, port, version, authorization):
+        """A Discover-shaped Kibana at host:port of the fake network, behind the `authorization` it takes."""
+        kibana = FakeKibana(version, authorization)
+        self.network.add(host, port, kibana.handle)
+        return kibana
+
     def through_user_lane(self, **kwargs):
         """A client that has the user lane as its proxy, as git or Postman on the host."""
         return httpx.AsyncClient(proxy=f"http://127.0.0.1:{self.user_lane_port}", trust_env=False, **kwargs)

@@ -26,6 +26,7 @@ from tim_desk.page import create_page
 from tim_desk.page_key import PageKey
 from tim_desk.postman_files import PostmanFiles, mounted
 from tim_desk.registro import DESK, Registro
+from tim_desk.transaction_path import TransactionPaths
 from tim_desk.under_review import UnderReview
 from tim_desk.user_lane import UserLane
 
@@ -135,6 +136,10 @@ def create_desk(
         host_clients=host_clients,
         calls=calls,
         under_review=under_review,
+        transaction_paths=TransactionPaths(
+            configuration=configuration, desk_secrets=desk_secrets, connection=connection, proxy=user_lane_proxy,
+            clock=clock,
+        ),
         clock=clock,
         origin=page_origin,
     )

@@ -1,5 +1,6 @@
 """The transaction under review: the one transaction the page shows in its header, shared by every section and, later,
-by the Desk chat. A call sets it to the transaction id that actually left."""
+by the Desk chat. A call sets it to the transaction id that actually left; the Transaction section to one typed or
+found with Trova. `at` is its time when known (a call's, a found one's): the Transaction section looks around it."""
 
 
 class UnderReview:
