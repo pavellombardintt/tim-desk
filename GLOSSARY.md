@@ -97,8 +97,9 @@ and its attempts. Page label: "percorso".
 _Avoid_: timeline, trace, cronologia (that is the call history)
 
 **Desk chat**:
-A conversation with the agent on the page, tied to at most one transaction, able to do what the agent does in the
-user's editor or terminal. Page label: "chat".
+A conversation with the agent on the page, tied to at most one transaction, for diagnosis only: it looks at the
+logs, the TIM services and the code at the deployed version, and changes nothing; fixing goes on in the user's editor.
+Meant for developers and for application maintenance alike. Page label: "chat".
 _Avoid_: assistant, bot
 
 **Call**:
@@ -127,6 +128,14 @@ The token a login sequence left for one Postman environment, until it expires or
 label: "login" (as in "Login Mailbot · EVO · scade fra 14:32").
 _Avoid_: session on its own (the 1st and 2nd level have sessions too), token on its own, Session Token (a variable
 name)
+
+### The services
+
+**Deployed version**:
+The version of a BFF that wrote a record in the logs, as the record itself tells it; the code that explains the
+record is the code of that version, not of the one running now, which may have changed since. Page label: "versione
+deployata".
+_Avoid_: current version, release, build, image (only what carries it)
 
 ### Configuration
 

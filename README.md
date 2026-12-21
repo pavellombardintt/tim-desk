@@ -13,6 +13,12 @@ A podman container `tim-desk` that holds the 1st level, the 2nd level and the gc
 The spec is issue #2; terms follow [GLOSSARY.md](GLOSSARY.md). All access data (matricola, PSK, hosts, paths,
 tokens) is Desk configuration, never code.
 
+**Who answers for what.** TIM Desk limits the coding agent, not the user: its rules hold on the agent lane and in the
+Desk chat, where the guard inside the container decides, and nowhere else. The page, the user lane and the kube
+forwards are your own tools, with no guard: what you do there, and what an agent does there through your shell (the
+user lane, `podman exec`), is your responsibility. See [ADR 0002](docs/adr/0002-the-desk-limits-the-agent-not-the-user.md)
+and [ADR 0003](docs/adr/0003-the-agent-reads-kubernetes-never-writes.md).
+
 ## Layout
 
 - `tim_desk/`: the Python (Starlette) application. `desk.py` builds the listeners over the levels supervisor, the TIM
@@ -436,7 +442,8 @@ The page's Conferme section, with the number of requests waiting next to it in t
 ## User lane
 
 `127.0.0.1:8481`, for your own clients: git, kubectl and Lens, the TIM Desk browser profiles, Postman. No
-authentication, no guard, no confirmations: the agent stays off it by rule.
+authentication, no guard, no confirmations: the agent stays off it by a rule of its skill, which the Desk cannot
+enforce (see Who answers for what, at the top).
 
 - `CONNECT host:port` goes through in TLS passthrough (the Desk never sees paths or bodies); plain `http://` too.
   Each host leaves the container directly or through a corporate proxy, as the corporate PAC says (read in Latin-1,
