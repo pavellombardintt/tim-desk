@@ -1,4 +1,4 @@
-"""Collegamento: the steps of Connetti over the levels supervisor. Each step asks the page only for what cannot be
+"""Connection: the steps of Connect over the levels supervisor. Each step asks the page only for what cannot be
 saved (the OTPs, the gcloud code), plus the PSK when it is missing and the 2nd level password when it is missing or
 was rejected. The Desk never brings a level up on its own."""
 
@@ -11,12 +11,12 @@ import json
 from tim_desk.configuration import FIELDS, belongs
 from tim_desk.desk_secrets import SecretError
 from tim_desk.levels import Level2Rejected, LevelFailed, XauthRejected
-from tim_desk.registro import DESK
+from tim_desk.activity import DESK
 
 LEVELS = ("level1", "level2", "gcloud")
 LEVEL_LABELS = {"level1": "1° livello", "level2": "2° livello"}
 _STEP_NAMES = {"level1": "il 1° livello", "level2": "il 2° livello", "gcloud": "gcloud"}
-# The Connetti step each level's login answers.
+# The Connect step each level's login answers.
 _LOGIN_STEP = {"level1": "otp1", "level2": "level2"}
 DOWN, CONNECTING, UP, EXPIRED = "down", "connecting", "up", "expired"
 PSK, PASSWORD = "PSK_1_LIVELLO", "PASSWORD_2_LIVELLO"
@@ -26,7 +26,7 @@ XAUTH_REJECTED = (
     "Il 1° livello ha rifiutato il login: OTP sbagliata, oppure il tuo utente è già collegato da un'altra parte "
     "(per esempio con FortiClient)."
 )
-# Connetti needs everything mandatory in the configuration, and the matricola too.
+# Connect needs everything mandatory in the configuration, and the matricola too.
 _MATRICOLA = next(f for f in FIELDS if f.path == ("personal", "matricola"))
 
 
@@ -44,9 +44,9 @@ def _ago(seconds):
 
 
 class Connection:
-    def __init__(self, *, levels, registro, events, desk_secrets, configuration, pac, clock):
+    def __init__(self, *, levels, activity, events, desk_secrets, configuration, pac, clock):
         self._levels = levels
-        self._registro = registro
+        self._activity = activity
         self._events = events
         self._secrets = desk_secrets
         self._configuration = configuration
@@ -88,7 +88,7 @@ class Connection:
             return
         self._state["gcloud"] = {**state, "state": EXPIRED, "error": error}
         self._changed()
-        self._registro.add(DESK, f"gcloud: login scaduto ({error})")
+        self._activity.add(DESK, f"gcloud: login scaduto ({error})")
 
     def down_level_for(self, host):
         """The level the host needs that is down ("level1" before "level2"), by the levels' domains and networks of
@@ -126,7 +126,7 @@ class Connection:
             await self._submit(given)
 
     async def level_login(self, level, given):
-        """One level's login on its own, for the guided setup: after a rejection Connetti has dropped its step, and
+        """One level's login on its own, for the guided setup: after a rejection Connect has dropped its step, and
         this asks it again on the spot. Returns the error to show, or None once the level is up with its data."""
         async with self._busy():
             if self._step is None:
@@ -158,7 +158,7 @@ class Connection:
             await self._gcloud(_text(given, "code", "Incolla il codice che Google ti mostra"))
 
     async def close(self, step=None):
-        """Scollega: everything (the gcloud logout, the 2nd level, then the 1st), or one step with what cannot stay up
+        """Close: everything (the gcloud logout, the 2nd level, then the 1st), or one step with what cannot stay up
         without it (the 2nd level on the 1st); gcloud stays logged in when only levels close. The Desk stays up."""
         async with self._busy():
             if step is None:
@@ -237,10 +237,10 @@ class Connection:
         self._set("level1", UP, address=up.address)
         self._used["level1"] = self._fingerprint("level1")
         self._secrets.mark_used(PSK, None)
-        self._registro.add(DESK, f"1° livello su ({up.address})")
+        self._activity.add(DESK, f"1° livello su ({up.address})")
         if s["pac_url"]:
             error = await self._pac.download(s["pac_url"], up.address)
-            self._registro.add(DESK, f"PAC aziendale {error}" if error else "PAC aziendale scaricato")
+            self._activity.add(DESK, f"PAC aziendale {error}" if error else "PAC aziendale scaricato")
         await self._next_step()
 
     async def _level2(self, otp, typed):
@@ -260,16 +260,16 @@ class Connection:
                 self._password_rejected = True
                 if not typed:
                     self._secrets.mark_rejected(PASSWORD, None)
-                self._registro.add(DESK, "2° livello: password rifiutata")
+                self._activity.add(DESK, "2° livello: password rifiutata")
                 self._error = "Il 2° livello ha rifiutato la password: riscrivila, con una nuova OTP."
             else:
-                self._registro.add(DESK, "2° livello: OTP rifiutata")
+                self._activity.add(DESK, "2° livello: OTP rifiutata")
                 self._error = "Il 2° livello ha rifiutato l'OTP: scrivine una nuova."
             self._step = self._level2_step()
             return
         except LevelFailed as e:
             self._set("level2", DOWN)
-            self._registro.add(DESK, f"2° livello non collegato: {e}")
+            self._activity.add(DESK, f"2° livello non collegato: {e}")
             self._error = f"Il 2° livello non è salito: {e}"
             return
         if typed:
@@ -278,10 +278,10 @@ class Connection:
         self._password_rejected = False
         self._set("level2", UP)
         self._used["level2"] = self._fingerprint("level2")
-        self._registro.add(DESK, "2° livello su (Ivanti)")
+        self._activity.add(DESK, "2° livello su (Ivanti)")
         if up.killed:
             opened = f"aperta {_ago(self._clock.now() - up.killed.opened_at)}, " if up.killed.opened_at else ""
-            self._registro.add(
+            self._activity.add(
                 DESK, f"2° livello: uccisa la sessione rimasta sul server ({opened}da {up.killed.address})"
             )
         await self._next_step()
@@ -296,7 +296,7 @@ class Connection:
                           f"gcloud: login non riuscito: {e}")  # fmt: skip
             return
         self._set("gcloud", UP, account=account)
-        self._registro.add(DESK, f"gcloud: login fatto come {account}")
+        self._activity.add(DESK, f"gcloud: login fatto come {account}")
         self._step = None
 
     async def _close(self, why, levels=("level2", "level1"), gcloud=True):
@@ -304,7 +304,7 @@ class Connection:
             await self._levels.gcloud_login_cancel()
         self._step = self._error = None
         # The gcloud logout reaches Google through the 1st level only: it goes along with the 2nd level's logoff, and
-        # Arresta stays within its time.
+        # The Desk's stop stays within its time.
         first = [self._close_level(levels[0], why)] + ([self._logout_gcloud(why)] if gcloud else [])
         await asyncio.gather(*first)
         for level in levels[1:]:
@@ -315,7 +315,7 @@ class Connection:
         await getattr(self._levels, f"{level}_down")()
         self._set(level, DOWN)
         if was != DOWN:
-            self._registro.add(DESK, f"{LEVEL_LABELS[level]} giù ({why})")
+            self._activity.add(DESK, f"{LEVEL_LABELS[level]} giù ({why})")
 
     async def _logout_gcloud(self, why):
         if self._state["gcloud"]["state"] not in (UP, EXPIRED):
@@ -324,7 +324,7 @@ class Connection:
             https_proxy=self._pac.https_proxy(GOOGLE_APIS), revoke=self.is_up("level1")
         )
         self._set("gcloud", DOWN)
-        self._registro.add(DESK, f"gcloud: logout ({why})" if revoked else
+        self._activity.add(DESK, f"gcloud: logout ({why})" if revoked else
                            f"gcloud: logout ({why}), credenziali cancellate solo nel Desk: revoca non arrivata a Google")  # fmt: skip
 
     # ---- helpers ----
@@ -340,7 +340,7 @@ class Connection:
                 self._changed()
 
     def _changed(self):
-        self._events.publish("collegamento", self.snapshot())
+        self._events.publish("connection", self.snapshot())
 
     def _set(self, level, state, **more):
         self._state[level] = {"state": state, "since": self._clock.now() if state == UP else None, **more}
@@ -353,13 +353,13 @@ class Connection:
     def _stop_at(self, level, error, event):
         self._set(level, DOWN)
         self._step, self._error = None, error
-        self._registro.add(DESK, event)
+        self._activity.add(DESK, event)
 
     def _level2_step(self):
         return {"name": "level2", "password": self._password_rejected or not self._secret(PASSWORD)}
 
     def _settings(self, levels=("level1", "level2")):
-        """The settings, once nothing mandatory for the given levels is missing (Connetti needs both)."""
+        """The settings, once nothing mandatory for the given levels is missing (Connect needs both)."""
         s = self._read_settings()
         missing = self._configuration.missing(levels) + ([_MATRICOLA.name] if not s["matricola"] else [])
         if missing:
@@ -392,7 +392,7 @@ class Connection:
 
     def _save(self, name, value):
         action = self._secrets.set(name, None, value)
-        self._registro.add(DESK, f"Segreto {name} {action}")
+        self._activity.add(DESK, f"Segreto {name} {action}")
 
 
 def _text(given, key, error):

@@ -1,6 +1,6 @@
-"""The guided setup ("configurazione guidata"): on a first start the page walks the user through what the Desk needs,
-one step at a time, with a check wherever one can be made, and ends on Collegamento with both levels up. The page
-saves each step's data through the configuration and the Desk secrets as Configurazione does; this module says which
+"""The guided setup: on a first start the page walks the user through what the Desk needs,
+one step at a time, with a check wherever one can be made, and ends on Connection with both levels up. The page
+saves each step's data through the configuration and the Desk secrets as Configuration does; this module says which
 steps are done, runs the checks and the logins of the two levels, and sets the "completed" mark."""
 
 from dataclasses import dataclass
@@ -11,7 +11,7 @@ from tim_desk.configuration import FIELDS
 from tim_desk.connection import LEVEL_LABELS, PASSWORD, PSK, StepError
 from tim_desk.desk_secrets import KIBANA, SecretError
 from tim_desk.levels import LevelFailed
-from tim_desk.registro import DESK
+from tim_desk.activity import DESK
 
 KIBANA_TIMEOUT = 15
 DONE, TODO, REDO = "done", "todo", "redo"
@@ -44,24 +44,24 @@ _PINS = next(f for f in FIELDS if f.path == ("shared", "level2", "pins"))
 
 
 class GuidedSetup:
-    def __init__(self, *, connection, configuration, desk_secrets, registro, clock, upstreams):
+    def __init__(self, *, connection, configuration, desk_secrets, activity, clock, upstreams):
         self._connection = connection
         self._configuration = configuration
         self._secrets = desk_secrets
-        self._registro = registro
+        self._activity = activity
         self._clock = clock
         self._upstreams = upstreams
         self._free = {}  # level -> what its free check passed for (the gateway, the server)
         self._server_pin = None  # the pin of the 2nd level server's certificate, seen by its free check
 
     def complete(self):
-        """Vai al Collegamento, on the summary: sets the "completed" mark. The levels stay up."""
+        """Go to Connection, on the summary: sets the "completed" mark. The levels stay up."""
         states = self._states()
         left = [s.label for s in STEPS if s.mandatory and states[s.name] != DONE]
         if left:
             raise StepError("La configurazione guidata non è finita: manca " + ", ".join(left))
         self._configuration.mark_guided_setup_completed(self._clock.now())
-        self._registro.add(DESK, "Configurazione guidata completata")
+        self._activity.add(DESK, "Configurazione guidata completata")
 
     # ---- the levels: a free check first, then the OTP; a rejection stays on the step ----
 
@@ -74,7 +74,7 @@ class GuidedSetup:
         try:
             pin = await self._connection.free_check(level)
         except LevelFailed as e:
-            self._registro.add(DESK, f"Configurazione guidata: verifica del {LEVEL_LABELS[level]} non riuscita: {e}")
+            self._activity.add(DESK, f"Configurazione guidata: verifica del {LEVEL_LABELS[level]} non riuscita: {e}")
             return f"Verifica del {LEVEL_LABELS[level]} non riuscita: {e}"
         self._free[level] = self._free_target(level)
         if level == "level2":
@@ -116,17 +116,17 @@ class GuidedSetup:
                 r = await client.get(base.rstrip("/") + "/api/status", headers={"Authorization": authorization})
         except httpx.HTTPError as e:
             error = f"Kibana {environment}: non raggiungibile: {e or type(e).__name__}"
-            self._registro.add(DESK, error)
+            self._activity.add(DESK, error)
             return error
         if r.status_code == 401:
             self._secrets.mark_rejected(name, environment)
-            self._registro.add(DESK, f"Kibana {environment}: {name} rifiutato")
+            self._activity.add(DESK, f"Kibana {environment}: {name} rifiutato")
             return f"Kibana {environment} ha rifiutato {name} (401)"
         if not r.is_success:
-            self._registro.add(DESK, f"Kibana {environment}: chiamata di prova con risposta {r.status_code}")
+            self._activity.add(DESK, f"Kibana {environment}: chiamata di prova con risposta {r.status_code}")
             return f"Kibana {environment} ha risposto {r.status_code}"
         self._secrets.mark_used(name, environment)
-        self._registro.add(DESK, f"Kibana {environment}: chiamata di prova riuscita")
+        self._activity.add(DESK, f"Kibana {environment}: chiamata di prova riuscita")
         return None
 
     def _free_target(self, level):

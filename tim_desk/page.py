@@ -18,7 +18,7 @@ from tim_desk.connection import Busy, StepError
 from tim_desk.desk_secrets import SecretError, per_environment
 from tim_desk.host_clients import NO_HELPER, HostError
 from tim_desk.postman_files import Changed, FileError
-from tim_desk.registro import DESK
+from tim_desk.activity import DESK
 from tim_desk.transaction_path import TransactionError
 
 LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard"
@@ -26,7 +26,7 @@ ALREADY_CLOSED = "Questa conferma è già chiusa"
 NO_CONFIRMATION = "Il Desk non conosce questa conferma: è di prima di un riavvio, o non c'è mai stata"
 NO_CALL = "Questa chiamata non è più nella cronologia: le chiamate restano 30 giorni"
 COOKIE = "tim-desk-page"
-COOKIE_MAX_AGE = 400 * 24 * 3600  # the longest a browser keeps a cookie: in practice, until Rigenera
+COOKIE_MAX_AGE = 400 * 24 * 3600  # the longest a browser keeps a cookie: in practice, until Regenerate
 LINK_TTL = 60
 HEARTBEAT = 15
 OPEN_PATHS = {"/healthz", "/login", "/login/link"}
@@ -78,7 +78,7 @@ class _OneTimeLinks:
 
 
 def create_page(
-    *, page_key, registro, events, desk_secrets, configuration, connection, levels_log, confirmations, guided_setup,
+    *, page_key, activity, events, desk_secrets, configuration, connection, levels_log, confirmations, guided_setup,
     host_clients, calls, under_review, transaction_paths, clock, origin,
 ):
     links = _OneTimeLinks(clock)
@@ -101,7 +101,7 @@ def create_page(
         route = links.use(request.query_params.get("code", ""))
         if route is None:
             return _locked(401)
-        registro.add(DESK, "Pagina aperta con un link monouso")
+        activity.add(DESK, "Pagina aperta con un link monouso")
         response = HTMLResponse(_ENTER.format(route=route))
         _set_cookie(response, page_key)
         return response
@@ -112,14 +112,14 @@ def create_page(
     async def regenerate(request):
         page_key.regenerate()
         links.forget_all()
-        registro.add(DESK, "Chiave della pagina rigenerata: gli altri browser hanno perso l'accesso")
-        # The browser that pressed Rigenera stays in; every other one is out.
+        activity.add(DESK, "Chiave della pagina rigenerata: gli altri browser hanno perso l'accesso")
+        # The browser that pressed Regenerate stays in; every other one is out.
         response = JSONResponse({"ok": True})
         _set_cookie(response, page_key)
         return response
 
-    async def registro_rows(request):
-        return JSONResponse({"rows": registro.rows()})
+    async def activity_rows(request):
+        return JSONResponse({"rows": activity.rows()})
 
     async def setup(request):
         # Until the guided setup is completed, and whenever mandatory data is missing, the page opens on it.
@@ -159,7 +159,7 @@ def create_page(
         except ConfigError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
         if changed:
-            registro.add(DESK, "Configurazione cambiata: " + ", ".join(changed))
+            activity.add(DESK, "Configurazione cambiata: " + ", ".join(changed))
         return JSONResponse({"ok": True, "changed": changed})
 
     async def config_export(request):
@@ -176,7 +176,7 @@ def create_page(
             configuration.change({"shared": body["shared"]}, part="shared")
         except ConfigError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
-        registro.add(DESK, "Configurazione condivisa importata")
+        activity.add(DESK, "Configurazione condivisa importata")
         return JSONResponse({"ok": True})
 
     async def secret_set(request):
@@ -187,7 +187,7 @@ def create_page(
             action = desk_secrets.set(name, environment, body.get("value"), body.get("purpose"))
         except SecretError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
-        registro.add(DESK, f"Segreto {name} {action}{per_environment(environment)}")
+        activity.add(DESK, f"Segreto {name} {action}{per_environment(environment)}")
         return JSONResponse({"ok": True})
 
     async def secret_delete(request):
@@ -196,7 +196,7 @@ def create_page(
             desk_secrets.delete(name, environment)
         except SecretError as e:
             return JSONResponse({"error": str(e)}, status_code=404)
-        registro.add(DESK, f"Segreto {name} cancellato{per_environment(environment)}")
+        activity.add(DESK, f"Segreto {name} cancellato{per_environment(environment)}")
         return JSONResponse({"ok": True})
 
     async def secret_reveal(request):
@@ -225,7 +225,7 @@ def create_page(
         return JSONResponse({"now": clock.now(), "confirmation": c})
 
     async def confirmation_answer(request):
-        # Sì or No, from the Conferme section only: the page shows the buttons nowhere else.
+        # Yes or No, from the Confirmations section only: the page shows the buttons nowhere else.
         answer = (await _json(request)).get("answer")
         if answer not in ("yes", "no"):
             return JSONResponse({"error": 'La risposta è "yes" o "no"'}, status_code=400)
@@ -265,7 +265,7 @@ def create_page(
         return JSONResponse({"ok": found}, status_code=200 if found else 404)
 
     def calls_endpoint(action):
-        """A Chiamate API: a file gone or not valid is a 400, an entry gone a 404, a file changed meanwhile a 409."""
+        """A Calls API: a file gone or not valid is a 400, an entry gone a 404, a file changed meanwhile a 409."""
 
         async def endpoint(request):
             body = await _json(request) if request.method not in SAFE_METHODS else {}
@@ -387,7 +387,7 @@ def create_page(
 
     def event_stream(first, still_in, shown=lambda event, data: (event, data)):
         """`first()` (what there is now), then each event that `shown` lets through (None skips it), with a heartbeat.
-        It ends when the Desk stops, and, checked at every wake-up, once `still_in()` says the key is gone (Rigenera).
+        It ends when the Desk stops, and, checked at every wake-up, once `still_in()` says the key is gone (Regenerate).
         """
 
         async def sse():
@@ -411,9 +411,9 @@ def create_page(
 
     async def stream(request):
         cookie = request.cookies[COOKIE]
-        # The page reads the Collegamento once it has the rows; from then on each change comes here. When the Desk
-        # stops, the page reconnects to the next one on its own; after Rigenera it gets nothing more.
-        return event_stream(lambda: [("rows", registro.rows())], lambda: page_key.cookie_matches(cookie))
+        # The page reads the Connection once it has the rows; from then on each change comes here. When the Desk
+        # stops, the page reconnects to the next one on its own; after Regenerate it gets nothing more.
+        return event_stream(lambda: [("rows", activity.rows())], lambda: page_key.cookie_matches(cookie))
 
     def _for_notifier(c):
         # Only what a toast shows: the request's details stay on the page.
@@ -424,7 +424,7 @@ def create_page(
 
     async def notifier_stream(request):
         key = request.headers["authorization"].partition(" ")[2]
-        # The confirmations already pending first. After Rigenera the stream ends: the notifier reads the new key and
+        # The confirmations already pending first. After Regenerate the stream ends: the notifier reads the new key and
         # comes back.
         return event_stream(
             lambda: [("pending", _for_notifier(c)) for c in confirmations.snapshot()["pending"]],
@@ -438,7 +438,7 @@ def create_page(
             Route("/login/link", new_one_time_link),
             Route("/login", open_one_time_link),
             Route("/", index),
-            Route("/api/registro", registro_rows),
+            Route("/api/activity", activity_rows),
             Route("/api/setup", setup),
             Route("/api/setup/complete", setup_action(setup_complete), methods=["POST"]),
             Route("/api/setup/kibana/{environment}",

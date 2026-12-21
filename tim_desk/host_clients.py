@@ -8,7 +8,7 @@ import itertools
 import re
 from collections import deque
 
-from tim_desk.registro import DESK
+from tim_desk.activity import DESK
 
 POLL_WAIT = 25  # a helper's poll waits this long for a job before answering "nothing"
 JOB_TIMEOUT = 180  # kube asks gcloud, through the Desk, for each cluster
@@ -28,8 +28,8 @@ class HostError(Exception):
 
 
 class HostClients:
-    def __init__(self, registro, clock):
-        self._registro = registro
+    def __init__(self, activity, clock):
+        self._activity = activity
         self._clock = clock
         self._pending = deque()
         self._arrived = asyncio.Event()
@@ -83,7 +83,7 @@ class HostClients:
     def _record(self, result, done, what, clients):
         names = ", ".join(clients)
         text = f"{done}: {names}" if result["ok"] else f"Client sull'host: {what} non riuscita ({names})"
-        self._registro.add(DESK, text)
+        self._activity.add(DESK, text)
 
     # ---- the helper's side ----
 

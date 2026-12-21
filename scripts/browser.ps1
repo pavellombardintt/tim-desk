@@ -1,4 +1,4 @@
-# Opens a link of the Desk in the browser of Configurazione > Personale > Browser della pagina: an App Paths name
+# Opens a link of the Desk in the page's browser of the personal configuration: an App Paths name
 # (chrome.exe, msedge.exe, firefox.exe) or the path of an .exe; empty, or not found, the Windows default browser. The
 # setting is read at each opening, so a change on the page counts from the next link. Dot-sourced after pino.ps1, by
 # scripts that define Say.

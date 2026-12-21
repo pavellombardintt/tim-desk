@@ -1,7 +1,7 @@
 """Desk secrets: values the Desk uses on the user's or the agent's behalf. A secret has one value per environment;
 network secrets have one value, outside environments. Values leave the Desk only through `reveal`: towards the page
 (8479), and filled in for a {{secret:NAME}} or as the Kibana credential in an agent lane request on its way out.
-Whatever goes back to the agent or into the Registro passes `mask`."""
+Whatever goes back to the agent or into the Activity passes `mask`."""
 
 import base64
 import functools
@@ -173,7 +173,7 @@ class DeskSecrets:
         self._mark(name, environment, "last_used")
 
     def mask(self, data):
-        """`data` (bytes or str) as it may leave towards the agent or the Registro: every value of a saved secret, in
+        """`data` (bytes or str) as it may leave towards the agent or the Activity: every value of a saved secret, in
         any environment, as {{secret:NAME}}, and every value under a sensitive key as ***."""
         if isinstance(data, str):
             return self.mask(data.encode()).decode(errors="replace")

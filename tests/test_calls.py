@@ -99,7 +99,7 @@ def _service(seen, answer=b'{"ok":true}', content_type=b"application/json", stat
 
 
 async def _call(browser, name):
-    """The collection and the path of the call named `name`, as the tree of Chiamate gives them."""
+    """The collection and the path of the call named `name`, as the tree of Calls gives them."""
     tree = (await browser.get("/api/calls")).json()
 
     def walk(items):
@@ -132,7 +132,7 @@ async def test_invia_sends_a_call_of_the_postman_folders_through_the_user_lane_a
     desk.network.add("svc-evo.example.test", 80, _service(seen, b'{"ordini":[7]}'))
     async with desk.unlocked_browser() as browser:
         r = await _send(browser, "Ordini")
-        rows = (await browser.get("/api/registro")).json()["rows"]
+        rows = (await browser.get("/api/activity")).json()["rows"]
 
     assert r.status_code == 200
     sent = r.json()
@@ -263,12 +263,12 @@ async def test_a_red_produzione_badge_comes_from_the_destination_host(desk, post
     assert where["GREEN"]["destination"] == "produzione"
 
 
-async def test_each_send_is_a_registro_row_that_links_to_its_cronologia_entry(desk, postman):
+async def test_each_send_is_an_activity_row_that_links_to_its_call_history_entry(desk, postman):
     desk.network.add("svc-evo.example.test", 80, _service([], status=b"404 Not Found"))
     async with desk.unlocked_browser() as browser:
         desk.runtime.prerequest = lambda pm: pm.variables.update(transactionID="TID-REGISTRO")
         sent = (await _send(browser, "Client Credentials")).json()
-        row = (await browser.get("/api/registro")).json()["rows"][-1]
+        row = (await browser.get("/api/activity")).json()["rows"][-1]
         entry = (await browser.get(f"/api/calls/history/{row['call']}")).json()
 
     assert row["kind"] == "call"
@@ -279,7 +279,7 @@ async def test_each_send_is_a_registro_row_that_links_to_its_cronologia_entry(de
     assert entry == sent
 
 
-async def test_the_cronologia_filters_by_transaction_id_path_and_status(desk, postman):
+async def test_the_call_history_filters_by_transaction_id_path_and_status(desk, postman):
     statuses = iter([b"200 OK", b"500 Internal Server Error", b"201 Created"])
 
     async def service(reader, writer):
@@ -310,7 +310,7 @@ async def test_the_cronologia_filters_by_transaction_id_path_and_status(desk, po
     assert by_code == [("TID-A3", 201)]
 
 
-async def test_the_cronologia_masks_secrets_by_key_and_by_value_and_the_eye_shows_what_left_and_came_back(
+async def test_the_call_history_masks_secrets_by_key_and_by_value_and_the_eye_shows_what_left_and_came_back(
     desk, postman
 ):
     answer = b'{"access_token":"eyJ.token-di-prova","note":"segreto-evo"}'
@@ -323,7 +323,7 @@ async def test_the_cronologia_masks_secrets_by_key_and_by_value_and_the_eye_show
         sent = (await _send(browser, "Ordini")).json()
         login = (await browser.get("/api/calls/history/1")).json()
         revealed = (await browser.post(f"/api/calls/history/{sent['id']}/reveal", headers=POST)).json()
-        rows = (await browser.get("/api/registro")).json()["rows"]
+        rows = (await browser.get("/api/activity")).json()["rows"]
 
     assert json.loads(login["response"]["body"]) == {"access_token": "***", "note": "{{secret:MAILBOT_CLIENT_SECRET}}"}
     assert login["changed"] == [{"key": "Subject Token", "before": "", "after": "{{Subject Token}}"}]
@@ -333,7 +333,7 @@ async def test_the_cronologia_masks_secrets_by_key_and_by_value_and_the_eye_show
     assert "segreto-evo" not in json.dumps(rows)
 
 
-async def test_the_cronologia_keeps_a_send_30_days(desk, postman):
+async def test_the_call_history_keeps_a_send_30_days(desk, postman):
     desk.network.add("svc-evo.example.test", 80, _service([]))
     async with desk.unlocked_browser() as browser:
         await _send(browser, "Ordini")
@@ -350,7 +350,7 @@ async def test_the_cronologia_keeps_a_send_30_days(desk, postman):
     assert gone.json() == {"error": "Questa chiamata non è più nella cronologia: le chiamate restano 30 giorni"}
 
 
-async def test_the_cronologia_keeps_a_response_body_up_to_1_mb(desk, postman):
+async def test_the_call_history_keeps_a_response_body_up_to_1_mb(desk, postman):
     desk.network.add("svc-evo.example.test", 80, _service([], b"x" * (1024 * 1024 + 10), b"text/plain"))
     async with desk.unlocked_browser() as browser:
         sent = (await _send(browser, "Ordini")).json()
@@ -366,7 +366,7 @@ async def test_a_call_that_does_not_leave_is_kept_with_the_runtimes_error(desk, 
     async with desk.unlocked_browser() as browser:
         sent = (await _send(browser, "Ordini")).json()
         errors = (await browser.get("/api/calls/history?status=errore")).json()["entries"]
-        row = (await browser.get("/api/registro")).json()["rows"][-1]
+        row = (await browser.get("/api/activity")).json()["rows"][-1]
 
     assert sent["response"] is None
     assert sent["error"] == "script: ReferenceError: foo is not defined"
@@ -384,7 +384,7 @@ async def test_an_edited_call_is_saved_back_into_its_own_file_leaving_the_rest_a
         r = await browser.put(f"/api/calls/collections/{collection}/items/{at}",
                               json={"name": "Ordini", "call": call}, headers=POST)  # fmt: skip
         again = (await browser.get(f"/api/calls/collections/{collection}/items/{at}")).json()["call"]
-        row = (await browser.get("/api/registro")).json()["rows"][-1]
+        row = (await browser.get("/api/activity")).json()["rows"][-1]
 
     assert r.status_code == 200
     saved = json.loads(path.read_text())
@@ -529,7 +529,7 @@ async def test_a_transaction_id_of_a_call_that_got_no_answer_does_not_become_the
     assert under_review["id"] == "TID-PARTITA"
 
 
-async def test_a_secret_variable_with_a_short_or_literal_value_does_not_break_the_cronologia(desk, postman):
+async def test_a_secret_variable_with_a_short_or_literal_value_does_not_break_the_call_history(desk, postman):
     (postman / "environments" / "EVO.postman_environment.json").write_text(json.dumps(_environment("EVO", {
         "orders URL": "http://svc-evo.example.test", "use_token": "true", "token_expires_in": "3600",
     })))  # fmt: skip
@@ -543,7 +543,7 @@ async def test_a_secret_variable_with_a_short_or_literal_value_does_not_break_th
     assert json.loads(entry.json()["response"]["body"]) == {"ok": True, "durata": 3600}
 
 
-async def test_the_cronologia_list_hides_the_secret_variables_in_the_url_too(desk, postman):
+async def test_the_call_history_list_hides_the_secret_variables_in_the_url_too(desk, postman):
     desk.network.add("svc-evo.example.test", 80, _service([]))
     desk.runtime.test = _login_script
     async with desk.unlocked_browser() as browser:

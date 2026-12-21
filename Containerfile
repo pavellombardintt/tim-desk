@@ -28,7 +28,7 @@ COPY container/charon-desk.conf /etc/strongswan.d/charon-desk.conf
 COPY container/vpnc-wrapper.sh container/pin-excludes.sh /opt/desk/network/
 RUN chmod +x /opt/desk/network/*.sh
 
-# node with postman-runtime for the Chiamate section: the collections' scripts run as in Postman
+# node with postman-runtime for the Calls section: the collections' scripts run as in Postman
 ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 RUN apt-get update \
  && apt-get install -y --no-install-recommends nodejs npm \

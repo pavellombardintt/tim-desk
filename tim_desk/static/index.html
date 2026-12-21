@@ -1857,14 +1857,14 @@ function connect() {
     render();
     if (follow) toBottom();
   });
-  es.addEventListener("registro", ev => {
+  es.addEventListener("activity", ev => {
     const follow = section() === "registro" && atBottom();
     S.rows.push(JSON.parse(ev.data));
     // Not while a call is edited or a path read: nothing there shows the rows.
     if (section() === "registro") renderRows(); else if (!["chiamate", "transaction"].includes(section())) render();
     if (follow) toBottom();
   });
-  es.addEventListener("collegamento", async ev => {
+  es.addEventListener("connection", async ev => {
     S.conn = JSON.parse(ev.data);
     if (section() === "benvenuto") {
       // A level that drops while the guided setup is open changes its steps.
@@ -1879,7 +1879,7 @@ function connect() {
   es.onerror = async () => {
     const closed = es.readyState === EventSource.CLOSED;
     const alive = await fetch("/healthz", { cache: "no-store" }).catch(() => null);
-    const page = alive && await fetch("/api/registro", { cache: "no-store" }).catch(() => null);
+    const page = alive && await fetch("/api/activity", { cache: "no-store" }).catch(() => null);
     if (page && page.status === 401) { es.close(); S.locked = true; return render(); }
     S.container = alive ? "connecting" : "down";
     render();

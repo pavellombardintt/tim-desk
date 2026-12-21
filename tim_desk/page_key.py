@@ -40,7 +40,7 @@ class PageKey:
         return hmac.compare_digest(presented.encode(), self._key.encode())
 
     def cookie(self):
-        # Derived from the key, not the key itself: it survives a Desk restart and dies with Rigenera.
+        # Derived from the key, not the key itself: it survives a Desk restart and dies with Regenerate.
         return hmac.new(self._key.encode(), b"tim-desk page cookie", hashlib.sha256).hexdigest()
 
     def cookie_matches(self, presented):

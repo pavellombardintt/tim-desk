@@ -1,4 +1,4 @@
-﻿// Runs one call of the Chiamate section with postman-runtime, as Postman would: the collection's and the folders'
+﻿// Runs one call of the Calls section with postman-runtime, as Postman would: the collection's and the folders'
 // pre-request and test scripts included, the request out through the user lane.
 //
 // stdin: {collection (Postman v2.1 with only the call and its folders), environment ({name, values: [{key, value}]}),

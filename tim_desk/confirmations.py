@@ -1,6 +1,6 @@
-"""The confirmations: the agent lane requests the guard holds, each waiting for the user's Sì or No on the page, the
+"""The confirmations: the agent lane requests the guard holds, each waiting for the user's Yes or No on the page, the
 only place where they are answered. No answer within 2 minutes is a no (`expired`); the agent giving up before an
-answer withdraws it. Decided ones stay for the Conferme history, with what the agent got in the end.
+answer withdraws it. Decided ones stay for the Confirmations history, with what the agent got in the end.
 
 An open page hears `pending` when one is asked, `resolved` when it closes and `settled` once the agent has its
 answer; each carries the whole confirmation, with a `rev` that grows at every change of any of them. The notifier
@@ -60,7 +60,7 @@ class Confirmations:
         return c
 
     def answer(self, id_, yes):
-        """The user's Sì or No; Closed if it is closed already, KeyError if the Desk does not know it."""
+        """The user's Yes or No; Closed if it is closed already, KeyError if the Desk does not know it."""
         c = self._pending.get(id_)
         if c is None:
             raise Closed(self.get(id_))

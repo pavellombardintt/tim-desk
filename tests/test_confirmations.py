@@ -1,7 +1,7 @@
 import asyncio
 
 import pytest
-from test_agent_lane import POST, _answer, _connetti, _segreto, desk_config  # noqa: F401
+from test_agent_lane import POST, _answer, _connect, _secret, desk_config  # noqa: F401
 
 GREEN = "https://ordini.prod.example.test/cbe/wf/ordini?linea=1"
 
@@ -15,10 +15,10 @@ async def _next(stream, wanted):
             return item[1]
 
 
-async def test_a_held_request_stays_open_in_conferme_and_passes_as_confirmed_after_si(desk):
+async def test_a_held_request_stays_open_in_confirmations_and_passes_as_confirmed_after_yes(desk):
     seen = []
     desk.upstreams.add("ordini.prod.example.test", _answer(seen, 200, "dati-green"))
-    await _connetti(desk)
+    await _connect(desk)
 
     async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
         await _next(stream, "rows")
@@ -54,7 +54,7 @@ async def _held(desk, stream, url=GREEN, method="GET", **kwargs):
 async def test_no_refuses_the_request_and_nothing_leaves(desk):
     seen = []
     desk.upstreams.add("ordini.prod.example.test", _answer(seen))
-    await _connetti(desk)
+    await _connect(desk)
 
     async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
         await _next(stream, "rows")
@@ -70,7 +70,7 @@ async def test_no_refuses_the_request_and_nothing_leaves(desk):
 async def test_two_minutes_without_an_answer_expire_the_request(desk):
     seen = []
     desk.upstreams.add("ordini.prod.example.test", _answer(seen))
-    await _connetti(desk)
+    await _connect(desk)
 
     async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
         await _next(stream, "rows")
@@ -91,7 +91,7 @@ async def test_two_minutes_without_an_answer_expire_the_request(desk):
 
 async def test_a_confirmation_already_closed_says_so_and_cannot_be_answered_again(desk):
     desk.upstreams.add("ordini.prod.example.test", _answer([]))
-    await _connetti(desk)
+    await _connect(desk)
 
     async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
         await _next(stream, "rows")
@@ -112,8 +112,8 @@ async def test_a_confirmation_already_closed_says_so_and_cannot_be_answered_agai
 async def test_a_decided_confirmation_keeps_the_masked_request_and_what_the_agent_got(desk):
     seen = []
     desk.upstreams.add("ordini.prod.example.test", _answer(seen, 201))
-    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "produzione", "segreto-green")
-    await _connetti(desk)
+    await _secret(desk, "CLIENT_SECRET_MAILBOT", "produzione", "segreto-green")
+    await _connect(desk)
     body = b'{"client_secret":"{{secret:CLIENT_SECRET_MAILBOT}}","eco":"segreto-green","password":"in-chiaro"}'
 
     async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
@@ -144,12 +144,12 @@ async def test_a_decided_confirmation_keeps_the_masked_request_and_what_the_agen
     assert "token-in-chiaro" not in str(history) and "segreto-green" not in str(history)
 
 
-async def test_a_si_given_while_the_level_is_down_ends_offline(desk):
+async def test_a_yes_given_while_the_level_is_down_ends_offline(desk):
     seen = []
     desk.upstreams.add("ordini.prod.example.test", _answer(seen))
     async with desk.unlocked_browser() as browser:
         await browser.put("/api/config", json={"shared": {"level1": {"domains": [".example.test"]}}}, headers=POST)
-    await _connetti(desk)
+    await _connect(desk)
 
     async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
         await _next(stream, "rows")
@@ -211,9 +211,9 @@ async def test_the_guard_holds_evo_kibana_writes_and_every_produzione_request(de
     seen = []
     for host in ("ordini.prod.example.test", "kibana-prod.example.test", "kibana-coll.intranet.example.test"):
         desk.upstreams.add(host, _answer(seen))
-    await _segreto(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
-    await _segreto(desk, "PASSWORD_TIM", "produzione", "password-tim")
-    await _connetti(desk)
+    await _secret(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
+    await _secret(desk, "PASSWORD_TIM", "produzione", "password-tim")
+    await _connect(desk)
 
     async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
         await _next(stream, "rows")
@@ -228,10 +228,10 @@ async def test_the_guard_holds_evo_kibana_writes_and_every_produzione_request(de
     assert len(seen) == 1
 
 
-async def test_an_agent_that_hangs_up_withdraws_its_confirmation_and_a_late_si_sends_nothing(desk):
+async def test_an_agent_that_hangs_up_withdraws_its_confirmation_and_a_late_yes_sends_nothing(desk):
     seen = []
     desk.upstreams.add("ordini.prod.example.test", _answer(seen))
-    await _connetti(desk)
+    await _connect(desk)
     hang_up = asyncio.Event()
     received = [{"type": "http.request", "body": b"", "more_body": False}]
 
@@ -259,7 +259,7 @@ async def test_an_agent_that_hangs_up_withdraws_its_confirmation_and_a_late_si_s
         resolved = await _next(stream, "resolved")
         await asyncio.wait_for(call, 5)
         late = await browser.post(f"/api/confirmations/{pending['id']}", json={"answer": "yes"}, headers=POST)
-        rows = (await browser.get("/api/registro")).json()["rows"]
+        rows = (await browser.get("/api/activity")).json()["rows"]
 
     assert resolved["closed"] == "withdrawn"
     assert late.status_code == 409
@@ -268,7 +268,7 @@ async def test_an_agent_that_hangs_up_withdraws_its_confirmation_and_a_late_si_s
 
 async def test_the_notifier_hears_a_pending_confirmation_and_its_resolution(desk):
     desk.upstreams.add("ordini.prod.example.test", _answer([]))
-    await _connetti(desk)
+    await _connect(desk)
 
     async with desk.notifier_stream() as notifier, desk.unlocked_browser() as browser:
         request = asyncio.create_task(desk.agent_lane.get("/" + GREEN))
@@ -291,7 +291,7 @@ async def test_the_notifier_hears_a_pending_confirmation_and_its_resolution(desk
 
 async def test_the_notifier_hears_at_once_the_confirmations_already_pending(desk):
     desk.upstreams.add("ordini.prod.example.test", _answer([]))
-    await _connetti(desk)
+    await _connect(desk)
 
     async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream:
         await _next(stream, "rows")
@@ -310,7 +310,7 @@ async def test_the_notifier_hears_at_once_the_confirmations_already_pending(desk
     assert (expired[0], expired[1]["id"], expired[1]["closed"]) == ("resolved", pending["id"], "expired")
 
 
-async def test_the_notifier_stream_needs_the_page_key_and_ends_at_rigenera(desk):
+async def test_the_notifier_stream_needs_the_page_key_and_ends_at_regenerate(desk):
     old_key = desk.page_key()
     async with desk.notifier_stream(key="not-the-key") as stranger:
         refused = await stranger.next()

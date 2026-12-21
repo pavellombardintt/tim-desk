@@ -1,6 +1,6 @@
 # Reads a Postman export (collections and environments, v2.1 JSON files) on this PC: no network, read only, every
-# secret masked. A secret is used through TIM Desk only: the user imports it on the page (Configurazione > Segreti >
-# Importa da Postman) and the request carries {{secret:NAME}}.
+# secret masked. A secret is used through TIM Desk only: the user imports it on the page (the Desk secrets of the
+# configuration, imported from Postman) and the request carries {{secret:NAME}}.
 #   postman.ps1                     -> environments (keys, masked values) and every request (method, url, headers, body)
 #   postman.ps1 -Match 'Mailbot'    -> only the requests whose path matches the regex
 #   postman.ps1 -Folder <path>      -> that folder instead of the Postman folders of the TIM Desk configuration

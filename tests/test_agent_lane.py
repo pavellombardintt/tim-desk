@@ -43,7 +43,7 @@ def _answer(seen, status=200, body="ok", **headers):
     return handle
 
 
-async def _connetti(desk, *, level2=True, pac=None):
+async def _connect(desk, *, level2=True, pac=None):
     if pac:
         desk.upstreams.add("pac.example.test", lambda r: httpx.Response(200, content=pac))
     async with desk.unlocked_browser() as browser:
@@ -59,7 +59,7 @@ async def _connetti(desk, *, level2=True, pac=None):
 async def test_a_read_of_an_evo_wonderful_service_reaches_it_as_sent_and_comes_back_allowed(desk):
     seen = []
     desk.upstreams.add("wf-ordini-evo.intranet.example.test", _answer(seen, 201, '{"id":7}', Location="/ordini/7"))
-    await _connetti(desk)
+    await _connect(desk)
 
     r = await desk.agent_lane.post("/" + EVO, content=b'{"a":1}', headers={"transactionid": "COPILOT-1"})
 
@@ -77,7 +77,7 @@ async def test_loopback_and_the_container_are_denied_on_any_port_even_when_the_c
         hosts = [*SHARED["environments"]["collaudo"]["hosts"], "localhost", "127.0.0.1"]
         await browser.put("/api/config", json={"shared": {"environments": {"collaudo": {"hosts": hosts}}}},
                           headers=POST)  # fmt: skip
-    await _connetti(desk)
+    await _connect(desk)
     container = socket.gethostname().lower()
     urls = [
         "https://127.0.0.1:8479/api/secrets", "https://localhost/", "https://[::1]:8480/status", "https://0x7f.1/",
@@ -104,7 +104,7 @@ async def test_loopback_and_the_container_are_denied_on_any_port_even_when_the_c
     ],
 )
 async def test_unknown_hosts_other_paths_and_plain_http_are_denied_with_the_reason(desk, method, url, reason):
-    await _connetti(desk)
+    await _connect(desk)
 
     r = await desk.agent_lane.request(method, "/" + url)
 
@@ -124,8 +124,8 @@ async def test_unknown_hosts_other_paths_and_plain_http_are_denied_with_the_reas
 )
 async def test_kibana_and_elasticsearch_reads_of_collaudo_pass(desk, method, path):
     desk.upstreams.add("kibana-coll.intranet.example.test", _answer([]))
-    await _segreto(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
-    await _connetti(desk)
+    await _secret(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
+    await _connect(desk)
 
     r = await desk.agent_lane.request(method, "/https://kibana-coll.intranet.example.test" + path, content=b"{}")
 
@@ -140,7 +140,7 @@ async def test_a_host_of_a_level_that_is_down_is_offline_at_once(desk):
         hosts = [*SHARED["environments"]["collaudo"]["hosts"], ".gke.intranet.example.test"]
         await browser.put("/api/config", json={"shared": {"environments": {"collaudo": {"hosts": hosts}}}},
                           headers=POST)  # fmt: skip
-    await _connetti(desk, level2=False)
+    await _connect(desk, level2=False)
 
     level2 = await desk.agent_lane.get("/https://wf-ordini-evo.gke.intranet.example.test/")
     async with desk.unlocked_browser() as browser:
@@ -154,15 +154,15 @@ async def test_a_host_of_a_level_that_is_down_is_offline_at_once(desk):
     assert seen == []
 
 
-async def test_every_request_is_a_registro_row_without_bodies(desk):
+async def test_every_request_is_an_activity_row_without_bodies(desk):
     desk.upstreams.add("wf-ordini-evo.intranet.example.test", _answer([], 200, "risposta-segreta"))
-    await _connetti(desk)
+    await _connect(desk)
 
     await desk.agent_lane.post("/" + EVO, content=b"corpo-segreto")
     await desk.agent_lane.get("/https://sit.intranet.example.test/")
     await desk.agent_lane.get("/status")
     async with desk.unlocked_browser() as browser:
-        rows = [r for r in (await browser.get("/api/registro")).json()["rows"] if r["kind"] == "agent lane"]
+        rows = [r for r in (await browser.get("/api/activity")).json()["rows"] if r["kind"] == "agent lane"]
 
     assert [(r["method"], r["url"], r["verdict"], r["status"]) for r in rows] == [
         ("POST", EVO, "allow", 200),
@@ -176,7 +176,7 @@ async def test_every_request_is_a_registro_row_without_bodies(desk):
 
 
 async def test_status_tells_the_container_the_levels_gcloud_and_the_hosts_of_the_environments(desk):
-    await _connetti(desk, level2=False)
+    await _connect(desk, level2=False)
 
     r = await desk.agent_lane.get("/status")
 
@@ -191,7 +191,7 @@ async def test_status_tells_the_container_the_levels_gcloud_and_the_hosts_of_the
 
 async def test_a_web_page_cannot_use_the_agent_lane(desk):
     desk.upstreams.add("wf-ordini-evo.intranet.example.test", _answer([]))
-    await _connetti(desk)
+    await _connect(desk)
 
     r = await desk.agent_lane.post("/" + EVO, headers={"Origin": "https://sito.example.org"})
 
@@ -204,7 +204,7 @@ async def test_the_request_leaves_through_the_exits_of_the_corporate_pac_in_orde
     desk.upstreams.dead.add("http://morto.example.test:8080")
     async with desk.unlocked_browser() as browser:
         await browser.put("/api/config", json={"shared": {"pac_url": "http://pac.example.test/tpac.pac"}}, headers=POST)
-    await _connetti(desk, pac=PAC)
+    await _connect(desk, pac=PAC)
 
     r = await desk.agent_lane.get("/https://api-coll.example.test/cbe/wf/login")
 
@@ -213,7 +213,7 @@ async def test_the_request_leaves_through_the_exits_of_the_corporate_pac_in_orde
 
 
 async def test_a_host_that_does_not_answer_is_a_502_of_the_desk_marked_as_unreachable(desk):
-    await _connetti(desk)
+    await _connect(desk)
 
     r = await desk.agent_lane.get("/" + EVO)
 
@@ -224,7 +224,7 @@ async def test_a_host_that_does_not_answer_is_a_502_of_the_desk_marked_as_unreac
 
 
 async def test_a_path_that_climbs_with_a_semicolon_is_denied(desk):
-    await _connetti(desk)
+    await _connect(desk)
 
     r = await desk.agent_lane.get("/https://api-coll.example.test/cbe/wf/..;/admin")
 
@@ -241,7 +241,7 @@ async def test_loopback_comes_before_the_scheme(desk):
 
 async def test_a_request_for_another_host_name_than_loopback_is_refused(desk):
     desk.upstreams.add("wf-ordini-evo.intranet.example.test", _answer([]))
-    await _connetti(desk)
+    await _connect(desk)
 
     r = await desk.agent_lane.get("/" + EVO, headers={"Host": "rebinding.example.org:8480"})
 
@@ -250,28 +250,28 @@ async def test_a_request_for_another_host_name_than_loopback_is_refused(desk):
     assert "rebinding.example.org" in r.json()["reason"]
 
 
-async def _segreto(desk, name, environment, value, purpose="client secret di prova"):
+async def _secret(desk, name, environment, value, purpose="client secret di prova"):
     async with desk.unlocked_browser() as browser:
         r = await browser.put(f"/api/secrets/{name}", json={"environment": environment, "value": value,
                                                             "purpose": purpose}, headers=POST)  # fmt: skip
         assert r.status_code == 200
 
 
-async def _registro(desk):
+async def _activity(desk):
     async with desk.unlocked_browser() as browser:
-        return (await browser.get("/api/registro")).json()["rows"]
+        return (await browser.get("/api/activity")).json()["rows"]
 
 
 async def test_kibana_gets_the_api_key_of_collaudo_in_place_of_the_agents_authorization(desk):
     seen = []
     desk.upstreams.add("kibana-coll.intranet.example.test", _answer(seen))
-    await _segreto(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
-    await _connetti(desk)
+    await _secret(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
+    await _connect(desk)
 
     plain = await desk.agent_lane.get("/https://kibana-coll.intranet.example.test/api/status")
     forged = await desk.agent_lane.get("/https://kibana-coll.intranet.example.test/api/status",
                                        headers={"Authorization": "Basic YWdlbnRlOmNoaWF2ZQ=="})  # fmt: skip
-    rows = await _registro(desk)
+    rows = await _activity(desk)
 
     assert (plain.status_code, forged.status_code) == (200, 200)
     assert [r.headers.get_list("authorization") for r in seen] == [["ApiKey chiave-evo"], ["ApiKey chiave-evo"]]
@@ -282,7 +282,7 @@ async def test_kibana_gets_the_api_key_of_collaudo_in_place_of_the_agents_author
 async def test_kibana_without_its_credential_is_denied_with_the_reason(desk):
     seen = []
     desk.upstreams.add("kibana-coll.intranet.example.test", _answer(seen))
-    await _connetti(desk)
+    await _connect(desk)
 
     r = await desk.agent_lane.get("/https://kibana-coll.intranet.example.test/api/status")
 
@@ -298,9 +298,9 @@ async def test_kibana_without_its_credential_is_denied_with_the_reason(desk):
 async def test_a_secret_placeholder_takes_the_value_of_the_destination_hosts_environment(desk):
     seen = []
     desk.upstreams.add("wf-ordini-evo.intranet.example.test", _answer(seen))
-    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "collaudo", "segreto evo/1")
-    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "produzione", "segreto-green")
-    await _connetti(desk)
+    await _secret(desk, "CLIENT_SECRET_MAILBOT", "collaudo", "segreto evo/1")
+    await _secret(desk, "CLIENT_SECRET_MAILBOT", "produzione", "segreto-green")
+    await _connect(desk)
 
     r = await desk.agent_lane.post(
         "/https://wf-ordini-evo.intranet.example.test/cbe/wf/token?k=%7B%7Bsecret:CLIENT_SECRET_MAILBOT%7D%7D",
@@ -331,11 +331,11 @@ async def test_a_secret_placeholder_takes_the_value_of_the_destination_hosts_env
 async def test_a_placeholder_with_no_value_in_the_hosts_environment_is_denied_and_noted(desk, name, reason):
     seen = []
     desk.upstreams.add("wf-ordini-evo.intranet.example.test", _answer(seen))
-    await _segreto(desk, "SOLO_GREEN", "produzione", "segreto-green")
-    await _connetti(desk)
+    await _secret(desk, "SOLO_GREEN", "produzione", "segreto-green")
+    await _connect(desk)
 
     r = await desk.agent_lane.post("/" + EVO, content=f'{{"client_secret":"{{{{secret:{name}}}}}"}}'.encode())
-    rows = await _registro(desk)
+    rows = await _activity(desk)
 
     assert r.status_code == 403
     assert r.json() == {"verdict": "deny", "reason": reason}
@@ -352,15 +352,15 @@ async def test_secrets_in_a_kibana_answer_come_back_masked_by_value_and_by_key(d
     }}  # fmt: skip
     answer = json.dumps({"hits": {"hits": [{"_source": hit}]}})
     desk.upstreams.add("kibana-coll.intranet.example.test", _answer([], 200, answer, **{"x-eco": "segreto+evo"}))
-    await _segreto(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
-    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "collaudo", "segreto+evo")
-    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "produzione", "segreto-green")
-    await _connetti(desk)
+    await _secret(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
+    await _secret(desk, "CLIENT_SECRET_MAILBOT", "collaudo", "segreto+evo")
+    await _secret(desk, "CLIENT_SECRET_MAILBOT", "produzione", "segreto-green")
+    await _connect(desk)
 
     r = await desk.agent_lane.post(
         "/https://kibana-coll.intranet.example.test/api/console/proxy?path=fly-*%2F_search&method=POST", content=b"{}"
     )
-    rows = await _registro(desk)
+    rows = await _activity(desk)
 
     evento = r.json()["hits"]["hits"][0]["_source"]["Evento"]
     assert evento["body_req"] == "grant_type=x&client_secret={{secret:CLIENT_SECRET_MAILBOT}}&subject_token=***"
@@ -373,15 +373,15 @@ async def test_secrets_in_a_kibana_answer_come_back_masked_by_value_and_by_key(d
     assert not any(s in str(rows) for s in ("segreto", "chiave-evo", "pw-non-salvata"))
 
 
-async def test_a_secret_the_agent_sends_or_gets_back_in_clear_is_masked_in_its_answer_and_the_registro(desk):
+async def test_a_secret_the_agent_sends_or_gets_back_in_clear_is_masked_in_its_answer_and_the_activity(desk):
     respond = httpx.Response
     desk.upstreams.add("wf-ordini-evo.intranet.example.test", lambda request: respond(200, content=request.content))
-    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "collaudo", "segreto-evo")
-    await _connetti(desk)
+    await _secret(desk, "CLIENT_SECRET_MAILBOT", "collaudo", "segreto-evo")
+    await _connect(desk)
 
     echo = await desk.agent_lane.post("/" + EVO, content=b'{"client_secret":"{{secret:CLIENT_SECRET_MAILBOT}}"}')
     await desk.agent_lane.get("/https://wf-ordini-evo.intranet.example.test/cbe/wf/x?s=segreto-evo&client_secret=y")
-    rows = [r for r in await _registro(desk) if r["kind"] == "agent lane"]
+    rows = [r for r in await _activity(desk) if r["kind"] == "agent lane"]
 
     assert echo.text == '{"client_secret":"{{secret:CLIENT_SECRET_MAILBOT}}"}'
     assert rows[-1]["url"] == (
@@ -393,9 +393,9 @@ async def test_a_secret_the_agent_sends_or_gets_back_in_clear_is_masked_in_its_a
 async def test_a_placeholder_never_goes_to_kibana_where_a_script_could_give_it_back_changed(desk):
     seen = []
     desk.upstreams.add("kibana-coll.intranet.example.test", _answer(seen))
-    await _segreto(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
-    await _segreto(desk, "CLIENT_SECRET_MAILBOT", "collaudo", "segreto-evo")
-    await _connetti(desk)
+    await _secret(desk, "KIBANA_API_KEY", "collaudo", "chiave-evo")
+    await _secret(desk, "CLIENT_SECRET_MAILBOT", "collaudo", "segreto-evo")
+    await _connect(desk)
     query = b'{"script_fields":{"s":{"script":{"source":"params.s.substring(1)",' \
             b'"params":{"s":"{{secret:CLIENT_SECRET_MAILBOT}}"}}}}}'  # fmt: skip
 
@@ -409,7 +409,7 @@ async def test_a_placeholder_never_goes_to_kibana_where_a_script_could_give_it_b
 
 
 async def test_status_says_when_the_gcloud_login_has_expired(desk):
-    await _connetti(desk)
+    await _connect(desk)
     desk.levels.tokens.append(LevelFailed("Reauthentication failed"))
 
     r = await desk.agent_lane.get("/status")
@@ -419,7 +419,7 @@ async def test_status_says_when_the_gcloud_login_has_expired(desk):
 
 
 async def test_the_page_shows_gcloud_as_expired_after_the_status_check(desk):
-    await _connetti(desk)
+    await _connect(desk)
     desk.levels.tokens.append(LevelFailed("Reauthentication failed"))
 
     async with desk.unlocked_browser() as browser:
@@ -428,8 +428,8 @@ async def test_the_page_shows_gcloud_as_expired_after_the_status_check(desk):
 
             await desk.agent_lane.get("/status")
             event, connection = await stream.next()
-            assert (await stream.next())[0] == "registro"
+            assert (await stream.next())[0] == "activity"
 
-    assert event == "collegamento"
+    assert event == "connection"
     assert connection["levels"]["gcloud"]["state"] == "expired"
     assert "Reauthentication failed" in connection["levels"]["gcloud"]["error"]

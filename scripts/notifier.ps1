@@ -4,7 +4,7 @@
 # A click, on the popup or later in the notification centre, comes back to this process, which asks the Desk for a
 # one-time link to that confirmation and opens it in the page's browser (browser.ps1), even with the browser closed:
 # no other process, no window. Nothing leaves the PC. The page key stays in this process's memory, read with podman
-# exec as host-helper.ps1 does, and read again after Rigenera.
+# exec as host-helper.ps1 does, and read again after Regenerate.
 param(
     [string]$Name = 'tim-desk',
     [int]$PagePort = 8479,
@@ -91,7 +91,7 @@ function Hide($id) {
 }
 
 function HideAll {
-    # The stream ended (the Desk stopped, or Rigenera): the toasts of a Desk that may not be there any more go; the
+    # The stream ended (the Desk stopped, or Regenerate): the toasts of a Desk that may not be there any more go; the
     # next stream announces again the confirmations still pending.
     if ($shown.Count) { $history.RemoveGroup($group, $app) }
     $shown.Clear()

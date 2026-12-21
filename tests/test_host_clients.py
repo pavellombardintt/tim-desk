@@ -62,7 +62,7 @@ async def test_the_page_sets_up_and_removes_clients_through_the_helper_on_the_ho
         listed = await _clients(browser)
         added = await browser.post("/api/clients/add", json={"clients": ["git", "kube"]}, headers=POST)
         removed = await browser.post("/api/clients/remove", json={"clients": ["kube"]}, headers=POST)
-        rows = [r["text"] for r in (await browser.get("/api/registro")).json()["rows"]]
+        rows = [r["text"] for r in (await browser.get("/api/activity")).json()["rows"]]
 
     assert listed == {"helper": True, "clients": CATALOG}
     assert [(j["action"], j["clients"]) for j in jobs] == [("list", []), ("add", ["git", "kube"]), ("remove", ["kube"])]
@@ -71,12 +71,12 @@ async def test_the_page_sets_up_and_removes_clients_through_the_helper_on_the_ho
     assert rows[-2:] == ["Client configurati sull'host: git, kube", "Client rimossi dall'host: kube"]
 
 
-async def test_a_failure_on_the_host_comes_back_to_the_page_and_into_the_registro(desk):
+async def test_a_failure_on_the_host_comes_back_to_the_page_and_into_the_activity(desk):
     failing = lambda job: {"ok": job["action"] == "list", "output": "kube: kubectl non è nel PATH"}  # noqa: E731
     async with desk.unlocked_browser() as browser, _helper(desk, failing):
         await _clients(browser)
         r = await browser.post("/api/clients/add", json={"clients": ["kube"]}, headers=POST)
-        rows = [r["text"] for r in (await browser.get("/api/registro")).json()["rows"]]
+        rows = [r["text"] for r in (await browser.get("/api/activity")).json()["rows"]]
 
     assert r.json()["ok"] is False
     assert r.json()["output"] == "kube: kubectl non è nel PATH"
@@ -93,7 +93,7 @@ async def test_the_host_side_wants_the_page_key_and_the_page_side_its_cookie(des
     assert page_side.status_code == 403
 
 
-async def test_on_arresta_the_helpers_wait_and_the_open_pages_stream_end_at_once(desk):
+async def test_on_stop_the_helpers_wait_and_the_open_pages_stream_end_at_once(desk):
     async with desk.unlocked_browser() as browser, desk.event_stream(browser) as stream, desk.new_browser() as host:
         await stream.next()
         poll = asyncio.create_task(host.get("/host/work", headers={"Authorization": f"Bearer {desk.page_key()}"}))

@@ -1,7 +1,7 @@
 {
   "name": "tim-desk-calls",
   "private": true,
-  "description": "Runs one call of the Chiamate section with postman-runtime, scripts included, through the user lane.",
+  "description": "Runs one call of the Calls section with postman-runtime, scripts included, through the user lane.",
   "main": "run.js",
   "dependencies": {
     "postman-collection": "5.3.1",

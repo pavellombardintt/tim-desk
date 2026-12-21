@@ -1,5 +1,5 @@
 """The levels' log: the lines of the programs behind the levels (strongSwan's swanctl, openconnect, gcloud), as the
-levels supervisor logs them on `tim_desk.levels`, kept for the Collegamento. A logging handler on that logger: every
+levels supervisor logs them on `tim_desk.levels`, kept for the Connection section. A logging handler on that logger: every
 line goes through the Desk secrets' masks, and an open page gets each one as it comes."""
 
 import itertools

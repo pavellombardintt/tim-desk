@@ -2,7 +2,7 @@
 # the host, so "Client sull'host" on the page goes through here: it takes one job at a time from the Desk
 # (GET /host/work, with the page key), runs desk-clients.ps1 and gives back how it went with the clients' state after
 # it (POST /host/work/<id>). The page key stays in this process's memory, read with podman exec as open-desk.ps1 does,
-# and read again after Rigenera.
+# and read again after Regenerate.
 param(
     [string]$Name = 'tim-desk',
     [int]$PagePort = 8479,

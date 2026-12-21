@@ -69,7 +69,7 @@ def _corporate_proxy(seen, status=200):
     return handle
 
 
-async def _connetti(desk, *, level2=True, gcloud=True, pac=None):
+async def _connect(desk, *, level2=True, gcloud=True, pac=None):
     if pac:
         desk.upstreams.add("pac.example.test", lambda r: httpx.Response(200, content=pac))
     async with desk.unlocked_browser() as browser:
@@ -84,10 +84,10 @@ async def _connetti(desk, *, level2=True, gcloud=True, pac=None):
 
 
 async def _user_lane_rows(desk, count):
-    """The Registro rows of the user lane, once there are `count` of them: a row comes when its connection ends."""
+    """The Activity rows of the user lane, once there are `count` of them: a row comes when its connection ends."""
     async with desk.unlocked_browser() as browser:
         for _ in range(100):
-            rows = [r for r in (await browser.get("/api/registro")).json()["rows"] if r["kind"] == "user lane"]
+            rows = [r for r in (await browser.get("/api/activity")).json()["rows"] if r["kind"] == "user lane"]
             if len(rows) >= count:
                 return rows
             await asyncio.sleep(0.02)
@@ -132,7 +132,7 @@ async def test_the_corporate_pac_picks_the_exit_trying_its_proxies_in_order_unti
     seen = []
     desk.network.add("muto.example.test", 8080, _hang_up)
     desk.network.add("proxy.example.test", 8080, _corporate_proxy(seen))
-    await _connetti(desk, level2=False, pac=PAC)
+    await _connect(desk, level2=False, pac=PAC)
 
     status, _, reader, writer = await desk.tunnel("console.google.example.test:443")
     back = await _through(writer, reader, TLS_HELLO)
@@ -149,7 +149,7 @@ async def test_the_corporate_pac_picks_the_exit_trying_its_proxies_in_order_unti
 
 async def test_a_407_from_the_corporate_proxy_becomes_a_502_with_an_explanation(desk):
     desk.network.add("proxy.example.test", 8080, _corporate_proxy([], status=407))
-    await _connetti(desk, level2=False, pac=PAC)
+    await _connect(desk, level2=False, pac=PAC)
 
     status, body, _, _ = await desk.tunnel("console.google.example.test:443")
     async with desk.through_user_lane() as client:
@@ -166,7 +166,7 @@ async def test_a_407_from_the_corporate_proxy_becomes_a_502_with_an_explanation(
 async def test_hosts_of_a_level_that_is_down_get_an_immediate_503_with_the_reason(desk):
     desk.network.add("www.example.org", 443, _echo)
     level1_down = await desk.tunnel("app.intranet.example.test:443")
-    await _connetti(desk, level2=False)
+    await _connect(desk, level2=False)
 
     by_name = await desk.tunnel("gitlab.example.test:443")
     by_network = await desk.tunnel("10.32.0.9:443")
@@ -183,7 +183,7 @@ async def test_hosts_of_a_level_that_is_down_get_an_immediate_503_with_the_reaso
 
 
 async def test_kube_token_is_an_exec_credential_from_the_gcloud_login(desk):
-    await _connetti(desk)
+    await _connect(desk)
 
     r = await desk.user_lane.get("/kube/token")
 
@@ -196,7 +196,7 @@ async def test_kube_token_is_an_exec_credential_from_the_gcloud_login(desk):
 
 
 async def test_kube_token_is_503_without_a_gcloud_login(desk):
-    await _connetti(desk, gcloud=False)
+    await _connect(desk, gcloud=False)
 
     r = await desk.user_lane.get("/kube/token")
 
@@ -206,7 +206,7 @@ async def test_kube_token_is_503_without_a_gcloud_login(desk):
 
 
 async def test_an_expired_kube_token_marks_gcloud_as_expired_on_the_page(desk):
-    await _connetti(desk)
+    await _connect(desk)
     desk.levels.tokens.append(LevelFailed("Reauthentication failed"))
 
     r = await desk.user_lane.get("/kube/token")
@@ -218,7 +218,7 @@ async def test_an_expired_kube_token_marks_gcloud_as_expired_on_the_page(desk):
 
 
 async def test_kube_token_is_503_with_the_1st_level_down_and_gcloud_stays_logged_in(desk):
-    await _connetti(desk)
+    await _connect(desk)
     async with desk.unlocked_browser() as browser:
         await browser.post("/api/connection/close", json={"step": "level1"}, headers=POST)
         desk.levels.calls.clear()
@@ -233,7 +233,7 @@ async def test_kube_token_is_503_with_the_1st_level_down_and_gcloud_stays_logged
 
 async def test_each_configured_cluster_gets_a_tcp_forward_from_8482_to_its_endpoint(desk):
     desk.network.add("10.32.0.5", 443, _echo)
-    await _connetti(desk)
+    await _connect(desk)
 
     clusters = (await desk.user_lane.get("/kube/clusters")).json()
     reader, writer = await asyncio.open_connection("127.0.0.1", desk.forward_ports[8482])
@@ -248,7 +248,7 @@ async def test_each_configured_cluster_gets_a_tcp_forward_from_8482_to_its_endpo
     assert desk.levels.names().count("gke_cluster") == 1
 
 
-async def test_each_connection_is_one_registro_row_of_the_user_lane(desk):
+async def test_each_connection_is_one_activity_row_of_the_user_lane(desk):
     desk.network.add("www.example.org", 443, _echo)
 
     _, _, reader, writer = await desk.tunnel("www.example.org:443", user_agent="git/2.47.1.windows.1")

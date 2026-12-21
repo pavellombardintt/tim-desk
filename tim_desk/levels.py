@@ -1,7 +1,7 @@
 """The levels supervisor: owns the 1st level (strongSwan), the 2nd level (openconnect --protocol=pulse, Ivanti) and the
 gcloud login inside the container. It only runs one login, one logoff, one free check (of the guided setup) or one
 gcloud question (of the user lane: the token, a cluster's endpoint and CA) when asked, and says how it went; the steps
-of Connetti are the Desk's (`connection.py`). In the tests a fake stands in for it, with the same methods and answers.
+of Connect are the Desk's (`connection.py`). In the tests a fake stands in for it, with the same methods and answers.
 
 Not covered by the tests: checked by hand on the TIM network (docs/manual-checks.md)."""
 
@@ -33,7 +33,7 @@ LEVEL1_TIMEOUT = 30
 LEVEL2_TIMEOUT = 90
 LOGOFF_WAIT = 7  # each level gets this much (plus 2 s) to close on SIGTERM, within the 20 s __main__ gives them
 GCLOUD_TIMEOUT = 60
-GCLOUD_LOGOUT_TIMEOUT = 8  # alongside the 2nd level's logoff, within the 20 s of Arresta
+GCLOUD_LOGOUT_TIMEOUT = 8  # alongside the 2nd level's logoff, within the 20 s of the Desk's stop
 CHECK_TIMEOUT = 10  # the free checks of the guided setup, before an OTP
 PROMPT_QUIET = 0.3  # a line ending with ":" and no output after it for this long is openconnect asking
 

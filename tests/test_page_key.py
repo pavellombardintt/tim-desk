@@ -81,7 +81,7 @@ async def test_a_post_without_the_page_origin_is_403_even_with_the_cookie(desk):
     assert still_in.status_code == 200
 
 
-async def test_rigenera_cuts_off_the_other_browsers_and_the_old_key(desk):
+async def test_regenerate_cuts_off_the_other_browsers_and_the_old_key(desk):
     old_key = desk.page_key()
     link_before = await desk.one_time_link()
     async with desk.unlocked_browser() as other, desk.unlocked_browser() as presser:
@@ -100,7 +100,7 @@ async def test_rigenera_cuts_off_the_other_browsers_and_the_old_key(desk):
     assert late_open.status_code == 401
 
 
-async def test_after_rigenera_the_new_page_key_opens_the_page(desk):
+async def test_after_regenerate_the_new_page_key_opens_the_page(desk):
     async with desk.unlocked_browser() as presser:
         await presser.post(REGENERATE, headers={"Origin": ORIGIN})
 

@@ -1,4 +1,4 @@
-"""The call history (Cronologia): every call sent from the page, with what left and what came back, kept 30 days in
+"""The call history: every call sent from the page, with what left and what came back, kept 30 days in
 the `tim-desk-secrets` volume (it holds tokens and secrets as they left), one `0600` file per send."""
 
 import json

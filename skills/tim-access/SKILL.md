@@ -26,7 +26,7 @@ in the user's configuration: no script can bypass them.
 - Give each live evo request a recognisable `transactionid` (e.g. `COPILOT-<topic>-<n>`) so it is easy to find in
   Kibana.
 - Never send an `Authorization` to Kibana: its credential is the Desk's business (the Desk replaces one you send, and
-  notes it in its Registro).
+  notes it in its Activity).
 - **Secrets stay in the Desk.** Where a secret goes (a client secret, …), write `{{secret:NAME}}`: in the URL, a
   header or the body (also percent-encoded, as `-Form` sends it); never to Kibana, where it is refused. The Desk
   fills in the value of the environment of the destination host; a secret with no value there is `blocked` with the
@@ -63,7 +63,7 @@ Every answer of the Desk carries `X-Desk-Verdict`; the scripts turn each refusal
 | `offline: 2° livello giù: chiedi all'utente di ricollegarsi` (or 1°) | the level the host needs is down | ask the user to reconnect it (TIM Desk › Collegamento) |
 
 The script's words are English; the reason after them is the Desk's own text, in Italian as on its page and in its
-Registro.
+Activity.
 
 `status.ps1` says when gcloud is not logged in or its login has expired: only the user can log in again, from
 TIM Desk › Collegamento.

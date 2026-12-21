@@ -1,11 +1,11 @@
-﻿"""Chiamate: the calls the user prepares and sends from the page, as in Postman, from the collections of their folders.
+﻿"""Calls: the calls the user prepares and sends from the page, as in Postman, from the collections of their folders.
 
 Invia is the user's own action: the call leaves through the user lane, with no guard and no confirmations, green
 included. Before it leaves, the Postman environment's variables are the file's under the current values the Desk
 keeps (never written in the files), and a Desk secret with the same name as a variable (as is, or as Importa da Postman
 names it: "Mailbot Client Secret" is MAILBOT_CLIENT_SECRET), in the environment of the destination host, fills it.
 What the scripts change in the Postman environment becomes its current values. The transaction id that left becomes
-the transaction under review; each send is a Registro row and an entry of the call history, shown with the masks."""
+the transaction under review; each send is an Activity row and an entry of the call history, shown with the masks."""
 
 import base64
 import copy
@@ -17,7 +17,7 @@ from tim_desk import secrets_file
 from tim_desk.configuration import environment_of
 from tim_desk.desk_secrets import SecretError
 from tim_desk.postman_files import FileError, call_of, request_of, run_collection
-from tim_desk.registro import CALLS, DESK
+from tim_desk.activity import CALLS, DESK
 
 REQUEST_TIMEOUT = 90_000  # ms, as the agent lane
 BODY_KEPT = 1024 * 1024
@@ -116,7 +116,7 @@ def _collection_variables(doc):
 
 class Calls:
     def __init__(
-        self, *, files, configuration, desk_secrets, runtime, proxy, history, under_review, registro, clock,
+        self, *, files, configuration, desk_secrets, runtime, proxy, history, under_review, activity, clock,
         secrets_dir,
     ):  # fmt: skip
         self._files = files
@@ -126,7 +126,7 @@ class Calls:
         self._proxy = proxy
         self._history = history
         self._under_review = under_review
-        self._registro = registro
+        self._activity = activity
         self._clock = clock
         self._dir = secrets_dir
 
@@ -141,11 +141,11 @@ class Calls:
 
     def save(self, collection_id, path, name, call):
         c = self._files.save(collection_id, path, name, call)
-        self._registro.add(DESK, f"Chiamata {name} salvata in {c.path.name}")
+        self._activity.add(DESK, f"Chiamata {name} salvata in {c.path.name}")
 
     def import_file(self, name, doc):
         saved = self._files.import_file(name, doc)
-        self._registro.add(DESK, f"File Postman importato: {saved}")
+        self._activity.add(DESK, f"File Postman importato: {saved}")
         return saved
 
     # ---- the Postman environments' variables ----
@@ -194,7 +194,7 @@ class Calls:
         current = self._current()
         if current.pop(postman_environment, None) is not None:
             self._save_current(current)
-            self._registro.add(DESK, f"Chiamate: valori correnti di {postman_environment} azzerati")
+            self._activity.add(DESK, f"Chiamate: valori correnti di {postman_environment} azzerati")
 
     def _desk_secret(self, variable):
         """The name of the Desk secret that fills `variable`, if one with a value exists."""
@@ -281,7 +281,7 @@ class Calls:
             text += f" · transaction {entry['transaction']}"
         if entry["error"]:
             text += f" · {entry['error']}"
-        self._registro.add(
+        self._activity.add(
             CALLS, text, call=entry["id"], status=response.get("status"),
             postman_environment=entry["postman_environment"], destination=entry["destination"],
             transaction=entry["transaction"],

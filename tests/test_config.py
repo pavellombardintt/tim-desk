@@ -47,13 +47,13 @@ async def test_a_first_start_has_an_empty_configuration(desk):
     }  # fmt: skip
 
 
-async def test_accesso_saves_the_shared_and_personal_configuration_with_an_event_without_values(desk):
+async def test_saving_the_shared_and_personal_configuration_with_an_event_without_values(desk):
     async with desk.unlocked_browser() as browser:
         saved = await browser.put("/api/config", json={"shared": SHARED, "personal": PERSONAL}, headers=POST)
         desk.clock.advance(5)
         changed = await browser.put("/api/config", json={"personal": {"matricola": "u000002"}}, headers=POST)
         r = await browser.get("/api/config")
-        rows = (await browser.get("/api/registro")).json()["rows"]
+        rows = (await browser.get("/api/activity")).json()["rows"]
 
     assert saved.status_code == 200
     assert changed.status_code == 200
@@ -124,7 +124,7 @@ async def test_a_kubernetes_cluster_that_is_not_name_project_location_cluster_is
     assert r.json()["error"].startswith("Client · Cluster Kubernetes: collaudo=cluster-coll non è nome=progetto/")
 
 
-async def test_esporta_per_un_collega_gives_only_the_shared_part(desk):
+async def test_export_for_a_colleague_gives_only_the_shared_part(desk):
     async with desk.unlocked_browser() as browser:
         await browser.put("/api/config", json={"shared": SHARED, "personal": PERSONAL}, headers=POST)
         await browser.put("/api/secrets/PSK_1_LIVELLO", json={"value": "psk-di-prova"}, headers=POST)
@@ -144,7 +144,7 @@ async def test_importing_a_colleagues_export_fills_the_shared_part_and_keeps_the
         await browser.put("/api/config", json={"personal": {"matricola": "u000009"}}, headers=POST)
         r = await browser.post("/api/config/import", json={"shared": SHARED}, headers=POST)
         config = (await browser.get("/api/config")).json()
-        rows = (await browser.get("/api/registro")).json()["rows"]
+        rows = (await browser.get("/api/activity")).json()["rows"]
 
     assert r.status_code == 200
     assert config["shared"] == SHARED

@@ -1,7 +1,7 @@
 """The agent lane (8480): the only way into the TIM network for the coding agent.
 
 - `/https://host/path?query`: the request, as the agent sent it, to that host, once the guard allows it (or the user
-  confirms it in Conferme) and the level the host needs is up, with each {{secret:NAME}} filled in with the value of
+  confirms it in Confirmations) and the level the host needs is up, with each {{secret:NAME}} filled in with the value of
   the host's environment and, to a Kibana, that environment's credential in place of any `Authorization`. It leaves
   as the user lane's requests do: through the exits of the corporate PAC in order, DIRECT as the last; no redirects
   followed. A request that waits for a confirmation stays open; the agent hanging up withdraws it.
@@ -9,7 +9,7 @@
   shows) and the hosts of the environments.
 
 Every answer carries `X-Desk-Verdict` and goes through the Desk secrets' masks; the Desk's refusals are 403 with
-`{verdict, reason}`. Every request is a Registro row (method, URL, verdict, status, duration), never bodies. Only the
+`{verdict, reason}`. Every request is an Activity row (method, URL, verdict, status, duration), never bodies. Only the
 agent's scripts and tools use it: a request from a web page (an `Origin`, or a host name other than loopback's) is
 refused."""
 
@@ -25,7 +25,7 @@ from tim_desk.confirmations import CONFIRMED, EXPIRED, REFUSED, WITHDRAWN
 from tim_desk.connection import LEVEL_LABELS, LEVELS
 from tim_desk.desk_secrets import SecretError, fill, placeholders
 from tim_desk.guard import ALLOW, CONFIRM, DENY, decide
-from tim_desk.registro import AGENT_LANE, DESK
+from tim_desk.activity import AGENT_LANE, DESK
 
 OFFLINE = "offline"
 VERDICT = "x-desk-verdict"
@@ -55,14 +55,14 @@ class _Answer:
     verdict: str
     body: bytes
     headers: list = field(default_factory=list)
-    reason: str | None = None  # of a refusal or a host not reached, for the Registro
+    reason: str | None = None  # of a refusal or a host not reached, for the Activity
     rule: str | None = None  # of the guard
     confirmation: dict | None = None  # the one the request waited for
 
 
 class AgentLane:
     def __init__(
-        self, *, connection, configuration, desk_secrets, confirmations, upstreams, proxied, registro, clock, own_hosts
+        self, *, connection, configuration, desk_secrets, confirmations, upstreams, proxied, activity, clock, own_hosts
     ):
         self._connection = connection
         self._configuration = configuration
@@ -71,7 +71,7 @@ class AgentLane:
         self._upstreams = upstreams
         self._proxied = proxied  # proxy URL -> transport through that corporate proxy
         self._via = {}
-        self._registro = registro
+        self._activity = activity
         self._clock = clock
         self._own = own_hosts
 
@@ -135,7 +135,7 @@ class AgentLane:
                 try:
                     values[name] = self._secrets.reveal(name, environment)
                 except SecretError as e:
-                    self._registro.add(
+                    self._activity.add(
                         DESK, f"Corsia agente: segnaposto {{{{secret:{name}}}}} senza valore per {environment}"
                     )
                     return _refusal(DENY, f"{{{{secret:{name}}}}}: {e}", rule=decision.rule)
@@ -152,7 +152,7 @@ class AgentLane:
             if confirmation["closed"] != CONFIRMED:
                 reason = _CLOSED_REASONS[confirmation["closed"]].format(reason=decision.reason)
                 return _refusal(confirmation["closed"], reason, rule=decision.rule, confirmation=confirmation)
-            # The level may have dropped while the user decided: a Sì never sends into a dead tunnel.
+            # The level may have dropped while the user decided: a Yes never sends into a dead tunnel.
             if level := self._connection.down_level_for(host):
                 return _offline(level, decision, confirmation)
             verdict = CONFIRMED
@@ -164,7 +164,7 @@ class AgentLane:
             body = fill(body, values)
         if kibana is not None:
             if any(k.lower() == b"authorization" for k, _ in headers):
-                self._registro.add(DESK, f"Corsia agente: Authorization verso Kibana {kibana} sostituito con {secret}")
+                self._activity.add(DESK, f"Corsia agente: Authorization verso Kibana {kibana} sostituito con {secret}")
                 headers = [(k, v) for k, v in headers if k.lower() != b"authorization"]
             headers.append((b"authorization", authorization.encode()))
         errors = []
@@ -251,7 +251,7 @@ class AgentLane:
         text = f"{method} {url} · {answer.verdict} · {answer.status} · {_seconds(duration)}"
         if answer.reason:
             text += f" · {answer.reason}"
-        self._registro.add(
+        self._activity.add(
             AGENT_LANE, text, method=method, url=url, verdict=answer.verdict, status=answer.status,
             reason=answer.reason, rule=answer.rule, duration=duration,
         )  # fmt: skip

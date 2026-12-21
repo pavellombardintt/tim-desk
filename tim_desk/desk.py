@@ -25,7 +25,7 @@ from tim_desk.pac import CorporatePac
 from tim_desk.page import create_page
 from tim_desk.page_key import PageKey
 from tim_desk.postman_files import PostmanFiles, mounted
-from tim_desk.registro import DESK, Registro
+from tim_desk.activity import DESK, Activity
 from tim_desk.transaction_path import TransactionPaths
 from tim_desk.under_review import UnderReview
 from tim_desk.user_lane import UserLane
@@ -64,7 +64,7 @@ class Desk:
         await self.connection.stop()
 
     async def watch_gcloud(self, every=GCLOUD_CHECK):
-        """Until cancelled: every `every` seconds, the gcloud check of the Collegamento."""
+        """Until cancelled: every `every` seconds, the gcloud check of the Connection."""
         while True:
             await asyncio.sleep(every)
             try:
@@ -98,22 +98,22 @@ def create_desk(
     events = Events()
     confirmations = Confirmations(clock, events)
     desk_secrets = DeskSecrets(secrets_dir, clock)
-    registro = Registro(clock, events, desk_secrets.mask)
-    registro.add(DESK, "Desk avviato")
+    activity = Activity(clock, events, desk_secrets.mask)
+    activity.add(DESK, "Desk avviato")
     levels_log = LevelsLog(clock, events, desk_secrets.mask)
     configuration = Configuration(config_dir)
     pac = CorporatePac(upstreams, clock)
-    host_clients = HostClients(registro, clock)
+    host_clients = HostClients(activity, clock)
     postman_files = PostmanFiles(configuration, config_dir, host_folder)
     under_review = UnderReview(events)
     calls = Calls(
         files=postman_files, configuration=configuration, desk_secrets=desk_secrets, runtime=runtime,
         proxy=user_lane_proxy, history=CallHistory(secrets_dir, clock), under_review=under_review,
-        registro=registro, clock=clock, secrets_dir=secrets_dir,
+        activity=activity, clock=clock, secrets_dir=secrets_dir,
     )  # fmt: skip
     connection = Connection(
         levels=levels,
-        registro=registro,
+        activity=activity,
         events=events,
         desk_secrets=desk_secrets,
         configuration=configuration,
@@ -122,7 +122,7 @@ def create_desk(
     )
     page = create_page(
         page_key=PageKey(secrets_dir),
-        registro=registro,
+        activity=activity,
         events=events,
         desk_secrets=desk_secrets,
         configuration=configuration,
@@ -130,7 +130,7 @@ def create_desk(
         levels_log=levels_log,
         confirmations=confirmations,
         guided_setup=GuidedSetup(
-            connection=connection, configuration=configuration, desk_secrets=desk_secrets, registro=registro,
+            connection=connection, configuration=configuration, desk_secrets=desk_secrets, activity=activity,
             clock=clock, upstreams=upstreams,
         ),
         host_clients=host_clients,
@@ -148,14 +148,14 @@ def create_desk(
         agent_lane=RequestLog(
             AgentLane(
                 connection=connection, configuration=configuration, desk_secrets=desk_secrets,
-                confirmations=confirmations, upstreams=upstreams, proxied=proxied, registro=registro, clock=clock,
+                confirmations=confirmations, upstreams=upstreams, proxied=proxied, activity=activity, clock=clock,
                 own_hosts=own_hosts if own_hosts is not None else guard.own_hosts(),
             ),
             "agent lane",
         ),  # fmt: skip
         user_lane=UserLane(
             connection=connection, configuration=configuration, pac=pac, levels=levels, network=network,
-            registro=registro, clock=clock,
+            activity=activity, clock=clock,
         ),  # fmt: skip
         connection=connection,
         upstreams=upstreams,

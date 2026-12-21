@@ -39,14 +39,14 @@ async def test_a_secret_has_one_value_per_environment_and_the_eye_shows_each_wit
         await browser.put(
             "/api/secrets/CLIENT_SECRET_MAILBOT", json={"environment": "produzione", "value": "segreto-green"}, headers=POST
         )
-        rows_before = (await browser.get("/api/registro")).json()["rows"]
+        rows_before = (await browser.get("/api/activity")).json()["rows"]
         evo = await browser.post(
             "/api/secrets/CLIENT_SECRET_MAILBOT/reveal", json={"environment": "collaudo"}, headers=POST
         )
         green = await browser.post(
             "/api/secrets/CLIENT_SECRET_MAILBOT/reveal", json={"environment": "produzione"}, headers=POST
         )
-        rows_after = (await browser.get("/api/registro")).json()["rows"]
+        rows_after = (await browser.get("/api/activity")).json()["rows"]
         listed = _secret(await browser.get("/api/secrets"), "CLIENT_SECRET_MAILBOT")
 
     assert evo.json() == {"value": "segreto-evo"}
@@ -75,7 +75,7 @@ async def test_cambia_replaces_a_value_and_cancella_leaves_a_mandatory_secret_da
         deleted = await browser.delete(f"{url}?environment=collaudo", headers=POST)
         after = _secret(await browser.get("/api/secrets"), "KIBANA_API_KEY")
         gone = await browser.post(f"{url}/reveal", json={"environment": "collaudo"}, headers=POST)
-        rows = (await browser.get("/api/registro")).json()["rows"]
+        rows = (await browser.get("/api/activity")).json()["rows"]
 
     assert changed["values"][0]["set_at"] == desk.clock.now()
     assert revealed.json() == {"value": "chiave-nuova"}
@@ -122,7 +122,7 @@ async def test_secret_values_come_only_from_the_page_with_its_key(desk):
     assert not any("psk-di-prova" in r.text for r in [no_key, *lanes])
 
 
-async def test_rigenera_and_the_desk_secrets_share_their_file_without_losing_each_other(desk):
+async def test_regenerate_and_the_desk_secrets_share_their_file_without_losing_each_other(desk):
     async with desk.unlocked_browser() as browser:
         await browser.put("/api/secrets/PSK_1_LIVELLO", json={"value": "psk-di-prova"}, headers=POST)
         await browser.post("/api/page-key/regenerate", headers=POST)

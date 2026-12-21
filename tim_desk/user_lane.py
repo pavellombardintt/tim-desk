@@ -10,7 +10,7 @@ browser profiles, Postman), with no guard and no confirmations; the agent stays 
 - One TCP forward per cluster of the configuration at the Desk's start, from 8482, to the cluster's endpoint: TLS
   from kubectl and Lens goes through untouched, shell and port-forward included.
 
-One Registro row per connection: client, host:porta, outcome, bytes in and out, duration."""
+One Activity row per connection: client, host:port, outcome, bytes in and out, duration."""
 
 import asyncio
 import contextlib
@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from tim_desk.configuration import kube_clusters
 from tim_desk.connection import GOOGLE_APIS, LEVEL_LABELS, UP
 from tim_desk.levels import LevelFailed
-from tim_desk.registro import USER_LANE
+from tim_desk.activity import USER_LANE
 
 FORWARDS_FROM = 8482
 CONNECT_TIMEOUT = 15
@@ -76,13 +76,13 @@ class _Row:
 
 
 class UserLane:
-    def __init__(self, *, connection, configuration, pac, levels, network, registro, clock):
+    def __init__(self, *, connection, configuration, pac, levels, network, activity, clock):
         self._connection = connection
         self._configuration = configuration
         self._pac = pac
         self._levels = levels
         self._network = network
-        self._registro = registro
+        self._activity = activity
         self._clock = clock
         # The forwards are listeners: the clusters of the configuration at the Desk's start, as the wrapper publishes
         # their ports. A cluster's endpoint and CA come from gcloud the first time they are needed.
@@ -298,7 +298,7 @@ class UserLane:
         duration = self._clock.now() - started
         text = (f"{row.client} · {row.target} · {row.outcome} · {_size(row.sent)} inviati, "
                 f"{_size(row.received)} ricevuti · {_seconds(duration)}")  # fmt: skip
-        self._registro.add(
+        self._activity.add(
             USER_LANE, text, client=row.client, target=row.target, outcome=row.outcome, bytes_out=row.sent,
             bytes_in=row.received, duration=duration,
         )  # fmt: skip

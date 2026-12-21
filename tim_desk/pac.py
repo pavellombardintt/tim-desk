@@ -1,4 +1,4 @@
-"""The corporate PAC: downloaded at Connetti, once the 1st level is up, it says for each URL whether to leave directly
+"""The corporate PAC: downloaded at Connect, once the 1st level is up, it says for each URL whether to leave directly
 or through a corporate proxy. The gcloud login and the user lane read it."""
 
 import logging

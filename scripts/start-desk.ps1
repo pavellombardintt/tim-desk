@@ -81,7 +81,7 @@ if (Test-Path $configFile) {
     catch { $config = $null; Say "config.json not readable, no kube forwards and no Postman folders: $($_.Exception.Message)" 'warn' }
     $clusters = @($config.shared.clients.kube_clusters | Where-Object { $_ })
     for ($i = 0; $i -lt $clusters.Count; $i++) { $forwards += @('-p', "127.0.0.1:$(8482 + $i):$(8482 + $i)") }
-    # The Cartelle Postman of the Chiamate section, read and written by the Desk: C:\a\b on /host/c/a/b, as
+    # The Postman folders of the Calls section, read and written by the Desk: C:\a\b on /host/c/a/b, as
     # tim_desk/postman_files.py looks for them. A folder added later needs a restart.
     foreach ($folder in @($config.personal.postman_folders | Where-Object { $_ })) {
         $path = ($folder -replace '/', '\').TrimEnd('\')
@@ -108,6 +108,6 @@ New-Item -ItemType Directory -Force $ConfigDir | Out-Null
     $Image
 $code = $LASTEXITCODE
 Say "podman run exited with $code"
-# 0 after Arresta; anything else is a Desk that did not start or stopped on its own (no image: build.ps1).
+# 0 after a clean stop; anything else is a Desk that did not start or stopped on its own (no image: build.ps1).
 if ($code -ne 0) { Fail "TIM Desk si è fermato con codice $code (immagine mancante? lancia scripts\build.ps1)." $code }
 exit 0

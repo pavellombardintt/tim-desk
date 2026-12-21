@@ -47,8 +47,8 @@ tokens) is Desk configuration, never code.
     a network secret; the `{{secret:NAME}}` placeholders, the Kibana credential of each environment and the masks
     of everything that goes back to the agent or into the Registro.
   - `configuration.py`: the configuration in `config.json`, split into shared and personal (see below).
-  - `registro.py`: the Registro, in memory, in time order: Desk events, agent lane requests, user lane
-    connections and the calls sent from Chiamate.
+  - `activity.py`: the Activity (Registro on the page), in memory, in time order: Desk events, agent lane
+    requests, user lane connections and the calls sent from Chiamate.
   - `calls.py`: Chiamate (see below): the current values of each Postman environment, the Desk secrets that fill
     its variables, the send through the user lane, the masks of the call history; `postman_files.py`: the Postman
     files of the configured folders and the imported ones, read at every look and written back with their own

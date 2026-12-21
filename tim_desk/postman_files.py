@@ -1,4 +1,4 @@
-"""The Postman files of the Chiamate section: collections (v2.1) and Postman environments, read from the folders of the
+"""The Postman files of the Calls section: collections (v2.1) and Postman environments, read from the folders of the
 personal configuration (mounted in the container by the wrapper) and from the files imported from the page, kept by
 the Desk. They are read again at every look, so a change on disk shows at once; an edited call is saved back into its
 own file, with the file's indentation and line ends, so that a repository like wf-configs gets a small diff."""

@@ -1,4 +1,4 @@
-"""The postman-runtime of the Chiamate section: node with `container/calls/run.js`, one process per send, so that the
+"""The postman-runtime of the Calls section: node with `container/calls/run.js`, one process per send, so that the
 collection's scripts run as in Postman. Its request leaves through the proxy it is given: the user lane."""
 
 import asyncio

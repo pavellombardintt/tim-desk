@@ -1,4 +1,4 @@
-"""What an open page is told as it happens: new Registro rows and each change of the Collegamento."""
+"""What an open page is told as it happens: new Activity rows and each change of the Connection."""
 
 import asyncio
 import contextlib

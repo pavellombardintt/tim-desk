@@ -218,7 +218,7 @@ async def test_rejected_2nd_level_password_and_otp_stay_on_the_step_and_the_pass
     assert desk.levels.names().count("level2_check") == 1
 
 
-async def test_changing_a_checked_levels_data_makes_it_redo_and_continua_closes_the_levels_first(desk):
+async def test_changing_a_checked_levels_data_makes_it_redo_and_continue_closes_the_levels_first(desk):
     async with desk.unlocked_browser() as browser:
         await _levels_up(browser)
         await browser.put("/api/config", json={"shared": SHARED, "personal": {"matricola": "u000001"}}, headers=POST)
@@ -260,7 +260,7 @@ async def test_the_optional_steps_can_be_skipped_and_the_end_leaves_the_levels_u
         await browser.put("/api/config", json={"personal": {"chat_model": "un-modello"}}, headers=POST)
         await browser.post("/api/config/import", json={"shared": SHARED}, headers=POST)
         connection = (await browser.get("/api/connection")).json()
-        rows = [r["text"] for r in (await browser.get("/api/registro")).json()["rows"]]
+        rows = [r["text"] for r in (await browser.get("/api/activity")).json()["rows"]]
     async with desk.unlocked_browser() as reopened:
         later = await _setup(reopened)
 
@@ -346,7 +346,7 @@ async def test_the_kibana_steps_test_the_secret_200_marks_its_use_and_401_its_re
         passed = await _post(browser, "kibana/collaudo")
         rejected = await _post(browser, "kibana/produzione")
         secrets = await browser.get("/api/secrets")
-        rows = [r["text"] for r in (await browser.get("/api/registro")).json()["rows"]]
+        rows = [r["text"] for r in (await browser.get("/api/activity")).json()["rows"]]
 
     assert passed["error"] is None
     assert _states(passed)["kibana_collaudo"] == "done"
