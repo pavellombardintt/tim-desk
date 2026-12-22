@@ -35,14 +35,20 @@ import {
 import { VariantA } from "./VariantA";
 import { VariantB } from "./VariantB";
 import { VariantC } from "./VariantC";
+import { VariantD } from "./VariantD";
+import { VariantE } from "./VariantE";
+import { VariantF } from "./VariantF";
 import styles from "./ActivityPrototype.module.css";
 
-type VariantId = "a" | "b" | "c";
+type VariantId = "a" | "b" | "c" | "d" | "e" | "f";
 
 const VARIANTS: Array<{ id: VariantId; label: string }> = [
+  { id: "d", label: "D · C senza grafico + Ispettore" },
+  { id: "e", label: "E · C con KPI + Scheda inline" },
+  { id: "f", label: "F · C con sparkline + Pannello giù" },
+  { id: "c", label: "C · Console originale" },
   { id: "a", label: "A · Tabella + Ispettore" },
   { id: "b", label: "B · Stream cronologico" },
-  { id: "c", label: "C · Console + Filtri laterali" },
 ];
 
 function readParam(name: string): string | null {
@@ -60,9 +66,9 @@ function updateSearchParams(patch: Record<string, string>) {
 }
 
 function parseVariant(raw: string | null): VariantId {
-  const v = (raw ?? "a").toLowerCase();
-  if (v === "b" || v === "c") return v;
-  return "a";
+  const v = (raw ?? "d").toLowerCase();
+  if (v === "a" || v === "b" || v === "c" || v === "d" || v === "e" || v === "f") return v;
+  return "d";
 }
 
 function parseScenario(raw: string | null): ScenarioId {
@@ -313,7 +319,43 @@ export function ActivityPrototype({ onOpenConfirmations }: ActivityPrototypeProp
 
       {/* Active prototype variant */}
       <div className={styles.body}>
-        {variant === "a" ? (
+        {variant === "d" ? (
+          <VariantD
+            rows={rows}
+            filters={filters}
+            onFiltersChange={setFilters}
+            paused={paused}
+            onTogglePaused={handleTogglePaused}
+            pendingLiveCount={queuedRows.length}
+            onFlushLive={flushLive}
+            focusRowId={focusRowId}
+            onJump={handleJump}
+          />
+        ) : variant === "e" ? (
+          <VariantE
+            rows={rows}
+            filters={filters}
+            onFiltersChange={setFilters}
+            paused={paused}
+            onTogglePaused={handleTogglePaused}
+            pendingLiveCount={queuedRows.length}
+            onFlushLive={flushLive}
+            focusRowId={focusRowId}
+            onJump={handleJump}
+          />
+        ) : variant === "f" ? (
+          <VariantF
+            rows={rows}
+            filters={filters}
+            onFiltersChange={setFilters}
+            paused={paused}
+            onTogglePaused={handleTogglePaused}
+            pendingLiveCount={queuedRows.length}
+            onFlushLive={flushLive}
+            focusRowId={focusRowId}
+            onJump={handleJump}
+          />
+        ) : variant === "a" ? (
           <VariantA
             rows={rows}
             filters={filters}
