@@ -9,6 +9,7 @@ import {
   Send,
   SlidersHorizontal,
   Upload,
+  X,
 } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent, type PointerEvent } from "react";
 
@@ -385,6 +386,15 @@ export function VariantE({
                     onClick={() => setSubView(dockTab)}
                   >
                     <Maximize2 size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn icon"
+                    title="Chiudi pannello"
+                    aria-label="Chiudi pannello laterale"
+                    onClick={() => setPanelOpen(false)}
+                  >
+                    <X size={16} aria-hidden="true" />
                   </button>
                 </div>
 
