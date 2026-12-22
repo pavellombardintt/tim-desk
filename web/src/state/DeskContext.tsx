@@ -207,7 +207,11 @@ export function DeskProvider({
 
   // Follow system light/dark preference automatically unless overridden by props.
   useEffect(() => {
-    if (initialTheme !== undefined || typeof window.matchMedia !== "function") return;
+    if (initialTheme !== undefined) {
+      setTheme(initialTheme);
+      return;
+    }
+    if (typeof window.matchMedia !== "function") return;
     const mql = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = (e: MediaQueryListEvent) => setTheme(e.matches ? "dark" : "light");
     setTheme(mql.matches ? "dark" : "light");

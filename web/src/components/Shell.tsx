@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
 import { t } from "../i18n";
 import { tUi } from "../i18n/ui";
@@ -21,7 +21,12 @@ import styles from "./Shell.module.css";
 
 const NARROW_BREAKPOINT = 1200;
 
-export function Shell() {
+interface ShellProps {
+  connectionSlot?: ReactNode;
+  wideContent?: boolean;
+}
+
+export function Shell({ connectionSlot, wideContent = false }: ShellProps = {}) {
   const { locale, locked, toastMessage } = useDesk();
 
   const initialRoute = parseHash(typeof window !== "undefined" ? window.location.hash : "");
@@ -129,10 +134,12 @@ export function Shell() {
         <Header onOpenConfirmations={openConfirmations} />
 
         <main className={`${styles.main} ${chatDockActive && chatPos === "bottom" ? styles.mainChatBottom : ""}`}>
-          <div className={styles.content}>
+          <div className={styles.content} style={wideContent ? { maxWidth: "none" } : undefined}>
             <ConfirmationsNotice onOpen={openConfirmations} />
             {section === "chat" ? (
               <ChatSection onOpenInPanel={openChatInPanel} />
+            ) : section === "connection" && connectionSlot ? (
+              connectionSlot
             ) : (
               <SectionPlaceholder section={section} />
             )}

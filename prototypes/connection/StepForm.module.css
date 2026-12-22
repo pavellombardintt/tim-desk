@@ -1,0 +1,159 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.spotlight {
+  gap: 14px;
+}
+
+.compact {
+  gap: 8px;
+}
+
+.fieldBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.hint {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.micro {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.input {
+  height: var(--ctl);
+  width: 100%;
+  max-width: 340px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.row .input {
+  flex: 1 1 220px;
+  min-width: 200px;
+  width: auto;
+}
+
+.input:focus {
+  border-color: var(--accent);
+}
+
+.row .otpInput,
+.otpInput {
+  flex: 0 0 176px;
+  min-width: 164px;
+  max-width: 196px;
+  width: 176px;
+  font-family: var(--mono);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-align: center;
+}
+
+.spotlight .row .otpInput,
+.spotlight .otpInput {
+  height: 44px;
+  flex: 0 0 210px;
+  max-width: 220px;
+  width: 210px;
+  font-size: 20px;
+}
+
+.spotlight .row :global(.btn.primary) {
+  height: 44px;
+  padding: 0 22px;
+}
+
+.savedPwRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.linkBtn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.linkBtn:hover {
+  opacity: 0.85;
+}
+
+.gcloudStep {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.stepNum {
+  flex: 0 0 22px;
+  height: 22px;
+  margin-top: 1px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.gcloudBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.urlActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.openLinkBtn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.skipRow {
+  padding-top: 2px;
+}
