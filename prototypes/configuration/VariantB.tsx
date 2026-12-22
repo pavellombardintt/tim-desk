@@ -1,3 +1,5 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   AlertTriangle,
   Check,
@@ -11,7 +13,10 @@ import {
   Globe,
   KeyRound,
   Laptop,
+  Lock,
+  MoreHorizontal,
   Network,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -25,8 +30,9 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
+import { useDesk } from "../../web/src/state/DeskContext";
 import { FIELDS, GROUP_DESCRIPTIONS, GROUP_LABELS } from "./data";
 import { FieldControl } from "./FieldControl";
 import { AddSecretDialog, PostmanImportDialog, SharedImportDialog } from "./SharedDialogs";
@@ -44,19 +50,60 @@ type CategoryId =
   | "guided"
   | "page-key";
 
+const CATEGORY_ORDER: readonly CategoryId[] = [
+  "secrets",
+  "host-clients",
+  "page-key",
+  "levels",
+  "environments",
+  "network-clients",
+  "personal",
+  "guided",
+];
+
+interface EditTarget {
+  secret: DeskSecretItem;
+  slot: SecretSlot;
+}
+
 interface VariantBProps {
   state: ConfigPrototypeState;
 }
 
 export function VariantB({ state }: VariantBProps) {
+  const { showToast } = useDesk();
   const [category, setCategory] = useState<CategoryId>("secrets");
   const [query, setQuery] = useState("");
   const [addOpen, setAddOpen] = useState(false);
   const [pmOpen, setPmOpen] = useState(false);
   const [impOpen, setImpOpen] = useState(false);
-  const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [editVal, setEditVal] = useState("");
-  const [editErr, setEditErr] = useState<string | null>(null);
+  const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
+  const [dialogValue, setDialogValue] = useState("");
+  const [dialogShowVal, setDialogShowVal] = useState(false);
+  const [dialogErr, setDialogErr] = useState<string | null>(null);
+
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const navRefs = useRef<Partial<Record<CategoryId, HTMLButtonElement | null>>>({});
+
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -76,133 +123,178 @@ export function VariantB({ state }: VariantBProps) {
   }, [normalizedQuery, state.clients, state.draft, state.secrets]);
 
   const installedClientsCount = state.clients.filter((c) => c.installed).length;
-
   const isDirtyCategory = (groups: ConfigGroup[]) => groups.some((g) => state.dirtyGroups.has(g));
 
-  const startEdit = (name: string, env: "collaudo" | "produzione" | null) => {
-    setEditingKey(slotKey(name, env));
-    setEditVal("");
-    setEditErr(null);
+  const selectCategory = (next: CategoryId) => {
+    setQuery("");
+    setCategory(next);
   };
 
-  const commitEdit = (name: string, env: "collaudo" | "produzione" | null) => {
-    const err = state.setSecretValue(name, env, editVal);
+  const onRailKeyDown = (current: CategoryId, e: KeyboardEvent<HTMLButtonElement>) => {
+    const idx = CATEGORY_ORDER.indexOf(current);
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowDown") nextIdx = (idx + 1) % CATEGORY_ORDER.length;
+    else if (e.key === "ArrowUp") nextIdx = (idx - 1 + CATEGORY_ORDER.length) % CATEGORY_ORDER.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = CATEGORY_ORDER.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextId = CATEGORY_ORDER[nextIdx]!;
+    selectCategory(nextId);
+    navRefs.current[nextId]?.focus();
+  };
+
+  const openSecretDialog = (secret: DeskSecretItem, slot: SecretSlot) => {
+    setEditTarget({ secret, slot });
+    setDialogValue("");
+    setDialogShowVal(false);
+    setDialogErr(null);
+  };
+
+  const saveSecretDialog = () => {
+    if (!editTarget) return;
+    const err = state.setSecretValue(editTarget.secret.name, editTarget.slot.environment, dialogValue);
     if (err) {
-      setEditErr(err);
+      setDialogErr(err);
       return;
     }
-    setEditingKey(null);
-    setEditVal("");
-    setEditErr(null);
+    setEditTarget(null);
   };
 
-  const renderSlotCell = (secret: DeskSecretItem, slot: SecretSlot | undefined) => {
-    if (!slot) return <span className={styles.naCell}>Non previsto</span>;
+  const copyRawSecretValue = (secret: DeskSecretItem, slot: SecretSlot) => {
+    if (!slot.value) return;
+    void navigator.clipboard?.writeText(slot.value).catch(() => {});
+    showToast(
+      slot.environment
+        ? `Valore di ${secret.name} (${slot.environment}) copiato`
+        : `Valore di ${secret.name} copiato`,
+    );
+  };
+
+  const renderSlotCell = (secret: DeskSecretItem, slot: SecretSlot | undefined, envLabel: string) => {
+    if (!slot) {
+      return (
+        <div className={styles.slotWidget}>
+          <span className={styles.mobileEnvTag}>{envLabel}</span>
+          <span className={styles.naCell}>Non previsto per questo ambiente</span>
+        </div>
+      );
+    }
+
     const k = slotKey(secret.name, slot.environment);
     const isRev = Boolean(state.revealed[k]);
-    const isEd = editingKey === k;
+    const scopeText = slot.environment ? `${secret.name} (${slot.environment})` : secret.name;
+
+    if (!slot.set) {
+      return (
+        <div className={styles.slotWidget}>
+          <span className={styles.mobileEnvTag}>{envLabel}</span>
+          <div className={`${styles.emptySlotBox} ${slot.missing ? styles.emptySlotBoxMissing : ""}`}>
+            <div>
+              {slot.missing ? (
+                <span className={`${styles.statusBadge} ${styles.warn}`}>
+                  <AlertTriangle size={14} aria-hidden="true" />
+                  <span>Da impostare</span>
+                </span>
+              ) : (
+                <span className={styles.muted}>Non impostato</span>
+              )}
+            </div>
+            <button
+              type="button"
+              className={`btn ${slot.missing ? "primary" : ""}`}
+              style={{ height: 32, padding: "0 12px", fontSize: 12.5 }}
+              aria-label={`Imposta ${scopeText}`}
+              onClick={() => openSecretDialog(secret, slot)}
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span>Imposta</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
 
     return (
-      <div className={styles.cellBox}>
-        <div className={styles.cellStatus}>
+      <div className={styles.slotWidget}>
+        <span className={styles.mobileEnvTag}>{envLabel}</span>
+
+        <div className={styles.slotMetaRow}>
           {slot.lastRejected ? (
-            <span className={styles.bad} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <XCircle size={13} aria-hidden="true" />
-              Rifiutato ({slot.lastRejected})
-            </span>
-          ) : slot.set ? (
-            <span className={styles.ok} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <CheckCircle2 size={13} aria-hidden="true" />
-              Impostato
-            </span>
-          ) : slot.missing ? (
-            <span className={styles.warn} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <AlertTriangle size={13} aria-hidden="true" />
-              Da impostare
+            <span className={`${styles.statusBadge} ${styles.bad}`}>
+              <XCircle size={14} aria-hidden="true" />
+              <span>Rifiutato ({slot.lastRejected})</span>
             </span>
           ) : (
-            <span className={styles.muted}>Non impostato</span>
+            <span className={`${styles.statusBadge} ${styles.ok}`}>
+              <CheckCircle2 size={14} aria-hidden="true" />
+              <span>Impostato</span>
+            </span>
           )}
+          <span className={styles.muted}>
+            {slot.setAt} · uso: {slot.lastUsed ?? "mai"}
+          </span>
         </div>
 
-        {slot.set ? (
-          <div className={styles.muted}>
-            {slot.setAt} · uso: {slot.lastUsed ?? "mai"}
+        <div className={styles.secretControlBar}>
+          <div className={`${styles.secretFieldBox} ${isRev ? styles.secretFieldBoxRevealed : ""}`}>
+            <span className={`${styles.secretValueText} ${isRev ? "" : styles.secretValueMasked}`}>
+              {isRev ? slot.value : "••••••••••••••"}
+            </span>
+            <button
+              type="button"
+              className={styles.insideIconBtn}
+              aria-label={`${isRev ? "Nascondi" : "Mostra"} valore di ${scopeText}`}
+              title={isRev ? "Nascondi valore" : "Mostra valore"}
+              onClick={() => state.toggleReveal(secret.name, slot.environment)}
+            >
+              {isRev ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+            </button>
           </div>
-        ) : null}
-
-        <div className={styles.valLine}>
-          {slot.set ? (
-            <>
-              <code className={styles.codeVal}>{isRev ? slot.value : "••••••••"}</code>
-              <button
-                type="button"
-                className={`btn icon ${styles.tinyIcon}`}
-                aria-label={isRev ? "Nascondi valore" : "Mostra valore"}
-                onClick={() => state.toggleReveal(secret.name, slot.environment)}
-              >
-                {isRev ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
-              </button>
-            </>
-          ) : null}
 
           <button
             type="button"
-            className={`btn ${slot.missing || slot.lastRejected ? "primary" : ""} ${styles.tinyBtn}`}
-            onClick={() => startEdit(secret.name, slot.environment)}
+            className={`btn ${slot.lastRejected ? "primary" : ""} ${styles.slotActionBtn}`}
+            aria-label={`Modifica ${scopeText}`}
+            onClick={() => openSecretDialog(secret, slot)}
           >
-            {slot.set ? "Cambia" : "Imposta"}
+            <Pencil size={13} aria-hidden="true" />
+            <span>Modifica</span>
           </button>
 
-          {slot.set ? (
-            <button
-              type="button"
-              className={`btn icon ${styles.tinyIcon}`}
-              aria-label={`Cancella ${secret.name}`}
-              onClick={() => void state.deleteSecretValue(secret.name, slot.environment)}
-            >
-              <Trash2 size={13} aria-hidden="true" />
-            </button>
-          ) : null}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger asChild>
+              <button
+                type="button"
+                className={styles.moreBtn}
+                aria-label={`Altre azioni per ${scopeText}`}
+                title="Altre azioni"
+              >
+                <MoreHorizontal size={15} aria-hidden="true" />
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content className={styles.menuContent} align="end" sideOffset={6}>
+                <DropdownMenu.Item className={styles.menuItem} onSelect={() => copyRawSecretValue(secret, slot)}>
+                  <Copy size={14} aria-hidden="true" />
+                  <span>Copia valore</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Item className={styles.menuItem} onSelect={() => openSecretDialog(secret, slot)}>
+                  <Pencil size={14} aria-hidden="true" />
+                  <span>Sostituisci valore…</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Separator className={styles.menuSep} />
+                <DropdownMenu.Item
+                  className={`${styles.menuItem} ${styles.menuItemDanger}`}
+                  onSelect={() => void state.deleteSecretValue(secret.name, slot.environment)}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  <span>Elimina valore…</span>
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
         </div>
-
-        {isEd ? (
-          <div>
-            <div className={styles.inlineEditor}>
-              <input
-                type="password"
-                className={styles.inlineInput}
-                placeholder="Nuovo valore"
-                autoComplete="new-password"
-                autoFocus
-                value={editVal}
-                onChange={(e) => {
-                  setEditVal(e.target.value);
-                  setEditErr(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") commitEdit(secret.name, slot.environment);
-                  if (e.key === "Escape") setEditingKey(null);
-                }}
-              />
-              <button
-                type="button"
-                className={`btn primary ${styles.tinyBtn}`}
-                onClick={() => commitEdit(secret.name, slot.environment)}
-              >
-                Salva
-              </button>
-              <button
-                type="button"
-                className={`btn quiet ${styles.tinyBtn}`}
-                onClick={() => setEditingKey(null)}
-              >
-                <X size={13} aria-hidden="true" />
-              </button>
-            </div>
-            {editErr ? <div className={styles.bad} style={{ fontSize: 11.5, marginTop: 4 }}>{editErr}</div> : null}
-          </div>
-        ) : null}
       </div>
     );
   };
@@ -214,75 +306,99 @@ export function VariantB({ state }: VariantBProps) {
     return (
       <>
         {netList.length > 0 ? (
-          <div className={styles.netGrid}>
-            {netList.map((s) => {
-              const slot = s.values[0];
-              const alert = Boolean(slot?.missing || slot?.lastRejected);
-              return (
-                <article key={s.name} className={`${styles.netTile} ${alert ? styles.netTileAlert : ""}`}>
-                  <div className={styles.netHead}>
-                    <code className={styles.monoName}>{s.name}</code>
-                    <span className={styles.pill}>Segreto di rete</span>
-                  </div>
-                  <div className={styles.secPurpose}>{s.purpose}</div>
-                  {renderSlotCell(s, slot)}
-                </article>
-              );
-            })}
-          </div>
+          <>
+            <h3 className={styles.sectionLabel}>
+              <Lock size={13} aria-hidden="true" />
+              <span>Segreti di rete (valore unico)</span>
+            </h3>
+            <div className={styles.netGrid}>
+              {netList.map((s) => {
+                const slot = s.values[0];
+                const alert = Boolean(slot?.missing || slot?.lastRejected);
+                return (
+                  <article key={s.name} className={`${styles.netCard} ${alert ? styles.netCardAlert : ""}`}>
+                    <div className={styles.netCardTop}>
+                      <div>
+                        <code className={styles.monoName}>{s.name}</code>
+                        <div className={styles.secPurpose}>{s.purpose}</div>
+                      </div>
+                      <span className={styles.pill}>Segreto di rete</span>
+                    </div>
+                    {renderSlotCell(s, slot, "Rete")}
+                  </article>
+                );
+              })}
+            </div>
+          </>
         ) : null}
 
         {envList.length > 0 ? (
-          <div className={styles.matrixWrap}>
-            <table className={styles.matrixTable}>
-              <thead>
-                <tr>
-                  <th style={{ width: "34%" }}>Segreto &amp; segnaposto</th>
-                  <th style={{ width: "33%" }}>Collaudo</th>
-                  <th style={{ width: "33%" }}>Produzione</th>
-                </tr>
-              </thead>
-              <tbody>
-                {envList.map((s) => {
-                  const col = s.values.find((v) => v.environment === "collaudo");
-                  const prod = s.values.find((v) => v.environment === "produzione");
-                  const copied = state.copiedKey === s.name;
-                  return (
-                    <tr key={s.name}>
-                      <td>
-                        <div className={styles.secNameCell}>
-                          <code className={styles.monoName}>{s.name}</code>
-                          <span className={styles.secPurpose}>{s.purpose}</span>
-                          <button
-                            type="button"
-                            className={styles.tokenBtn}
-                            onClick={() => state.copyPlaceholder(s.name)}
-                          >
-                            {copied ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
-                            <span>{copied ? "Copiato" : `{{secret:${s.name}}}`}</span>
-                          </button>
-                        </div>
-                      </td>
-                      <td>{renderSlotCell(s, col)}</td>
-                      <td>{renderSlotCell(s, prod)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <h3 className={styles.sectionLabel}>
+              <KeyRound size={13} aria-hidden="true" />
+              <span>Segreti per ambiente ({envList.length})</span>
+            </h3>
+            <div className={styles.matrixWrap}>
+              <table className={styles.matrixTable}>
+                <thead>
+                  <tr>
+                    <th scope="col" style={{ width: "28%" }}>
+                      Segreto e segnaposto
+                    </th>
+                    <th scope="col" style={{ width: "36%" }}>
+                      Collaudo
+                    </th>
+                    <th scope="col" style={{ width: "36%" }}>
+                      Produzione
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {envList.map((s) => {
+                    const col = s.values.find((v) => v.environment === "collaudo");
+                    const prod = s.values.find((v) => v.environment === "produzione");
+                    const hasAlert = s.values.some((v) => v.lastRejected || v.missing);
+                    const copied = state.copiedKey === s.name;
+                    return (
+                      <tr key={s.name} className={hasAlert ? styles.matrixRowAlert : undefined}>
+                        <th scope="row">
+                          <div className={styles.secNameCell}>
+                            <code className={styles.monoName}>{s.name}</code>
+                            <span className={styles.secPurpose}>{s.purpose}</span>
+                            <button
+                              type="button"
+                              className={styles.tokenBtn}
+                              aria-label={`Copia segnaposto {{secret:${s.name}}}`}
+                              onClick={() => state.copyPlaceholder(s.name)}
+                            >
+                              {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                              <span>{copied ? "Copiato" : `{{secret:${s.name}}}`}</span>
+                            </button>
+                          </div>
+                        </th>
+                        <td>{renderSlotCell(s, col, "Collaudo")}</td>
+                        <td>{renderSlotCell(s, prod, "Produzione")}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         ) : null}
       </>
     );
   };
 
-  const renderGroupCard = (group: ConfigGroup) => {
+  const renderGroupCard = (group: ConfigGroup, spanFull = false) => {
     const fields = FIELDS.filter((f) => f.group === group);
     return (
-      <section key={group} className={styles.surfaceCard}>
-        <div>
-          <h3 className={styles.subTitle}>{GROUP_LABELS[group]}</h3>
-          <p className={styles.paneSub}>{GROUP_DESCRIPTIONS[group]}</p>
+      <section key={group} className={`${styles.surfaceCard} ${spanFull ? styles.cardSpanFull : ""}`}>
+        <div className={styles.cardHead}>
+          <div>
+            <h3 className={styles.subTitle}>{GROUP_LABELS[group]}</h3>
+            <p className={styles.paneSub}>{GROUP_DESCRIPTIONS[group]}</p>
+          </div>
         </div>
         <div className={styles.twoColFields}>
           {fields.map((f) => (
@@ -302,23 +418,25 @@ export function VariantB({ state }: VariantBProps) {
     );
   };
 
-  const selectCategory = (next: CategoryId) => {
-    setQuery("");
-    setCategory(next);
-  };
-
   return (
     <div className={styles.layout}>
-      <aside className={styles.rail} aria-label="Indice configurazione">
+      <aside className={styles.rail} aria-label="Indice e ricerca configurazione">
         <div className={styles.searchWrap}>
           <Search size={14} className={styles.searchIcon} aria-hidden="true" />
           <input
+            ref={searchRef}
             type="search"
             className={styles.searchInput}
             placeholder="Filtra campi o segreti…"
-            aria-label="Filtra campi, segreti o client"
+            aria-label="Filtra campi, segreti o client (scorciatoia barra)"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && query) {
+                e.preventDefault();
+                setQuery("");
+              }
+            }}
           />
           {query ? (
             <button
@@ -327,144 +445,206 @@ export function VariantB({ state }: VariantBProps) {
               aria-label="Pulisci ricerca"
               onClick={() => setQuery("")}
             >
-              <X size={12} aria-hidden="true" />
+              <X size={13} aria-hidden="true" />
             </button>
-          ) : null}
+          ) : (
+            <kbd className={styles.kbdHint} aria-hidden="true">
+              /
+            </kbd>
+          )}
         </div>
 
-        <div className={styles.railSection}>
-          <div className={styles.railHeading}>Segreti e PC</div>
-          <button
-            type="button"
-            className={`${styles.railItem} ${!normalizedQuery && category === "secrets" ? styles.railItemActive : ""}`}
-            onClick={() => selectCategory("secrets")}
-          >
-            <KeyRound size={15} aria-hidden="true" />
-            <span className={styles.railLabel}>Segreti del Desk</span>
-            {state.secretAlerts.total > 0 ? (
-              <span className={`${styles.railBadge} ${styles.railBadgeWarn}`}>{state.secretAlerts.total}</span>
-            ) : (
-              <span className={styles.railBadge}>{state.secrets.length}</span>
-            )}
-          </button>
+        <nav aria-label="Categorie di configurazione" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className={styles.railSection}>
+            <div className={styles.railHeading}>
+              <span>Segreti e PC</span>
+              <span className={styles.railHeadingHint}>locale</span>
+            </div>
+            <button
+              ref={(el) => {
+                navRefs.current.secrets = el;
+              }}
+              type="button"
+              className={styles.railItem}
+              aria-current={!normalizedQuery && category === "secrets" ? "page" : undefined}
+              onClick={() => selectCategory("secrets")}
+              onKeyDown={(e) => onRailKeyDown("secrets", e)}
+            >
+              <KeyRound size={15} aria-hidden="true" />
+              <span className={styles.railLabel}>Segreti del Desk</span>
+              {state.secretAlerts.total > 0 ? (
+                <span className={`${styles.railBadge} ${styles.railBadgeWarn}`}>{state.secretAlerts.total}</span>
+              ) : (
+                <span className={styles.railBadge}>{state.secrets.length}</span>
+              )}
+            </button>
 
-          <button
-            type="button"
-            className={`${styles.railItem} ${!normalizedQuery && category === "host-clients" ? styles.railItemActive : ""}`}
-            onClick={() => selectCategory("host-clients")}
-          >
-            <Laptop size={15} aria-hidden="true" />
-            <span className={styles.railLabel}>Client sull&apos;host</span>
-            <span className={styles.railBadge}>
-              {state.hostHelperPresent ? `${installedClientsCount}/${state.clients.length}` : "off"}
-            </span>
-          </button>
+            <button
+              ref={(el) => {
+                navRefs.current["host-clients"] = el;
+              }}
+              type="button"
+              className={styles.railItem}
+              aria-current={!normalizedQuery && category === "host-clients" ? "page" : undefined}
+              onClick={() => selectCategory("host-clients")}
+              onKeyDown={(e) => onRailKeyDown("host-clients", e)}
+            >
+              <Laptop size={15} aria-hidden="true" />
+              <span className={styles.railLabel}>Client sull&apos;host</span>
+              <span className={styles.railBadge}>
+                {state.hostHelperPresent ? `${installedClientsCount}/${state.clients.length}` : "off"}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            className={`${styles.railItem} ${!normalizedQuery && category === "page-key" ? styles.railItemActive : ""}`}
-            onClick={() => selectCategory("page-key")}
-          >
-            <ShieldAlert size={15} aria-hidden="true" />
-            <span className={styles.railLabel}>Chiave della pagina</span>
-          </button>
-        </div>
+            <button
+              ref={(el) => {
+                navRefs.current["page-key"] = el;
+              }}
+              type="button"
+              className={styles.railItem}
+              aria-current={!normalizedQuery && category === "page-key" ? "page" : undefined}
+              onClick={() => selectCategory("page-key")}
+              onKeyDown={(e) => onRailKeyDown("page-key", e)}
+            >
+              <ShieldAlert size={15} aria-hidden="true" />
+              <span className={styles.railLabel}>Chiave della pagina</span>
+            </button>
+          </div>
 
-        <div className={styles.railSection}>
-          <div className={styles.railHeading}>Configurazione condivisa</div>
-          <button
-            type="button"
-            className={`${styles.railItem} ${!normalizedQuery && category === "levels" ? styles.railItemActive : ""}`}
-            onClick={() => selectCategory("levels")}
-          >
-            <Network size={15} aria-hidden="true" />
-            <span className={styles.railLabel}>1° e 2° livello</span>
-            {isDirtyCategory(["level1", "level2"]) ? <span className={styles.railDirty} /> : null}
-          </button>
+          <div className={styles.railSection}>
+            <div className={styles.railHeading}>
+              <span>Condivisa</span>
+              <span className={styles.railHeadingHint}>esportabile</span>
+            </div>
+            <button
+              ref={(el) => {
+                navRefs.current.levels = el;
+              }}
+              type="button"
+              className={styles.railItem}
+              aria-current={!normalizedQuery && category === "levels" ? "page" : undefined}
+              onClick={() => selectCategory("levels")}
+              onKeyDown={(e) => onRailKeyDown("levels", e)}
+            >
+              <Network size={15} aria-hidden="true" />
+              <span className={styles.railLabel}>1° e 2° livello</span>
+              {isDirtyCategory(["level1", "level2"]) ? <span className={styles.railDirty} aria-label="Modificato" /> : null}
+            </button>
 
-          <button
-            type="button"
-            className={`${styles.railItem} ${!normalizedQuery && category === "environments" ? styles.railItemActive : ""}`}
-            onClick={() => selectCategory("environments")}
-          >
-            <Globe size={15} aria-hidden="true" />
-            <span className={styles.railLabel}>Rete e ambienti</span>
-            {isDirtyCategory(["corporate_network", "collaudo", "produzione"]) ? <span className={styles.railDirty} /> : null}
-          </button>
+            <button
+              ref={(el) => {
+                navRefs.current.environments = el;
+              }}
+              type="button"
+              className={styles.railItem}
+              aria-current={!normalizedQuery && category === "environments" ? "page" : undefined}
+              onClick={() => selectCategory("environments")}
+              onKeyDown={(e) => onRailKeyDown("environments", e)}
+            >
+              <Globe size={15} aria-hidden="true" />
+              <span className={styles.railLabel}>Rete e ambienti</span>
+              {isDirtyCategory(["corporate_network", "collaudo", "produzione"]) ? (
+                <span className={styles.railDirty} aria-label="Modificato" />
+              ) : null}
+            </button>
 
-          <button
-            type="button"
-            className={`${styles.railItem} ${!normalizedQuery && category === "network-clients" ? styles.railItemActive : ""}`}
-            onClick={() => selectCategory("network-clients")}
-          >
-            <Server size={15} aria-hidden="true" />
-            <span className={styles.railLabel}>GitLab e cluster kube</span>
-            {isDirtyCategory(["clients"]) ? <span className={styles.railDirty} /> : null}
-          </button>
-        </div>
+            <button
+              ref={(el) => {
+                navRefs.current["network-clients"] = el;
+              }}
+              type="button"
+              className={styles.railItem}
+              aria-current={!normalizedQuery && category === "network-clients" ? "page" : undefined}
+              onClick={() => selectCategory("network-clients")}
+              onKeyDown={(e) => onRailKeyDown("network-clients", e)}
+            >
+              <Server size={15} aria-hidden="true" />
+              <span className={styles.railLabel}>GitLab e cluster kube</span>
+              {isDirtyCategory(["clients"]) ? <span className={styles.railDirty} aria-label="Modificato" /> : null}
+            </button>
+          </div>
 
-        <div className={styles.railSection}>
-          <div className={styles.railHeading}>Personale e avvio</div>
-          <button
-            type="button"
-            className={`${styles.railItem} ${!normalizedQuery && category === "personal" ? styles.railItemActive : ""}`}
-            onClick={() => selectCategory("personal")}
-          >
-            <User size={15} aria-hidden="true" />
-            <span className={styles.railLabel}>Configurazione personale</span>
-            {isDirtyCategory(["personal"]) ? <span className={styles.railDirty} /> : null}
-          </button>
+          <div className={styles.railSection}>
+            <div className={styles.railHeading}>
+              <span>Personale e avvio</span>
+              <span className={styles.railHeadingHint}>solo tua</span>
+            </div>
+            <button
+              ref={(el) => {
+                navRefs.current.personal = el;
+              }}
+              type="button"
+              className={styles.railItem}
+              aria-current={!normalizedQuery && category === "personal" ? "page" : undefined}
+              onClick={() => selectCategory("personal")}
+              onKeyDown={(e) => onRailKeyDown("personal", e)}
+            >
+              <User size={15} aria-hidden="true" />
+              <span className={styles.railLabel}>Configurazione personale</span>
+              {isDirtyCategory(["personal"]) ? <span className={styles.railDirty} aria-label="Modificato" /> : null}
+            </button>
 
-          <button
-            type="button"
-            className={`${styles.railItem} ${!normalizedQuery && category === "guided" ? styles.railItemActive : ""}`}
-            onClick={() => selectCategory("guided")}
-          >
-            <Compass size={15} aria-hidden="true" />
-            <span className={styles.railLabel}>Configurazione guidata</span>
-            {state.setup.open ? <span className={`${styles.railBadge} ${styles.railBadgeWarn}`}>!</span> : null}
-          </button>
-        </div>
+            <button
+              ref={(el) => {
+                navRefs.current.guided = el;
+              }}
+              type="button"
+              className={styles.railItem}
+              aria-current={!normalizedQuery && category === "guided" ? "page" : undefined}
+              onClick={() => selectCategory("guided")}
+              onKeyDown={(e) => onRailKeyDown("guided", e)}
+            >
+              <Compass size={15} aria-hidden="true" />
+              <span className={styles.railLabel}>Configurazione guidata</span>
+              {state.setup.open ? <span className={`${styles.railBadge} ${styles.railBadgeWarn}`}>!</span> : null}
+            </button>
+          </div>
+        </nav>
 
         <div className={styles.railFoot}>
-          <button
-            type="button"
-            className={`btn ${styles.railFootBtn}`}
-            title="Esporta solo configurazione condivisa (senza segreti)"
-            onClick={state.exportShared}
-          >
-            <Download size={13} aria-hidden="true" />
-            <span>Esporta</span>
-          </button>
-          <button
-            type="button"
-            className={`btn ${styles.railFootBtn}`}
-            title="Importa configurazione condivisa JSON"
-            onClick={() => setImpOpen(true)}
-          >
-            <Upload size={13} aria-hidden="true" />
-            <span>Importa</span>
-          </button>
+          <div className={styles.railFootLabel}>Configurazione condivisa (senza segreti)</div>
+          <div className={styles.railFootBtns}>
+            <button
+              type="button"
+              className={`btn ${styles.railFootBtn}`}
+              title="Esporta solo configurazione condivisa (senza segreti né dati personali)"
+              onClick={state.exportShared}
+            >
+              <Download size={13} aria-hidden="true" />
+              <span>Esporta</span>
+            </button>
+            <button
+              type="button"
+              className={`btn ${styles.railFootBtn}`}
+              title="Importa configurazione condivisa JSON"
+              onClick={() => setImpOpen(true)}
+            >
+              <Upload size={13} aria-hidden="true" />
+              <span>Importa</span>
+            </button>
+          </div>
         </div>
       </aside>
 
       <div className={styles.detail}>
-        {state.dirtyPaths.length > 0 ? (
-          <div className={styles.dirtyStrip} role="region" aria-label="Modifiche non salvate">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-              <Save size={15} aria-hidden="true" />
-              {state.dirtyPaths.length === 1
-                ? "1 campo modificato"
-                : `${state.dirtyPaths.length} campi modificati`}
-            </span>
-            <div className={styles.paneActions}>
-              <button type="button" className="btn quiet" style={{ height: 30 }} onClick={() => state.discardDraft()}>
-                Scarta
-              </button>
-              <button type="button" className="btn primary" style={{ height: 30 }} onClick={() => state.saveConfig()}>
-                Salva modifiche
-              </button>
+        <div className="sr-only" role="status" aria-live="polite">
+          {searchResults ? `${searchResults.total} risultati trovati per ${query}` : ""}
+        </div>
+
+        {!searchResults && state.setup.open ? (
+          <div className={styles.alertStrip} role="status">
+            <AlertTriangle size={17} style={{ color: "var(--warn)", flexShrink: 0 }} aria-hidden="true" />
+            <div style={{ flex: 1 }}>
+              <strong>Configurazione guidata da completare.</strong> Manca: {state.setup.missing.join(" · ")}.
             </div>
+            <button
+              type="button"
+              className="btn primary"
+              style={{ height: 32, fontSize: 12.5 }}
+              onClick={() => state.openGuidedSetup("resume")}
+            >
+              Riprendi guidata
+            </button>
           </div>
         ) : null}
 
@@ -493,39 +673,43 @@ export function VariantB({ state }: VariantBProps) {
                 {searchResults.fields.length > 0 ? (
                   <section className={styles.surfaceCard}>
                     <h3 className={styles.subTitle}>Campi di configurazione ({searchResults.fields.length})</h3>
-                    {searchResults.fields.map((f) => (
-                      <div key={f.path}>
-                        <div className={styles.muted} style={{ marginBottom: 4 }}>
-                          {f.part === "shared" ? "Configurazione condivisa" : "Configurazione personale"} ›{" "}
-                          {GROUP_LABELS[f.group]}
+                    <div className={styles.twoColFields}>
+                      {searchResults.fields.map((f) => (
+                        <div key={f.path} className={f.kind !== "text" && f.kind !== "language" ? styles.fullWidth : ""}>
+                          <div className={styles.muted} style={{ marginBottom: 4 }}>
+                            {f.part === "shared" ? "Configurazione condivisa" : "Configurazione personale"} ›{" "}
+                            {GROUP_LABELS[f.group]}
+                          </div>
+                          <FieldControl
+                            field={f}
+                            value={state.draft[f.path] ?? ""}
+                            dirty={(state.draft[f.path] ?? "") !== (state.savedValues[f.path] ?? "")}
+                            error={state.fieldErrors[f.path]}
+                            onChange={(val) => state.updateDraft(f.path, val)}
+                            idPrefix="vbs"
+                          />
                         </div>
-                        <FieldControl
-                          field={f}
-                          value={state.draft[f.path] ?? ""}
-                          dirty={(state.draft[f.path] ?? "") !== (state.savedValues[f.path] ?? "")}
-                          error={state.fieldErrors[f.path]}
-                          onChange={(val) => state.updateDraft(f.path, val)}
-                          idPrefix="vbs"
-                        />
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </section>
                 ) : null}
 
                 {searchResults.clients.length > 0 ? (
                   <section className={styles.surfaceCard}>
                     <h3 className={styles.subTitle}>Client sull&apos;host ({searchResults.clients.length})</h3>
-                    {searchResults.clients.map((c) => (
-                      <div key={c.name} className={styles.clientItem} onClick={() => selectCategory("host-clients")}>
-                        <div style={{ flex: 1 }}>
-                          <strong>{c.label}</strong>{" "}
-                          <span className={`${styles.pill} ${c.installed ? styles.pillOk : ""}`}>
-                            {c.installed ? "Configurato" : "Non configurato"}
-                          </span>
-                          <div className={styles.secPurpose}>{c.description}</div>
+                    <div className={styles.clientsGrid}>
+                      {searchResults.clients.map((c) => (
+                        <div key={c.name} className={styles.clientCard} onClick={() => selectCategory("host-clients")}>
+                          <div style={{ flex: 1 }}>
+                            <strong>{c.label}</strong>{" "}
+                            <span className={`${styles.pill} ${c.installed ? styles.pillOk : ""}`}>
+                              {c.installed ? "Configurato" : "Non configurato"}
+                            </span>
+                            <div className={styles.secPurpose}>{c.description}</div>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </section>
                 ) : null}
               </>
@@ -568,8 +752,10 @@ export function VariantB({ state }: VariantBProps) {
                 </p>
               </div>
             </div>
-            {renderGroupCard("level1")}
-            {renderGroupCard("level2")}
+            <div className={styles.cardsGrid}>
+              {renderGroupCard("level1")}
+              {renderGroupCard("level2")}
+            </div>
           </>
         ) : null}
 
@@ -583,9 +769,11 @@ export function VariantB({ state }: VariantBProps) {
                 </p>
               </div>
             </div>
-            {renderGroupCard("collaudo")}
-            {renderGroupCard("produzione")}
-            {renderGroupCard("corporate_network")}
+            <div className={styles.cardsGrid}>
+              {renderGroupCard("collaudo")}
+              {renderGroupCard("produzione")}
+              {renderGroupCard("corporate_network", true)}
+            </div>
           </>
         ) : null}
 
@@ -642,9 +830,9 @@ export function VariantB({ state }: VariantBProps) {
               </div>
             ) : (
               <section className={styles.surfaceCard}>
-                <div>
+                <div className={styles.clientsGrid}>
                   {state.clients.map((c) => (
-                    <label key={c.name} className={styles.clientItem}>
+                    <label key={c.name} className={styles.clientCard}>
                       <input
                         type="checkbox"
                         checked={Boolean(state.selectedClients[c.name])}
@@ -660,7 +848,7 @@ export function VariantB({ state }: VariantBProps) {
                           </span>
                           {!c.canAdd ? <span className={`${styles.pill} ${styles.pillWarn}`}>Solo rimozione</span> : null}
                         </span>
-                        <div className={styles.secPurpose} style={{ marginTop: 2 }}>
+                        <div className={styles.secPurpose} style={{ marginTop: 4 }}>
                           {c.description}
                         </div>
                       </span>
@@ -762,7 +950,147 @@ export function VariantB({ state }: VariantBProps) {
             </section>
           </>
         ) : null}
+        {state.dirtyPaths.length > 0 ? (
+          <div className={styles.saveBar} role="region" aria-label="Modifiche non salvate">
+            <span className={styles.saveBarText}>
+              <Save size={16} aria-hidden="true" />
+              <span>
+                {state.dirtyPaths.length === 1
+                  ? "1 campo modificato non salvato"
+                  : `${state.dirtyPaths.length} campi modificati non salvati`}
+              </span>
+            </span>
+            <div className={styles.paneActions}>
+              <button type="button" className="btn quiet" onClick={() => state.discardDraft()}>
+                Scarta
+              </button>
+              <button type="button" className="btn primary" onClick={() => state.saveConfig()}>
+                Salva configurazione
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
+
+      {/* Dedicated spacious Secret Edit / Set Dialog */}
+      <Dialog.Root
+        open={editTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditTarget(null);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className={styles.dlgOverlay} />
+          <Dialog.Content className={styles.dlgContent} aria-describedby="sec-edit-desc">
+            {editTarget ? (
+              <>
+                <div className={styles.dlgHead}>
+                  <div>
+                    <Dialog.Title className={styles.dlgTitle}>
+                      {editTarget.slot.set ? "Modifica" : "Imposta"}{" "}
+                      <code className={styles.monoName}>{editTarget.secret.name}</code>
+                    </Dialog.Title>
+                    <p id="sec-edit-desc" className={styles.secPurpose}>
+                      {editTarget.secret.purpose} ·{" "}
+                      <strong>{editTarget.slot.environment ?? "segreto di rete"}</strong>
+                    </p>
+                  </div>
+                  <Dialog.Close asChild>
+                    <button type="button" className="btn icon" aria-label="Chiudi">
+                      <X size={16} aria-hidden="true" />
+                    </button>
+                  </Dialog.Close>
+                </div>
+
+                <div className={styles.dlgBody}>
+                  {editTarget.slot.set ? (
+                    <div className={styles.dlgMetaStrip}>
+                      <span>Impostato: {editTarget.slot.setAt}</span>
+                      <span>·</span>
+                      <span>Ultimo uso: {editTarget.slot.lastUsed ?? "mai"}</span>
+                      {editTarget.slot.lastRejected ? (
+                        <>
+                          <span>·</span>
+                          <span className={styles.bad} style={{ fontWeight: 600 }}>
+                            Rifiutato: {editTarget.slot.lastRejected}
+                          </span>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <label htmlFor="secret-dlg-input" style={{ fontSize: 13, fontWeight: 600 }}>
+                      {editTarget.slot.set ? "Nuovo valore" : "Valore del segreto"}
+                    </label>
+                    <div className={styles.passwordWrap}>
+                      <input
+                        id="secret-dlg-input"
+                        type={dialogShowVal ? "text" : "password"}
+                        className={styles.passwordInput}
+                        placeholder="Incolla o scrivi il valore…"
+                        autoComplete="new-password"
+                        autoFocus
+                        value={dialogValue}
+                        onChange={(e) => {
+                          setDialogValue(e.target.value);
+                          setDialogErr(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") saveSecretDialog();
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className={styles.passwordEye}
+                        aria-label={dialogShowVal ? "Nascondi testo" : "Mostra testo"}
+                        title={dialogShowVal ? "Nascondi testo" : "Mostra testo"}
+                        onClick={() => setDialogShowVal((v) => !v)}
+                      >
+                        {dialogShowVal ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                      </button>
+                    </div>
+                    {dialogErr ? (
+                      <div className={styles.bad} role="alert" style={{ fontSize: 12.5 }}>
+                        {dialogErr}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className={styles.dlgFoot}>
+                  <div>
+                    {editTarget.slot.set ? (
+                      <button
+                        type="button"
+                        className={`btn ${styles.dangerGhostBtn}`}
+                        onClick={() => {
+                          const target = editTarget;
+                          setEditTarget(null);
+                          void state.deleteSecretValue(target.secret.name, target.slot.environment);
+                        }}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                        <span>Elimina valore</span>
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className={styles.paneActions}>
+                    <Dialog.Close asChild>
+                      <button type="button" className="btn quiet">
+                        Annulla
+                      </button>
+                    </Dialog.Close>
+                    <button type="button" className="btn primary" onClick={saveSecretDialog}>
+                      Salva valore
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : null}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       <AddSecretDialog open={addOpen} onOpenChange={setAddOpen} state={state} />
       <PostmanImportDialog open={pmOpen} onOpenChange={setPmOpen} state={state} />
