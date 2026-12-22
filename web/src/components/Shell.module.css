@@ -28,7 +28,8 @@
 }
 
 .contentWide {
-  max-width: 1760px;
+  max-width: none;
+  width: 100%;
 }
 
 .toast {

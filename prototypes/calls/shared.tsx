@@ -1727,6 +1727,14 @@ export function CompactCurrentValuesPane({ ctrl }: { ctrl: CallsPrototypeControl
                 >
                   Salva
                 </button>
+                <button
+                  type="button"
+                  className={`${styles.smallBtn} ${styles.smallBtnQuiet}`}
+                  style={{ height: 26, padding: "0 7px", fontSize: 11.5 }}
+                  onClick={() => setEditingKey(null)}
+                >
+                  Annulla
+                </button>
               </div>
             ) : (
               <div className={styles.compactVarVals}>
