@@ -1,10 +1,11 @@
-/* WCAG AA syntax tokens on dark --code-bg (#0b1f3a in light theme, #101214 in dark theme). */
+/* WCAG AA syntax tokens — light editor surface in light theme, dark surface in dark theme. */
 .block {
   margin: 0;
   padding: 10px 12px;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--code-bg);
-  color: var(--code-fg);
+  background: #f5f8fc;
+  color: #0b1f3a;
   font: 12px/1.5 var(--mono);
   white-space: pre-wrap;
   word-break: break-word;
@@ -13,40 +14,82 @@
 }
 
 .key {
-  color: #7dd3fc;
+  color: #004c97;
 }
 
 .str {
-  color: #86efac;
+  color: #086632;
 }
 
 .num {
-  color: #fcd34d;
+  color: #9a4600;
 }
 
 .kw {
-  color: #f9a8d4;
+  color: #a81017;
   font-weight: 600;
 }
 
 .punct {
-  color: #94a3b8;
+  color: #526378;
 }
 
 .method {
-  color: #fcd34d;
+  color: #9a4600;
   font-weight: 700;
 }
 
 .path {
-  color: #f8fafc;
+  color: #0b1f3a;
   font-weight: 600;
 }
 
 .hdrVal {
-  color: #e2e8f0;
+  color: #1f324a;
 }
 
 .masked {
+  color: #a81017;
+  font-weight: 600;
+}
+
+:global(:root[data-theme="dark"]) .block {
+  background: #16181c;
+  color: #dde3ea;
+}
+
+:global(:root[data-theme="dark"]) .key {
+  color: #7dd3fc;
+}
+
+:global(:root[data-theme="dark"]) .str {
+  color: #86efac;
+}
+
+:global(:root[data-theme="dark"]) .num {
+  color: #fcd34d;
+}
+
+:global(:root[data-theme="dark"]) .kw {
+  color: #f9a8d4;
+}
+
+:global(:root[data-theme="dark"]) .punct {
+  color: #94a3b8;
+}
+
+:global(:root[data-theme="dark"]) .method {
+  color: #fcd34d;
+}
+
+:global(:root[data-theme="dark"]) .path {
+  color: #f8fafc;
+}
+
+:global(:root[data-theme="dark"]) .hdrVal {
+  color: #e2e8f0;
+}
+
+:global(:root[data-theme="dark"]) .masked {
   color: #f9a8d4;
 }
