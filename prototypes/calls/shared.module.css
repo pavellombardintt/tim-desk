@@ -1307,6 +1307,31 @@
   outline: none;
 }
 
+.areaBackdrop .tokKey,
+.areaBackdrop .tokBool,
+.areaBackdrop .urlVarFile,
+.areaBackdrop .urlVarEnv,
+.areaBackdrop .urlVarMissing,
+.areaBackdrop .urlVarPath {
+  font-weight: 400;
+}
+
+.jsonStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.jsonValid {
+  color: var(--ok);
+}
+
+.jsonInvalid {
+  color: var(--bad);
+}
+
 /* Interactive hover popover showing & editing current variable value */
 .varPopover {
   position: fixed;

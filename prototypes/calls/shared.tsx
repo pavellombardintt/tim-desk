@@ -894,21 +894,103 @@ export function VarHighlightInput({
   );
 }
 
+function isValidJsonTemplate(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  try {
+    JSON.parse(trimmed);
+    return true;
+  } catch {
+    // Allow unquoted {{var}} tokens in JSON values (e.g. "limit": {{pageSize}}) to still count as valid JSON.
+    const substituted = trimmed.replace(/(?<!")\{\{[^{}]+\}\}(?!")/g, "0");
+    try {
+      JSON.parse(substituted);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function renderJsonWithVars(text: string, lookup: VarLookup): ReactNode[] {
+  const tokenRe =
+    /("(?:\\u[\da-fA-F]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\{\{[^{}]+\}\})/g;
+  const out: ReactNode[] = [];
+  let last = 0;
+  let idx = 0;
+  for (const m of text.matchAll(tokenRe)) {
+    const start = m.index ?? 0;
+    if (start > last) out.push(text.slice(last, start));
+    const tok = m[0];
+    if (tok.startsWith("{{")) {
+      const varName = tok.slice(2, -2);
+      const info = lookup.envVars.get(varName);
+      const tone: VarTone = info ? info.tone : "empty";
+      out.push(
+        <span
+          key={idx++}
+          data-var-kind="env"
+          data-var-name={varName}
+          className={toneTokenClass(tone)}
+        >
+          {tok}
+        </span>,
+      );
+    } else if (tok.startsWith('"')) {
+      const cls = m[2] ? styles.tokKey : styles.tokStr;
+      if (tok.includes("{{")) {
+        out.push(
+          <span key={idx++} className={cls}>
+            {renderVarTokens(tok, lookup, false)}
+          </span>,
+        );
+      } else {
+        out.push(
+          <span key={idx++} className={cls}>
+            {tok}
+          </span>,
+        );
+      }
+    } else if (tok === "true" || tok === "false" || tok === "null") {
+      out.push(
+        <span key={idx++} className={styles.tokBool}>
+          {tok}
+        </span>,
+      );
+    } else {
+      out.push(
+        <span key={idx++} className={styles.tokNum}>
+          {tok}
+        </span>,
+      );
+    }
+    last = start + tok.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
 export function VarHighlightTextarea({
   value,
   onChange,
   lookup = EMPTY_VAR_LOOKUP,
+  jsonHighlight = false,
   rows = 9,
   ariaLabel,
 }: {
   value: string;
   onChange: (next: string) => void;
   lookup?: VarLookup;
+  jsonHighlight?: boolean;
   rows?: number;
   ariaLabel?: string;
 }) {
   const backdropRef = useRef<HTMLDivElement | null>(null);
-  const tokens = useMemo(() => renderVarTokens(value, lookup, false), [value, lookup]);
+  const validJson = useMemo(() => (jsonHighlight ? isValidJsonTemplate(value) : false), [jsonHighlight, value]);
+  const tokens = useMemo(
+    () => (jsonHighlight && validJson ? renderJsonWithVars(value, lookup) : renderVarTokens(value, lookup, false)),
+    [jsonHighlight, validJson, value, lookup],
+  );
   const pop = useVarHoverDetector(backdropRef, lookup);
 
   return (
@@ -1175,10 +1257,25 @@ export function CallRequestTabs({
               ))}
             </div>
             {call.body.mode === "json" ? (
-              <button type="button" className={styles.smallBtn} onClick={onFormatJson}>
-                <Sparkles size={13} aria-hidden="true" />
-                Formatta
-              </button>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+                {call.body.raw.trim() ? (
+                  isValidJsonTemplate(call.body.raw) ? (
+                    <span className={`${styles.jsonStatus} ${styles.jsonValid}`}>
+                      <CheckCircle2 size={13} aria-hidden="true" />
+                      JSON valido
+                    </span>
+                  ) : (
+                    <span className={`${styles.jsonStatus} ${styles.jsonInvalid}`}>
+                      <AlertTriangle size={13} aria-hidden="true" />
+                      JSON non valido
+                    </span>
+                  )
+                ) : null}
+                <button type="button" className={styles.smallBtn} onClick={onFormatJson}>
+                  <Sparkles size={13} aria-hidden="true" />
+                  Formatta
+                </button>
+              </div>
             ) : null}
           </div>
 
@@ -1186,6 +1283,7 @@ export function CallRequestTabs({
             <VarHighlightTextarea
               rows={9}
               lookup={varLookup}
+              jsonHighlight={call.body.mode === "json"}
               ariaLabel="Corpo della chiamata"
               value={call.body.raw}
               onChange={(val) => onUpdateCall((prev) => ({ ...prev, body: { ...prev.body, raw: val } }))}
