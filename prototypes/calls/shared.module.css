@@ -1015,6 +1015,159 @@
   margin: 4px 6px;
 }
 
+/* Unified Postman-style Method Dropdown + Highlighted URL Input */
+.urlComposer {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  height: var(--ctl);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.urlComposer:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 22%, transparent);
+}
+
+.methodTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.methodTrigger:hover {
+  background: var(--hover);
+}
+
+.methodTrigger:focus-visible {
+  outline: none;
+  background: var(--hover);
+}
+
+.methodMenuContent {
+  z-index: 80;
+  min-width: 148px;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.methodMenuItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  outline: none;
+}
+
+.methodMenuItem[data-highlighted] {
+  background: var(--hover);
+}
+
+/* Highlighted URL input with transparent-text overlay */
+.urlFieldWrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.urlBackdrop,
+.urlInputOverlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 12px;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: calc(var(--ctl) - 2px);
+  white-space: pre;
+  overflow: hidden;
+  border: none;
+}
+
+.urlBackdrop {
+  pointer-events: none;
+  color: var(--text);
+  z-index: 1;
+}
+
+.urlInputOverlay {
+  position: relative;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text);
+  z-index: 2;
+}
+
+.urlInputOverlay:focus-visible {
+  outline: none;
+}
+
+.urlInputOverlay::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.urlVarEnv {
+  background: #fde6bd;
+  color: #7c3800;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px #e8bc72;
+  font-weight: 600;
+}
+
+.urlVarMissing {
+  background: #fde4e5;
+  color: #9e0f16;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px #eb989e;
+  font-weight: 600;
+}
+
+.urlVarPath {
+  background: #e1e8ff;
+  color: #1b3b9c;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px #b1c2f7;
+  font-weight: 600;
+}
+
+:global(:root[data-theme="dark"]) .urlVarEnv {
+  background: #463216;
+  color: #ffcf7d;
+  box-shadow: 0 0 0 1px #755320;
+}
+
+:global(:root[data-theme="dark"]) .urlVarMissing {
+  background: #4b1d22;
+  color: #ff9fa4;
+  box-shadow: 0 0 0 1px #85323a;
+}
+
+:global(:root[data-theme="dark"]) .urlVarPath {
+  background: #1f2d56;
+  color: #a8c4ff;
+  box-shadow: 0 0 0 1px #395194;
+}
+
 .conflictChip {
   display: inline-flex;
   align-items: center;

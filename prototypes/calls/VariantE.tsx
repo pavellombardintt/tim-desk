@@ -11,11 +11,12 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useEffect, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import { useConfirmDialog } from "../../web/src/components/ConfirmDialog";
 import {
   CallRequestTabs,
+  CallUrlBar,
   CollectionTree,
   CompactCurrentValuesPane,
   CompactHistoryPane,
@@ -28,16 +29,18 @@ import {
   LoginDropdownSelector,
   LoginSequencesPanel,
   LoginStatusIcon,
-  METHODS,
   PostmanEnvDropdown,
   ResponseInspector,
 } from "./shared";
-import type { HttpMethod } from "./types";
 import type { CallsPrototypeController } from "./useCallsPrototype";
 import styles from "./VariantE.module.css";
 
 type SubView = "editor" | "history" | "vars" | "sequences";
-type DockTab = "history" | "vars" | "sequences";
+type DockTab = "history" | "vars";
+
+const TREE_MIN = 200;
+const TREE_MAX = 480;
+const TREE_DEFAULT = 256;
 
 const PANE_MIN = 310;
 const PANE_MAX = 600;
@@ -56,8 +59,55 @@ export function VariantE({
     typeof window !== "undefined" ? window.innerWidth >= 1320 : true,
   );
   const [dockTab, setDockTab] = useState<DockTab>("history");
+  const [treeWidth, setTreeWidth] = useState(TREE_DEFAULT);
+  const [draggingTree, setDraggingTree] = useState(false);
+  const treeRef = useRef<HTMLElement | null>(null);
+
   const [paneWidth, setPaneWidth] = useState(PANE_DEFAULT);
   const [dragging, setDragging] = useState(false);
+
+  const knownVars = useMemo(() => {
+    const s = new Set<string>();
+    if (ctrl.selectedEnv) {
+      for (const v of ctrl.selectedEnv.variables) s.add(v.key);
+    }
+    return s;
+  }, [ctrl.selectedEnv]);
+
+  useEffect(() => {
+    if (!draggingTree) return;
+    const onMove = (ev: globalThis.PointerEvent) => {
+      const left = treeRef.current?.getBoundingClientRect().left ?? 0;
+      const next = Math.round(ev.clientX - left);
+      setTreeWidth(Math.max(TREE_MIN, Math.min(TREE_MAX, next)));
+    };
+    const onUp = () => {
+      setDraggingTree(false);
+      document.body.style.userSelect = "";
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [draggingTree]);
+
+  const startTreeResize = (ev: PointerEvent<HTMLDivElement>) => {
+    ev.preventDefault();
+    setDraggingTree(true);
+    document.body.style.userSelect = "none";
+  };
+
+  const onTreeResizeKey = (ev: KeyboardEvent<HTMLDivElement>) => {
+    if (ev.key === "ArrowRight") {
+      ev.preventDefault();
+      setTreeWidth((w) => Math.min(TREE_MAX, w + 24));
+    } else if (ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      setTreeWidth((w) => Math.max(TREE_MIN, w - 24));
+    }
+  };
 
   useEffect(() => {
     if (!dragging) return;
@@ -118,13 +168,7 @@ export function VariantE({
 
         <LoginDropdownSelector
           ctrl={ctrl}
-          onOpenSequences={() => {
-            if (subView === "editor" && panelOpen) {
-              setDockTab("sequences");
-            } else {
-              setSubView("sequences");
-            }
-          }}
+          onOpenSequences={() => setSubView("sequences")}
         />
 
         <span className={styles.grow} />
@@ -212,17 +256,32 @@ export function VariantE({
         <EmptyCollectionsState onImport={ctrl.importMockFile} />
       ) : null}
 
-      {/* SUB-VIEW 1: Editor + Optional Resizable Right Panel */}
+      {/* SUB-VIEW 1: Editor + Resizable Left Collection + Optional Resizable Right Panel */}
       {ctrl.collections.length > 0 && subView === "editor" ? (
         <div className={`${styles.editorGrid} ${panelOpen ? "" : styles.editorGridNoPanel}`}>
-          <aside className={styles.treeAside} aria-label="Collection Postman">
-            <span className={styles.railHeading}>Collection</span>
-            <CollectionTree
-              collections={ctrl.collections}
-              selectedCollectionId={ctrl.selectedRef?.collectionId ?? null}
-              selectedPath={ctrl.selectedRef?.path ?? null}
-              dirty={ctrl.dirty}
-              onSelect={(c, p) => void handleSelectCall(c, p)}
+          <aside ref={treeRef} className={styles.treeWrapOuter} aria-label="Collection Postman">
+            <div className={styles.treeAside} style={{ width: treeWidth }}>
+              <span className={styles.railHeading}>Collection</span>
+              <CollectionTree
+                collections={ctrl.collections}
+                selectedCollectionId={ctrl.selectedRef?.collectionId ?? null}
+                selectedPath={ctrl.selectedRef?.path ?? null}
+                dirty={ctrl.dirty}
+                onSelect={(c, p) => void handleSelectCall(c, p)}
+              />
+            </div>
+            <div
+              className={`${styles.resizeHandle} ${draggingTree ? styles.resizeHandleActive : ""}`}
+              role="separator"
+              tabIndex={0}
+              aria-orientation="vertical"
+              aria-label="Larghezza elenco collection (trascina o ← →)"
+              aria-valuemin={TREE_MIN}
+              aria-valuemax={TREE_MAX}
+              aria-valuenow={treeWidth}
+              onPointerDown={startTreeResize}
+              onDoubleClick={() => setTreeWidth(TREE_DEFAULT)}
+              onKeyDown={onTreeResizeKey}
             />
           </aside>
 
@@ -243,28 +302,12 @@ export function VariantE({
                   </div>
 
                   <div className={styles.urlRow}>
-                    <select
-                      className={styles.methodSelect}
-                      aria-label="Metodo HTTP"
-                      value={ctrl.draftCall.method}
-                      onChange={(e) =>
-                        ctrl.updateCall((prev) => ({ ...prev, method: e.target.value as HttpMethod }))
-                      }
-                    >
-                      {METHODS.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-
-                    <input
-                      type="text"
-                      className={styles.urlInput}
-                      aria-label="URL della chiamata"
-                      spellCheck={false}
-                      value={ctrl.draftCall.url}
-                      onChange={(e) => ctrl.updateUrl(e.target.value)}
+                    <CallUrlBar
+                      method={ctrl.draftCall.method}
+                      url={ctrl.draftCall.url}
+                      knownVars={knownVars}
+                      onMethodChange={(m) => ctrl.updateCall((prev) => ({ ...prev, method: m }))}
+                      onUrlChange={ctrl.updateUrl}
                     />
 
                     <button
@@ -350,15 +393,6 @@ export function VariantE({
                     >
                       Valori
                     </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={dockTab === "sequences"}
-                      className={`${styles.segBtn} ${dockTab === "sequences" ? styles.segBtnActive : ""}`}
-                      onClick={() => setDockTab("sequences")}
-                    >
-                      Login
-                    </button>
                   </div>
 
                   <button
@@ -384,10 +418,8 @@ export function VariantE({
                 <div className={styles.sidePanelBody}>
                   {dockTab === "history" ? (
                     <CompactHistoryPane ctrl={ctrl} onOpenTransaction={onOpenTransaction} />
-                  ) : dockTab === "vars" ? (
-                    <CompactCurrentValuesPane ctrl={ctrl} />
                   ) : (
-                    <LoginSequencesPanel ctrl={ctrl} compact />
+                    <CompactCurrentValuesPane ctrl={ctrl} />
                   )}
                 </div>
               </div>

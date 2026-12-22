@@ -116,41 +116,47 @@
   color: #ffffff;
 }
 
-/* Editor layout: Left Collection | Center Editor+Response | Optional Resizable Right Panel */
+/* Editor layout: Resizable Left Collection | Center Editor+Response | Optional Resizable Right Panel */
 .editorGrid {
   display: grid;
-  grid-template-columns: 252px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 14px;
   align-items: start;
 }
 
 .editorGridNoPanel {
-  grid-template-columns: 252px minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
 }
 
 @media (max-width: 1120px) {
   .editorGrid {
-    grid-template-columns: 220px minmax(0, 1fr) auto;
     gap: 10px;
   }
   .editorGridNoPanel {
-    grid-template-columns: 220px minmax(0, 1fr);
     gap: 10px;
   }
 }
 
-.treeAside {
-  padding: 12px;
+.treeWrapOuter {
+  display: flex;
+  align-items: stretch;
+  position: sticky;
+  top: 76px;
+  max-height: calc(100vh - 210px);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow);
-  max-height: calc(100vh - 210px);
-  position: sticky;
-  top: 76px;
+  overflow: hidden;
+}
+
+.treeAside {
+  padding: 12px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  max-height: calc(100vh - 210px);
 }
 
 .railHeading {
@@ -297,7 +303,7 @@
 .segBar {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 3px;
   padding: 3px;
   border-radius: 8px;

@@ -1537,6 +1537,107 @@ export function CompactHistoryPane({
   );
 }
 
+/* Custom Radix Method Dropdown + Live-highlighted URL Composer ({{envVar}} and :pathVar) */
+export function CallUrlBar({
+  method,
+  url,
+  knownVars,
+  onMethodChange,
+  onUrlChange,
+}: {
+  method: HttpMethod;
+  url: string;
+  knownVars: Set<string>;
+  onMethodChange: (next: HttpMethod) => void;
+  onUrlChange: (next: string) => void;
+}) {
+  const [scrollLeft, setScrollLeft] = useState(0);
+
+  const highlighted = useMemo(() => {
+    const tokenRe = /(\{\{[^{}]+\}\}|(?<=\/):[A-Za-z0-9_.-]+(?=\/|\?|$))/g;
+    const out: ReactNode[] = [];
+    let last = 0;
+    let idx = 0;
+    for (const m of url.matchAll(tokenRe)) {
+      const start = m.index ?? 0;
+      if (start > last) out.push(url.slice(last, start));
+      const tok = m[0];
+      if (tok.startsWith("{{")) {
+        const varName = tok.slice(2, -2);
+        const defined = knownVars.has(varName);
+        out.push(
+          <span key={idx++} className={defined ? styles.urlVarEnv : styles.urlVarMissing}>
+            {tok}
+          </span>,
+        );
+      } else {
+        out.push(
+          <span key={idx++} className={styles.urlVarPath}>
+            {tok}
+          </span>,
+        );
+      }
+      last = start + tok.length;
+    }
+    if (last < url.length) out.push(url.slice(last));
+    return out;
+  }, [url, knownVars]);
+
+  return (
+    <div className={styles.urlComposer}>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild>
+          <button
+            type="button"
+            className={styles.methodTrigger}
+            aria-label={`Metodo HTTP: ${method}`}
+          >
+            <MethodBadge method={method} />
+            <ChevronDown size={13} style={{ color: "var(--muted)" }} aria-hidden="true" />
+          </button>
+        </DropdownMenu.Trigger>
+
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content className={styles.methodMenuContent} align="start" sideOffset={6}>
+            <DropdownMenu.RadioGroup
+              value={method}
+              onValueChange={(v) => onMethodChange(v as HttpMethod)}
+            >
+              {METHODS.map((m) => (
+                <DropdownMenu.RadioItem key={m} value={m} className={styles.methodMenuItem}>
+                  <MethodBadge method={m} />
+                  <DropdownMenu.ItemIndicator>
+                    <Check size={14} style={{ color: "var(--accent-text)" }} aria-hidden="true" />
+                  </DropdownMenu.ItemIndicator>
+                </DropdownMenu.RadioItem>
+              ))}
+            </DropdownMenu.RadioGroup>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+
+      <div className={styles.urlFieldWrap}>
+        <div
+          className={styles.urlBackdrop}
+          aria-hidden="true"
+          style={{ transform: `translateX(${-scrollLeft}px)` }}
+        >
+          {highlighted}
+        </div>
+        <input
+          type="text"
+          className={styles.urlInputOverlay}
+          aria-label="URL della chiamata"
+          spellCheck={false}
+          value={url}
+          onChange={(e) => onUrlChange(e.target.value)}
+          onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
+        />
+      </div>
+    </div>
+  );
+}
+
 /* Custom Radix Dropdown for Postman Environment (Variabili d'ambiente) */
 export function PostmanEnvDropdown({ ctrl }: { ctrl: CallsPrototypeController }) {
   const active = ctrl.selectedEnv;
