@@ -6,7 +6,7 @@
 
 import type { ConnectionSnapshot, Theme } from "../../web/src/state/types";
 
-export type ProtoVariantId = "a" | "b" | "c";
+export type ProtoVariantId = "a" | "b" | "c" | "d";
 
 export type ProtoScenarioId =
   | "otp2"

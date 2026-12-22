@@ -11,7 +11,7 @@ import type {
   ProtoVariantId,
 } from "./types";
 
-const VALID_VARIANTS = new Set<ProtoVariantId>(["a", "b", "c"]);
+const VALID_VARIANTS = new Set<ProtoVariantId>(["a", "b", "c", "d"]);
 const VALID_SCENARIOS = new Set<ProtoScenarioId>([
   "otp2",
   "morning",

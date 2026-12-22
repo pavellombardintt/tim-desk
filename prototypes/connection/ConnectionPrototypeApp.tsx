@@ -9,6 +9,7 @@ import { useConnectionProto } from "./useConnectionProto";
 import { VariantA } from "./VariantA";
 import { VariantB } from "./VariantB";
 import { VariantC } from "./VariantC";
+import { VariantD } from "./VariantD";
 
 const SAMPLE_TRANSACTION: TransactionUnderReview = {
   id: "tx-94f2a8c1-7d3e-4b90-811e-6c20b14fa3d9",
@@ -40,6 +41,7 @@ export function ConnectionPrototypeApp() {
       {controller.variant === "a" ? <VariantA controller={controller} /> : null}
       {controller.variant === "b" ? <VariantB controller={controller} /> : null}
       {controller.variant === "c" ? <VariantC controller={controller} /> : null}
+      {controller.variant === "d" ? <VariantD controller={controller} /> : null}
     </div>
   );
 

@@ -19,6 +19,11 @@ export const VARIANT_META: Record<
     name: "C · Cruscotto + Log",
     subtitle: "Tabella compatta + corsie copiabili + Log dei programmi affiancato",
   },
+  d: {
+    key: "d",
+    name: "D · Sintesi",
+    subtitle: "Percorso verticale, nessun doppione in alto, Scollega tutto in basso, corsie copiabili e Log ad accordion",
+  },
 };
 
 export const SCENARIO_LIST: { id: ProtoScenarioId; label: string }[] = [
