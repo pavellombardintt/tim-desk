@@ -1,3 +1,5 @@
+from tim_desk.messages import msg
+
 ORIGIN = "http://127.0.0.1:8479"
 POST = {"Origin": ORIGIN}
 
@@ -18,7 +20,7 @@ async def test_a_network_secret_set_from_the_page_shows_when_it_was_set_but_not_
     ]
     assert r.status_code == 200
     psk = _secret(after, "PSK_1_LIVELLO")
-    assert psk["purpose"] == "PSK del 1° livello"
+    assert psk["purpose"] == msg("secret_purpose.PSK_1_LIVELLO")
     assert psk["network"] is True
     assert psk["values"] == [
         {
@@ -58,9 +60,9 @@ async def test_a_secret_has_one_value_per_environment_and_the_eye_shows_each_wit
         ("collaudo", True, False),
         ("produzione", True, False),
     ]
-    assert [r["text"] for r in rows_before[-2:]] == [
-        "Segreto CLIENT_SECRET_MAILBOT impostato per collaudo",
-        "Segreto CLIENT_SECRET_MAILBOT impostato per produzione",
+    assert [r["message"] for r in rows_before[-2:]] == [
+        msg("secret_set_env", name="CLIENT_SECRET_MAILBOT", environment="collaudo"),
+        msg("secret_set_env", name="CLIENT_SECRET_MAILBOT", environment="produzione"),
     ]
 
 
@@ -87,10 +89,10 @@ async def test_cambia_replaces_a_value_and_cancella_leaves_a_mandatory_secret_da
         }
     ]  # fmt: skip
     assert gone.status_code == 404
-    assert [r["text"] for r in rows[-3:]] == [
-        "Segreto KIBANA_API_KEY impostato per collaudo",
-        "Segreto KIBANA_API_KEY cambiato per collaudo",
-        "Segreto KIBANA_API_KEY cancellato per collaudo",
+    assert [r["message"] for r in rows[-3:]] == [
+        msg("secret_set_env", name="KIBANA_API_KEY", environment="collaudo"),
+        msg("secret_changed_env", name="KIBANA_API_KEY", environment="collaudo"),
+        msg("secret_deleted_env", name="KIBANA_API_KEY", environment="collaudo"),
     ]
     assert "chiave-" not in str(rows)
 

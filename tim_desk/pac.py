@@ -6,6 +6,8 @@ import logging
 import httpx
 import pacparser
 
+from tim_desk.messages import msg
+
 DOWNLOAD_TIMEOUT = 20
 
 log = logging.getLogger("tim_desk.pac")
@@ -53,7 +55,7 @@ class CorporatePac:
                 r = await client.get(url)
                 r.raise_for_status()
         except httpx.HTTPError as e:
-            self._error = f"non scaricato da {url}: {e}"
+            self._error = msg("pac_download_failed", url=url, detail=str(e))
             return self._error
         # The corporate PAC is Latin-1.
         self._text, self._at, self._error = r.content.decode("latin-1"), self._clock.now(), None

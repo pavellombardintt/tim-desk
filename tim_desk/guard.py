@@ -22,6 +22,7 @@ from urllib.parse import parse_qs
 import httpx
 
 from tim_desk.configuration import environment_of, host_matches, host_rules, kibana_of
+from tim_desk.messages import msg
 
 ALLOW, CONFIRM, DENY = "allow", "confirm", "deny"
 # Names that lead to the PC or to the podman machine from inside the container.
@@ -43,9 +44,10 @@ _TRICKY_PATH = re.compile(r"(^|/)\.\.?(;[^/]*)?(/|$)|%2e|%2f|%3b|%5c|\\", re.IGN
 @dataclass(frozen=True)
 class Decision:
     decision: str
-    reason: str
+    reason: str  # plain English, for agent-lane answers
     rule: str
-    sentence: str = ""  # of a confirmation: what the agent wants, for the user
+    sentence: dict | None = None  # coded message for the user (Confirmations and Windows toast)
+    guard_message: dict | None = None  # coded message for the confirmation's details
 
 
 def own_hosts():
@@ -70,15 +72,16 @@ def decide(method, url, shared, own):
         u = None
     host = u.host.lower().rstrip(".") if u is not None else ""
     if host and _is_loopback_or_own(host, own):
-        return Decision(DENY, f"{host} è il PC o il container stesso: la corsia agente non ci va, su nessuna porta",
+        return Decision(DENY, f"{host} is this PC or the container itself: the agent lane never reaches it, on any port",
                         "loopback")  # fmt: skip
     if not host or u.scheme != "https":
-        return Decision(DENY, f"non è un URL https: {url}", "https")
+        return Decision(DENY, f"not an https URL: {url}", "https")
     if environment_of(host, shared) == "produzione":
         if kibana_of(host, shared) == "produzione":
             return _green_kibana(method, u)
-        doing = "leggere da" if method in _READS else "scrivere su"
-        return Decision(CONFIRM, f"produzione ({host})", "produzione", f"L'agente vuole {doing} produzione: {host}")
+        sentence = msg("confirm_produzione_read" if method in _READS else "confirm_produzione_write", host=host)
+        return Decision(CONFIRM, f"produzione ({host})", "produzione", sentence,
+                        msg("guard_detail_produzione", host=host))  # fmt: skip
     if kibana_of(host, shared) == "collaudo":
         return _kibana(method, u)
     path = _path(u)
@@ -86,12 +89,12 @@ def decide(method, url, shared, own):
     rules = [(p, prefix) for p, prefix in collaudo if host_matches(p, host)]
     if rules:
         if _TRICKY_PATH.search(path):
-            return Decision(DENY, f"percorso {path} non ammesso su {host}", "percorso")
+            return Decision(DENY, f"path {path} is not allowed on {host}", "path")
         for pattern, prefix in rules:
             if prefix is None or path.startswith(prefix):
                 return Decision(ALLOW, f"collaudo: {pattern}{prefix or ''}", "collaudo")
-        return Decision(DENY, f"percorso {path} non ammesso su {host}", "percorso")
-    return Decision(DENY, f"{host} non è un host di collaudo né di produzione della configurazione", "host sconosciuto")
+        return Decision(DENY, f"path {path} is not allowed on {host}", "path")
+    return Decision(DENY, f"{host} is neither a collaudo nor a produzione host in the configuration", "unknown_host")
 
 
 def _kibana(method, u):
@@ -101,21 +104,26 @@ def _kibana(method, u):
         es_path = (query.get("path") or [""])[0]
         last = es_path.split("?")[0].rstrip("/").rpartition("/")[2]
         if es_method in _READS or (es_method == "POST" and last in _ES_SEARCHES):
-            return Decision(ALLOW, f"lettura Elasticsearch {es_method} {es_path}", "kibana")
-        return Decision(CONFIRM, f"scrittura Elasticsearch: {es_method} {es_path}", "kibana",
-                        "L'agente vuole scrivere su Elasticsearch di collaudo, tramite Kibana")  # fmt: skip
+            return Decision(ALLOW, f"Elasticsearch read {es_method} {es_path}", "kibana")
+        return Decision(CONFIRM, f"Elasticsearch write: {es_method} {es_path}", "kibana",
+                        msg("confirm_es_collaudo_write"),
+                        msg("guard_detail_es_write", method=es_method, path=es_path))  # fmt: skip
     if method in _READS:
-        return Decision(ALLOW, "lettura Kibana", "kibana")
-    return Decision(CONFIRM, f"scrittura Kibana: {method} {u.path}", "kibana", "L'agente vuole scrivere su Kibana collaudo")
+        return Decision(ALLOW, "Kibana read", "kibana")
+    return Decision(CONFIRM, f"Kibana write: {method} {u.path}", "kibana",
+                    msg("confirm_kibana_collaudo_write"),
+                    msg("guard_detail_kibana_write", method=method, path=u.path))  # fmt: skip
 
 
 def _green_kibana(method, u):
     path = _path(u)
     if method in _DISCOVER_METHODS and _DISCOVER.fullmatch(path) and not _TRICKY_PATH.search(path):
-        return Decision(CONFIRM, f"lettura Kibana produzione (Discover): {method} {path}", "produzione",
-                        "L'agente vuole cercare nei log di produzione, su Kibana green")  # fmt: skip
-    return Decision(CONFIRM, f"scrittura Kibana produzione: {method} {path}", "produzione",
-                    "L'agente vuole scrivere su Kibana produzione")  # fmt: skip
+        return Decision(CONFIRM, f"produzione Kibana read (Discover): {method} {path}", "produzione",
+                        msg("confirm_kibana_produzione_read"),
+                        msg("guard_detail_kibana_produzione_read", method=method, path=path))  # fmt: skip
+    return Decision(CONFIRM, f"produzione Kibana write: {method} {path}", "produzione",
+                    msg("confirm_kibana_produzione_write"),
+                    msg("guard_detail_kibana_produzione_write", method=method, path=path))  # fmt: skip
 
 
 def _path(u):

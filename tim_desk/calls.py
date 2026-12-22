@@ -18,6 +18,7 @@ from tim_desk.configuration import environment_of
 from tim_desk.desk_secrets import SecretError
 from tim_desk.postman_files import FileError, call_of, request_of, run_collection
 from tim_desk.activity import CALLS, DESK
+from tim_desk.messages import msg
 
 REQUEST_TIMEOUT = 90_000  # ms, as the agent lane
 BODY_KEPT = 1024 * 1024
@@ -103,10 +104,6 @@ def _hide(data, hidden):
     return data
 
 
-def _seconds(s):
-    return f"{s:.1f} s".replace(".", ",")
-
-
 def _collection_variables(doc):
     return {
         v["key"]: "" if v.get("value") is None else str(v["value"])
@@ -141,11 +138,11 @@ class Calls:
 
     def save(self, collection_id, path, name, call):
         c = self._files.save(collection_id, path, name, call)
-        self._activity.add(DESK, f"Chiamata {name} salvata in {c.path.name}")
+        self._activity.add(DESK, msg("calls_saved", name=name, file=c.path.name))
 
     def import_file(self, name, doc):
         saved = self._files.import_file(name, doc)
-        self._activity.add(DESK, f"File Postman importato: {saved}")
+        self._activity.add(DESK, msg("calls_file_imported", file=saved))
         return saved
 
     # ---- the Postman environments' variables ----
@@ -164,7 +161,7 @@ class Calls:
             return {}, {}, set()
         doc = self._files.postman_environment(postman_environment)
         if doc is None:
-            raise FileError(f"Ambiente Postman {postman_environment} non trovato nelle cartelle")
+            raise FileError("calls_env_not_found", name=postman_environment)
         values = [v for v in doc["values"] if isinstance(v, dict) and v.get("key") and v.get("enabled", True)]
         initial = {v["key"]: "" if v.get("value") is None else str(v["value"]) for v in values}
         typed = {v["key"] for v in values if v.get("type") == "secret"}
@@ -194,7 +191,7 @@ class Calls:
         current = self._current()
         if current.pop(postman_environment, None) is not None:
             self._save_current(current)
-            self._activity.add(DESK, f"Chiamate: valori correnti di {postman_environment} azzerati")
+            self._activity.add(DESK, msg("calls_values_reset", name=postman_environment))
 
     def _desk_secret(self, variable):
         """The name of the Desk secret that fills `variable`, if one with a value exists."""
@@ -275,14 +272,23 @@ class Calls:
 
     def _record(self, entry):
         sent, response = entry["sent"] or {}, entry["response"] or {}
-        text = (f"{sent.get('method', entry['call'].get('method'))} {sent.get('url', '?')} · "
-                f"{response.get('status') or 'errore'} · {_seconds(entry['duration'])}")  # fmt: skip
-        if entry["transaction"]:
-            text += f" · transaction {entry['transaction']}"
-        if entry["error"]:
-            text += f" · {entry['error']}"
+        params = {
+            "method": sent.get("method", entry["call"].get("method")),
+            "url": sent.get("url", "?"),
+            "status": response.get("status") or msg("calls_sent_error_status"),
+            "duration": msg("fmt_seconds", seconds=entry["duration"]),
+        }
+        tx, error = entry["transaction"], entry["error"]
+        if tx and error:
+            message = msg("calls_sent_tx_error", **params, transaction=tx, error=error)
+        elif tx:
+            message = msg("calls_sent_tx", **params, transaction=tx)
+        elif error:
+            message = msg("calls_sent_error", **params, error=error)
+        else:
+            message = msg("calls_sent", **params)
         self._activity.add(
-            CALLS, text, call=entry["id"], status=response.get("status"),
+            CALLS, message, call=entry["id"], status=response.get("status"),
             postman_environment=entry["postman_environment"], destination=entry["destination"],
             transaction=entry["transaction"],
         )  # fmt: skip

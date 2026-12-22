@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 from test_agent_lane import POST, _answer, _connect, _secret, desk_config  # noqa: F401
+from tim_desk.messages import msg
 
 GREEN = "https://ordini.prod.example.test/cbe/wf/ordini?linea=1"
 
@@ -33,7 +34,7 @@ async def test_a_held_request_stays_open_in_confirmations_and_passes_as_confirme
         r = await asyncio.wait_for(request, 5)
         resolved = await _next(stream, "resolved")
 
-    assert pending["sentence"] == "L'agente vuole leggere da produzione: ordini.prod.example.test"
+    assert pending["sentence"] == msg("confirm_produzione_read", host="ordini.prod.example.test")
     assert pending["technical"] == f"GET {GREEN}"
     assert pending["expires_at"] - pending["asked_at"] == 120
     assert [c["id"] for c in listed["pending"]] == [pending["id"]]
@@ -63,7 +64,7 @@ async def test_no_refuses_the_request_and_nothing_leaves(desk):
         r = await asyncio.wait_for(request, 5)
 
     assert (r.status_code, r.headers["x-desk-verdict"]) == (403, "refused")
-    assert r.json() == {"verdict": "refused", "reason": "produzione (ordini.prod.example.test): l'utente ha risposto No"}
+    assert r.json() == {"verdict": "refused", "reason": "produzione (ordini.prod.example.test): the user answered No"}
     assert seen == []
 
 
@@ -84,7 +85,7 @@ async def test_two_minutes_without_an_answer_expire_the_request(desk):
 
     assert still_open
     assert (r.status_code, r.headers["x-desk-verdict"]) == (403, "expired")
-    assert r.json()["reason"] == "produzione (ordini.prod.example.test): nessuna risposta dell'utente in 2 minuti"
+    assert r.json()["reason"] == "produzione (ordini.prod.example.test): no answer from the user within 2 minutes"
     assert (resolved["closed"], resolved["closed_at"]) == ("expired", pending["expires_at"])
     assert seen == []
 
@@ -103,7 +104,7 @@ async def test_a_confirmation_already_closed_says_so_and_cannot_be_answered_agai
         unknown = await browser.get("/api/confirmations/999")
 
     assert late.status_code == 409
-    assert late.json()["error"] == "Questa conferma è già chiusa"
+    assert late.json()["error"] == msg("confirmation_already_closed")
     assert late.json()["confirmation"]["closed"] == "expired"
     assert opened.json()["confirmation"]["closed"] == "expired"
     assert unknown.status_code == 404
@@ -129,7 +130,7 @@ async def test_a_decided_confirmation_keeps_the_masked_request_and_what_the_agen
     details = pending["request"]
     headers = {k.lower(): v for k, v in details["headers"]}
     assert (details["method"], details["url"], details["caller"]) == ("POST", GREEN, "tim-access/http.ps1")
-    assert (details["rule"], details["guard"]) == ("produzione", "produzione (ordini.prod.example.test)")
+    assert (details["rule"], details["guard"]) == ("produzione", msg("guard_detail_produzione", host="ordini.prod.example.test"))
     assert headers["authorization"] == "Bearer ***"
     assert headers["x-eco"] == "{{secret:CLIENT_SECRET_MAILBOT}}"
     assert details["body"] == (
@@ -160,7 +161,7 @@ async def test_a_yes_given_while_the_level_is_down_ends_offline(desk):
         settled = await _next(stream, "settled")
 
     assert (r.status_code, r.headers["x-desk-verdict"]) == (403, "offline")
-    assert r.json()["reason"] == "1° livello giù: chiedi all'utente di ricollegarsi"
+    assert r.json()["reason"] == "1st level down: ask the user to reconnect"
     assert (settled["closed"], settled["result"]["verdict"]) == ("confirmed", "offline")
     assert seen == []
 
@@ -172,39 +173,41 @@ KIBANA_EVO = "https://kibana-coll.intranet.example.test"
 @pytest.mark.parametrize(
     ("method", "url", "sentence", "guard"),
     [
-        ("GET", GREEN, "L'agente vuole leggere da produzione: ordini.prod.example.test",
-         "produzione (ordini.prod.example.test)"),
-        ("POST", GREEN, "L'agente vuole scrivere su produzione: ordini.prod.example.test",
-         "produzione (ordini.prod.example.test)"),
-        ("POST", f"{KIBANA_GREEN}/internal/search/es", "L'agente vuole cercare nei log di produzione, su Kibana green",
-         "lettura Kibana produzione (Discover): POST /internal/search/es"),
-        ("POST", f"{KIBANA_GREEN}/s/flybu/internal/bsearch", "L'agente vuole cercare nei log di produzione, su Kibana green",
-         "lettura Kibana produzione (Discover): POST /s/flybu/internal/bsearch"),
+        ("GET", GREEN, msg("confirm_produzione_read", host="ordini.prod.example.test"),
+         msg("guard_detail_produzione", host="ordini.prod.example.test")),
+        ("POST", GREEN, msg("confirm_produzione_write", host="ordini.prod.example.test"),
+         msg("guard_detail_produzione", host="ordini.prod.example.test")),
+        ("POST", f"{KIBANA_GREEN}/internal/search/es", msg("confirm_kibana_produzione_read"),
+         msg("guard_detail_kibana_produzione_read", method="POST", path="/internal/search/es")),
+        ("POST", f"{KIBANA_GREEN}/s/flybu/internal/bsearch", msg("confirm_kibana_produzione_read"),
+         msg("guard_detail_kibana_produzione_read", method="POST", path="/s/flybu/internal/bsearch")),
         ("GET", f"{KIBANA_GREEN}/internal/data_views/_fields_for_wildcard?pattern=fly*",
-         "L'agente vuole cercare nei log di produzione, su Kibana green",
-         "lettura Kibana produzione (Discover): GET /internal/data_views/_fields_for_wildcard"),
+         msg("confirm_kibana_produzione_read"),
+         msg("guard_detail_kibana_produzione_read", method="GET", path="/internal/data_views/_fields_for_wildcard")),
         ("GET", f"{KIBANA_GREEN}/internal/index-pattern-management/resolve_index/fly*",
-         "L'agente vuole cercare nei log di produzione, su Kibana green",
-         "lettura Kibana produzione (Discover): GET /internal/index-pattern-management/resolve_index/fly*"),
-        ("GET", f"{KIBANA_GREEN}/api/status", "L'agente vuole scrivere su Kibana produzione",
-         "scrittura Kibana produzione: GET /api/status"),
+         msg("confirm_kibana_produzione_read"),
+         msg("guard_detail_kibana_produzione_read", method="GET", path="/internal/index-pattern-management/resolve_index/fly*")),
+        ("GET", f"{KIBANA_GREEN}/api/status", msg("confirm_kibana_produzione_write"),
+         msg("guard_detail_kibana_produzione_write", method="GET", path="/api/status")),
         ("POST", f"{KIBANA_GREEN}/api/console/proxy?path=fly%2F_search&method=POST",
-         "L'agente vuole scrivere su Kibana produzione", "scrittura Kibana produzione: POST /api/console/proxy"),
-        ("DELETE", f"{KIBANA_GREEN}/internal/search/ese/abc", "L'agente vuole scrivere su Kibana produzione",
-         "scrittura Kibana produzione: DELETE /internal/search/ese/abc"),
+         msg("confirm_kibana_produzione_write"),
+         msg("guard_detail_kibana_produzione_write", method="POST", path="/api/console/proxy")),
+        ("DELETE", f"{KIBANA_GREEN}/internal/search/ese/abc", msg("confirm_kibana_produzione_write"),
+         msg("guard_detail_kibana_produzione_write", method="DELETE", path="/internal/search/ese/abc")),
         ("POST", f"{KIBANA_GREEN}/internal/search/es/..%2f..%2f..%2fapi%2fsaved_objects",
-         "L'agente vuole scrivere su Kibana produzione",
-         "scrittura Kibana produzione: POST /internal/search/es/..%2f..%2f..%2fapi%2fsaved_objects"),
-        ("POST", f"{KIBANA_EVO}/api/saved_objects/search", "L'agente vuole scrivere su Kibana collaudo",
-         "scrittura Kibana: POST /api/saved_objects/search"),
+         msg("confirm_kibana_produzione_write"),
+         msg("guard_detail_kibana_produzione_write", method="POST", path="/internal/search/es/..%2f..%2f..%2fapi%2fsaved_objects")),
+        ("POST", f"{KIBANA_EVO}/api/saved_objects/search", msg("confirm_kibana_collaudo_write"),
+         msg("guard_detail_kibana_write", method="POST", path="/api/saved_objects/search")),
         ("POST", f"{KIBANA_EVO}/api/console/proxy?path=fly%2F_doc&method=PUT",
-         "L'agente vuole scrivere su Elasticsearch di collaudo, tramite Kibana", "scrittura Elasticsearch: PUT fly/_doc"),
+         msg("confirm_es_collaudo_write"),
+         msg("guard_detail_es_write", method="PUT", path="fly/_doc")),
         ("POST", f"{KIBANA_EVO}/api/console/proxy?path=fly%2F_doc%3Frouting%3D%2F_search&method=POST",
-         "L'agente vuole scrivere su Elasticsearch di collaudo, tramite Kibana",
-         "scrittura Elasticsearch: POST fly/_doc?routing=/_search"),
+         msg("confirm_es_collaudo_write"),
+         msg("guard_detail_es_write", method="POST", path="fly/_doc?routing=/_search")),
         ("POST", f"{KIBANA_EVO}/api/console/proxy?path=fly%2F_delete_by_query%3Fx%3D%2F_search&method=POST",
-         "L'agente vuole scrivere su Elasticsearch di collaudo, tramite Kibana",
-         "scrittura Elasticsearch: POST fly/_delete_by_query?x=/_search"),
+         msg("confirm_es_collaudo_write"),
+         msg("guard_detail_es_write", method="POST", path="fly/_delete_by_query?x=/_search")),
     ],
 )  # fmt: skip
 async def test_the_guard_holds_evo_kibana_writes_and_every_produzione_request(desk, method, url, sentence, guard):
@@ -280,11 +283,11 @@ async def test_the_notifier_hears_a_pending_confirmation_and_its_resolution(desk
 
     assert notifier.status == 200
     assert pending == ("pending", {
-        "id": pending[1]["id"], "sentence": "L'agente vuole leggere da produzione: ordini.prod.example.test",
+        "id": pending[1]["id"], "sentence": msg("confirm_produzione_read", host="ordini.prod.example.test"),
         "technical": f"GET {GREEN}", "expires_in": 120, "closed": None,
     })  # fmt: skip
     assert resolved == ("resolved", {
-        "id": pending[1]["id"], "sentence": "L'agente vuole leggere da produzione: ordini.prod.example.test",
+        "id": pending[1]["id"], "sentence": msg("confirm_produzione_read", host="ordini.prod.example.test"),
         "technical": f"GET {GREEN}", "expires_in": 90, "closed": "confirmed",
     })  # fmt: skip
 

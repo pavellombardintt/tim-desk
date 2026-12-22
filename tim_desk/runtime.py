@@ -6,6 +6,8 @@ import json
 import logging
 import os
 
+from tim_desk.messages import msg
+
 RUNNER = os.environ.get("TIM_DESK_CALLS_RUNNER", "/opt/desk/calls/run.js")
 # Beyond the request's own timeout: node's start and the scripts.
 GRACE = 40
@@ -31,13 +33,13 @@ class PostmanRuntime:
                 stderr=asyncio.subprocess.PIPE,
             )  # fmt: skip
         except OSError as e:
-            return _failed(f"postman-runtime non parte: {e}")
+            return _failed(msg("runtime_not_started", detail=str(e)))
         try:
             out, err = await asyncio.wait_for(proc.communicate(json.dumps(job).encode()), timeout / 1000 + GRACE)
         except TimeoutError:
             proc.kill()
             await proc.wait()
-            return _failed(f"postman-runtime non ha finito in {timeout // 1000 + GRACE} s")
+            return _failed(msg("runtime_timeout", seconds=timeout // 1000 + GRACE))
         except asyncio.CancelledError:
             proc.kill()
             raise
@@ -46,4 +48,4 @@ class PostmanRuntime:
         except ValueError:
             tail = err.decode(errors="replace").strip()[-500:]
             log.warning("postman-runtime gave no result", extra={"pino": {"exitCode": proc.returncode, "stderr": tail}})
-            return _failed(f"postman-runtime è uscito con {proc.returncode}: {tail or 'nessun risultato'}")
+            return _failed(msg("runtime_exited", code=proc.returncode, detail=tail or msg("runtime_no_result")))

@@ -1,14 +1,17 @@
-LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard"
+from tim_desk.messages import msg
+
+LOCKED = msg("page_locked")
 ORIGIN = "http://127.0.0.1:8479"
 REGENERATE = "/api/page-key/regenerate"
 
 
 async def test_without_the_cookie_the_page_says_only_to_open_it_from_the_start_menu(desk):
     async with desk.new_browser() as browser:
-        r = await browser.get("/")
+        r = await browser.get("/", headers={"Accept-Language": "it-IT"})
 
     assert r.status_code == 401
-    assert r.text == LOCKED
+    assert 'data-code="page_locked"' in r.text
+    assert "Apri TIM Desk" in r.text
 
 
 async def test_the_one_time_link_unlocks_the_page_with_an_httponly_strict_cookie(desk):
@@ -37,7 +40,7 @@ async def test_the_one_time_link_works_only_once(desk):
 
     assert r.status_code == 401
     assert "set-cookie" not in r.headers
-    assert page.text == LOCKED
+    assert 'data-code="page_locked"' in page.text
 
 
 async def test_the_one_time_link_expires_after_60_seconds(desk):
@@ -48,7 +51,7 @@ async def test_the_one_time_link_expires_after_60_seconds(desk):
         r = await desk.open_link(browser, url)
 
     assert r.status_code == 401
-    assert r.text == LOCKED
+    assert 'data-code="page_locked"' in r.text
 
 
 async def test_no_one_time_link_without_the_page_key(desk):
@@ -57,7 +60,7 @@ async def test_no_one_time_link_without_the_page_key(desk):
 
     assert r.status_code == 401
     assert bare.status_code == 401
-    assert r.text == LOCKED
+    assert r.json() == {"error": LOCKED}
 
 
 async def test_a_post_without_the_cookie_is_403(desk):
@@ -66,7 +69,7 @@ async def test_a_post_without_the_cookie_is_403(desk):
         login = await browser.post("/login", headers={"Origin": ORIGIN})
 
     assert r.status_code == 403
-    assert r.text == LOCKED
+    assert r.json() == {"error": LOCKED}
     assert login.status_code == 403
 
 
@@ -77,6 +80,7 @@ async def test_a_post_without_the_page_origin_is_403_even_with_the_cookie(desk):
         still_in = await browser.get("/")
 
     assert missing.status_code == 403
+    assert missing.json() == {"error": msg("origin_not_allowed")}
     assert other_port.status_code == 403
     assert still_in.status_code == 200
 
@@ -94,7 +98,7 @@ async def test_regenerate_cuts_off_the_other_browsers_and_the_old_key(desk):
 
     assert r.status_code == 200
     assert other_page.status_code == 401
-    assert other_page.text == LOCKED
+    assert 'data-code="page_locked"' in other_page.text
     assert presser_page.status_code == 200
     assert old_key_link.status_code == 401
     assert late_open.status_code == 401

@@ -12,19 +12,20 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from tim_desk.configuration import ENVIRONMENTS, FIELDS, ConfigError
+from tim_desk.configuration import ENVIRONMENTS, FIELDS, FIELDS_BY_PATH, ConfigError
 from tim_desk.confirmations import Closed
 from tim_desk.connection import Busy, StepError
-from tim_desk.desk_secrets import SecretError, per_environment
-from tim_desk.host_clients import NO_HELPER, HostError
+from tim_desk.desk_secrets import SecretError, secret_activity_message
+from tim_desk.host_clients import NO_HELPER, HostError, HostInputError
+from tim_desk.messages import catalog, catalog_json, msg
 from tim_desk.postman_files import Changed, FileError
 from tim_desk.activity import DESK
 from tim_desk.transaction_path import TransactionError
 
-LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard"
-ALREADY_CLOSED = "Questa conferma è già chiusa"
-NO_CONFIRMATION = "Il Desk non conosce questa conferma: è di prima di un riavvio, o non c'è mai stata"
-NO_CALL = "Questa chiamata non è più nella cronologia: le chiamate restano 30 giorni"
+LOCKED = msg("page_locked")
+ALREADY_CLOSED = msg("confirmation_already_closed")
+NO_CONFIRMATION = msg("confirmation_unknown")
+NO_CALL = msg("calls_not_in_history")
 COOKIE = "tim-desk-page"
 COOKIE_MAX_AGE = 400 * 24 * 3600  # the longest a browser keeps a cookie: in practice, until Regenerate
 LINK_TTL = 60
@@ -40,12 +41,28 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # started on another site (a link clicked elsewhere).
 _ENTER = """<!doctype html><meta charset="utf-8"><title>TIM Desk</title>
 <script>location.replace("/{route}")</script>"""
+# Shown when a browser opens `/` or `/login` without the page key: picks Italian if the browser speaks Italian, else
+# English, from the single message catalogue.
+_LOCKED_HTML = """<!doctype html><meta charset="utf-8"><title>TIM Desk</title>
+<p id="m" data-code="page_locked">{fallback}</p>
+<script>const t={texts};const l=((navigator.languages&&navigator.languages[0])||navigator.language||"").toLowerCase().startsWith("it")?"it":"en";document.getElementById("m").textContent=t[l];</script>"""
 # Where a one-time link may lead: a section of the page, with the id of what to show (a toast: #/conferme/<id>).
 ROUTE = re.compile(r"[a-z]+(/\d+)?")
 
 
-def _locked(status):
-    return PlainTextResponse(LOCKED, status_code=status)
+def _prefers_italian(request):
+    header = (request.headers.get("accept-language") or "").strip().lower()
+    return header.startswith("it")
+
+
+def _locked(status, request=None):
+    path = request.url.path if request is not None else "/api/"
+    if request is not None and not path.startswith(("/api/", HOST_PATHS, "/login/link")):
+        texts = {lang: catalog()[lang]["page_locked"] for lang in ("it", "en")}
+        fallback = texts["it" if _prefers_italian(request) else "en"]
+        html = _LOCKED_HTML.format(fallback=fallback, texts=json.dumps(texts, ensure_ascii=False))
+        return HTMLResponse(html, status_code=status)
+    return JSONResponse({"error": LOCKED}, status_code=status)
 
 
 def _sse(event, data):
@@ -82,7 +99,9 @@ def create_page(
     host_clients, calls, under_review, transaction_paths, clock, origin,
 ):
     links = _OneTimeLinks(clock)
-    page_html = resources.files("tim_desk").joinpath("static/index.html").read_text(encoding="utf-8")
+    page_html = resources.files("tim_desk").joinpath("static/index.html").read_text(encoding="utf-8").replace(
+        "__TIM_DESK_MESSAGES__", catalog_json().replace("</", "<\\/")
+    )
 
     async def healthz(request):
         # Up as soon as the server is: the tool-dashboard reads "the Desk is running", whatever the levels.
@@ -91,17 +110,17 @@ def create_page(
     async def new_one_time_link(request):
         # Asked by the Desk's own processes on the host (wrapper, shortcut, a toast's click), which hold the page key.
         if not _bearer_matches(request, page_key):
-            return _locked(401)
+            return _locked(401, request)
         to = request.query_params.get("to", "")
         if to and not ROUTE.fullmatch(to):
-            return JSONResponse({"error": f"Non è una sezione della pagina: {to}"}, status_code=400)
+            return JSONResponse({"error": msg("page_unknown_section", section=to)}, status_code=400)
         return JSONResponse({"url": f"{origin}/login?code={links.new(f'#/{to}' if to else '')}"})
 
     async def open_one_time_link(request):
         route = links.use(request.query_params.get("code", ""))
         if route is None:
-            return _locked(401)
-        activity.add(DESK, "Pagina aperta con un link monouso")
+            return _locked(401, request)
+        activity.add(DESK, msg("page_opened_one_time_link"))
         response = HTMLResponse(_ENTER.format(route=route))
         _set_cookie(response, page_key)
         return response
@@ -112,7 +131,7 @@ def create_page(
     async def regenerate(request):
         page_key.regenerate()
         links.forget_all()
-        activity.add(DESK, "Chiave della pagina rigenerata: gli altri browser hanno perso l'accesso")
+        activity.add(DESK, msg("page_key_regenerated"))
         # The browser that pressed Regenerate stays in; every other one is out.
         response = JSONResponse({"ok": True})
         _set_cookie(response, page_key)
@@ -131,9 +150,9 @@ def create_page(
             try:
                 error = await action(request.path_params, body)
             except StepError as e:
-                return JSONResponse({"error": str(e)}, status_code=400)
+                return JSONResponse({"error": e.message}, status_code=400)
             except Busy as e:
-                return JSONResponse({"error": str(e)}, status_code=409)
+                return JSONResponse({"error": e.message}, status_code=409)
             # A failed check or a rejection is not a refused request: the step shows it and stays.
             return JSONResponse({**guided_setup.status(), "error": error})
 
@@ -147,7 +166,7 @@ def create_page(
 
     async def config_read(request):
         fields = [
-            {"path": ".".join(f.path), "group": f.group, "label": f.label, "kind": f.kind, "mandatory": f.mandatory}
+            {"path": f.dotted, "group": f.group, "kind": f.kind, "mandatory": f.mandatory}
             for f in FIELDS
         ]
         return JSONResponse({**configuration.read(), "fields": fields})
@@ -157,9 +176,9 @@ def create_page(
         try:
             changed = configuration.change({k: body[k] for k in ("shared", "personal") if k in body})
         except ConfigError as e:
-            return JSONResponse({"error": str(e)}, status_code=400)
+            return JSONResponse({"error": e.message}, status_code=400)
         if changed:
-            activity.add(DESK, "Configurazione cambiata: " + ", ".join(changed))
+            activity.add(DESK, msg("config_changed", fields=[FIELDS_BY_PATH[p].message for p in changed]))
         return JSONResponse({"ok": True, "changed": changed})
 
     async def config_export(request):
@@ -171,12 +190,12 @@ def create_page(
     async def config_import(request):
         body = await _json(request)
         if not isinstance(body.get("shared"), dict):
-            return JSONResponse({"error": "Non è una configurazione condivisa esportata da TIM Desk"}, status_code=400)
+            return JSONResponse({"error": msg("config_not_shared_export")}, status_code=400)
         try:
             configuration.change({"shared": body["shared"]}, part="shared")
         except ConfigError as e:
-            return JSONResponse({"error": str(e)}, status_code=400)
-        activity.add(DESK, "Configurazione condivisa importata")
+            return JSONResponse({"error": e.message}, status_code=400)
+        activity.add(DESK, msg("config_shared_imported"))
         return JSONResponse({"ok": True})
 
     async def secret_set(request):
@@ -186,8 +205,8 @@ def create_page(
         try:
             action = desk_secrets.set(name, environment, body.get("value"), body.get("purpose"))
         except SecretError as e:
-            return JSONResponse({"error": str(e)}, status_code=400)
-        activity.add(DESK, f"Segreto {name} {action}{per_environment(environment)}")
+            return JSONResponse({"error": e.message}, status_code=400)
+        activity.add(DESK, secret_activity_message(action, name, environment))
         return JSONResponse({"ok": True})
 
     async def secret_delete(request):
@@ -195,8 +214,8 @@ def create_page(
         try:
             desk_secrets.delete(name, environment)
         except SecretError as e:
-            return JSONResponse({"error": str(e)}, status_code=404)
-        activity.add(DESK, f"Segreto {name} cancellato{per_environment(environment)}")
+            return JSONResponse({"error": e.message}, status_code=404)
+        activity.add(DESK, secret_activity_message("deleted", name, environment))
         return JSONResponse({"ok": True})
 
     async def secret_reveal(request):
@@ -205,7 +224,7 @@ def create_page(
         try:
             value = desk_secrets.reveal(request.path_params["name"], body.get("environment"))
         except SecretError as e:
-            return JSONResponse({"error": str(e)}, status_code=404)
+            return JSONResponse({"error": e.message}, status_code=404)
         return JSONResponse({"value": value}, headers={"Cache-Control": "no-store"})
 
     async def connection_read(request):
@@ -228,7 +247,7 @@ def create_page(
         # Yes or No, from the Confirmations section only: the page shows the buttons nowhere else.
         answer = (await _json(request)).get("answer")
         if answer not in ("yes", "no"):
-            return JSONResponse({"error": 'La risposta è "yes" o "no"'}, status_code=400)
+            return JSONResponse({"error": msg("confirmation_invalid_answer")}, status_code=400)
         try:
             c = confirmations.answer(request.path_params["id"], answer == "yes")
         except KeyError:
@@ -243,17 +262,17 @@ def create_page(
         try:
             result = await host_clients.run("list")
         except HostError as e:
-            return JSONResponse({"error": str(e)}, status_code=503)
+            return JSONResponse({"error": e.message}, status_code=503)
         return JSONResponse({"helper": True, "clients": result["clients"]})
 
     async def clients_action(request):
         body = await _json(request)
         try:
             result = await host_clients.run(request.path_params["action"], body.get("clients") or [])
-        except ValueError as e:
-            return JSONResponse({"error": str(e)}, status_code=400)
+        except HostInputError as e:
+            return JSONResponse({"error": e.message}, status_code=400)
         except HostError as e:
-            return JSONResponse({"error": str(e)}, status_code=503)
+            return JSONResponse({"error": e.message}, status_code=503)
         return JSONResponse(result)
 
     async def host_work(request):
@@ -272,14 +291,11 @@ def create_page(
             try:
                 result = await action(request, body)
             except Changed:
-                return JSONResponse(
-                    {"error": "La collection è cambiata sul disco: riapri la chiamata e rifai le modifiche"},
-                    status_code=409,
-                )  # fmt: skip
+                return JSONResponse({"error": msg("calls_collection_changed")}, status_code=409)
             except KeyError:
                 return JSONResponse({"error": NO_CALL}, status_code=404)
             except FileError as e:
-                return JSONResponse({"error": str(e)}, status_code=400)
+                return JSONResponse({"error": e.message}, status_code=400)
             return result if isinstance(result, Response) else JSONResponse(result)
 
         return endpoint
@@ -292,16 +308,16 @@ def create_page(
 
     async def calls_save(request, body):
         if not isinstance(body.get("call"), dict) or not isinstance(body.get("name"), str):
-            raise FileError("Servono il nome della chiamata e la chiamata")
+            raise FileError("calls_missing_name_and_call")
         calls.save(request.path_params["collection"], request.path_params["path"], body["name"], body["call"])
         return {"ok": True}
 
     async def calls_import(request, body):
-        return {"ok": True, "file": calls.import_file(body.get("name") or "importato.json", body.get("doc"))}
+        return {"ok": True, "file": calls.import_file(body.get("name") or "imported.json", body.get("doc"))}
 
     def _call_of(body):
         if not isinstance(body.get("call"), dict):
-            raise FileError("Manca la chiamata")
+            raise FileError("calls_missing_call")
         collection, path = body.get("collection"), str(body.get("path") or "")
         return collection, path, body.get("postman_environment") or None, body["call"]
 
@@ -331,7 +347,7 @@ def create_page(
 
     async def calls_variable_set(request, body):
         if not isinstance(body.get("value"), str):
-            raise FileError("Manca il valore")
+            raise FileError("calls_missing_value")
         calls.set_current(request.path_params["name"], request.path_params["key"], body["value"])
         return {"ok": True}
 
@@ -349,7 +365,7 @@ def create_page(
             try:
                 return JSONResponse(await action(request.query_params))
             except TransactionError as e:
-                return JSONResponse({"error": str(e)}, status_code=e.status)
+                return JSONResponse({"error": e.message}, status_code=e.status)
 
         return endpoint
 
@@ -368,7 +384,7 @@ def create_page(
         tx, environment, at = str(body.get("id") or "").strip(), body.get("environment"), body.get("at")
         known_time = at is None or (isinstance(at, int | float) and not isinstance(at, bool) and math.isfinite(at))
         if not tx or environment not in ENVIRONMENTS or not known_time:
-            return JSONResponse({"error": "Servono il transaction id, l'ambiente e, se nota, l'ora"}, status_code=400)
+            return JSONResponse({"error": msg("tx_missing_fields")}, status_code=400)
         under_review.set(tx, environment=environment, at=at)
         return JSONResponse({"transaction": under_review.get()})
 
@@ -378,9 +394,9 @@ def create_page(
             try:
                 await action(body)
             except StepError as e:
-                return JSONResponse({"error": str(e)}, status_code=400)
+                return JSONResponse({"error": e.message}, status_code=400)
             except Busy as e:
-                return JSONResponse({"error": str(e)}, status_code=409)
+                return JSONResponse({"error": e.message}, status_code=409)
             return JSONResponse(connection.snapshot())
 
         return endpoint
@@ -539,14 +555,14 @@ class _BehindPageKey:
         changes = request.method not in SAFE_METHODS
         if scope["path"].startswith(HOST_PATHS):
             if not _bearer_matches(request, self.page_key):
-                return await _locked(401)(scope, receive, send)
+                return await _locked(401, request)(scope, receive, send)
             return await self.app(scope, receive, send)
         if scope["path"] in OPEN_PATHS and not changes:
             return await self.app(scope, receive, send)
         cookie = request.cookies.get(COOKIE)
         if cookie is None or not self.page_key.cookie_matches(cookie):
-            return await _locked(403 if changes else 401)(scope, receive, send)
+            return await _locked(403 if changes else 401, request)(scope, receive, send)
         if changes and request.headers.get("origin") != self.origin:
             # The cookie alone is not enough: another page on 127.0.0.1 (any port is the same site) could send it.
-            return await PlainTextResponse("Origine non ammessa", status_code=403)(scope, receive, send)
+            return await JSONResponse({"error": msg("origin_not_allowed")}, status_code=403)(scope, receive, send)
         return await self.app(scope, receive, send)

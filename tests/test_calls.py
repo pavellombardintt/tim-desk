@@ -2,6 +2,8 @@ import json
 
 import pytest
 
+from tim_desk.messages import msg
+
 POST = {"Origin": "http://127.0.0.1:8479"}
 SHARED = {
     "environments": {
@@ -272,7 +274,14 @@ async def test_each_send_is_an_activity_row_that_links_to_its_call_history_entry
         entry = (await browser.get(f"/api/calls/history/{row['call']}")).json()
 
     assert row["kind"] == "call"
-    assert row["text"] == "POST http://svc-evo.example.test/token · 404 · 0,1 s · transaction TID-REGISTRO"
+    assert row["message"] == msg(
+        "calls_sent_tx",
+        method="POST",
+        url="http://svc-evo.example.test/token",
+        status=404,
+        duration=msg("fmt_seconds", seconds=0.12),
+        transaction="TID-REGISTRO",
+    )
     assert row["status"] == 404
     assert row["postman_environment"] == "EVO"
     assert row["destination"] == "collaudo"
@@ -347,7 +356,7 @@ async def test_the_call_history_keeps_a_send_30_days(desk, postman):
     assert day_29 == [2, 1]
     assert day_31 == [2]
     assert gone.status_code == 404
-    assert gone.json() == {"error": "Questa chiamata non è più nella cronologia: le chiamate restano 30 giorni"}
+    assert gone.json() == {"error": msg("calls_not_in_history")}
 
 
 async def test_the_call_history_keeps_a_response_body_up_to_1_mb(desk, postman):
@@ -371,7 +380,14 @@ async def test_a_call_that_does_not_leave_is_kept_with_the_runtimes_error(desk, 
     assert sent["response"] is None
     assert sent["error"] == "script: ReferenceError: foo is not defined"
     assert [e["id"] for e in errors] == [sent["id"]]
-    assert row["text"].endswith("· errore · 0,0 s · script: ReferenceError: foo is not defined")
+    assert row["message"] == msg(
+        "calls_sent_error",
+        method="GET",
+        url="http://svc-evo.example.test/ordini?linea=1",
+        status=msg("calls_sent_error_status"),
+        duration=msg("fmt_seconds", seconds=0.0),
+        error="script: ReferenceError: foo is not defined",
+    )
 
 
 async def test_an_edited_call_is_saved_back_into_its_own_file_leaving_the_rest_as_it_was(desk, postman):
@@ -397,7 +413,7 @@ async def test_an_edited_call_is_saved_back_into_its_own_file_leaving_the_rest_a
     assert saved == expected
     assert path.read_text().startswith('{\n  "info": {\n    "_postman_id"')
     assert again["url"] == "{{orders URL}}/ordini?linea=2&stato=aperto"
-    assert row["text"] == "Chiamata Ordini salvata in Wonderful.postman_collection.json"
+    assert row["message"] == msg("calls_saved", name="Ordini", file="Wonderful.postman_collection.json")
 
 
 async def test_a_change_on_disk_shows_at_once_and_a_save_over_a_moved_call_is_refused(desk, postman):

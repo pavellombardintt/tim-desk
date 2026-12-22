@@ -10,15 +10,17 @@ import asyncio
 import itertools
 from collections import deque
 
+from tim_desk.messages import CodedError
+
 WAIT = 120
 # How a confirmation closed: the verdicts the agent gets, and withdrawn when the agent stopped waiting.
 CONFIRMED, REFUSED, EXPIRED, WITHDRAWN = "confirmed", "refused", "expired", "withdrawn"
 KEPT = 200  # decided confirmations kept for the history
 
 
-class Closed(Exception):
+class Closed(CodedError):
     def __init__(self, confirmation):
-        super().__init__(f"conferma {confirmation['id']} già chiusa")
+        super().__init__("confirmation_already_closed")
         self.confirmation = confirmation
 
 

@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 from tim_desk.levels import LevelFailed
+from tim_desk.messages import msg
 
 SHARED = {
     "level1": {
@@ -90,17 +91,17 @@ async def test_loopback_and_the_container_are_denied_on_any_port_even_when_the_c
     for url, r in zip(urls, answers, strict=True):
         assert (url, r.status_code, r.headers["x-desk-verdict"]) == (url, 403, "deny")
         assert r.json()["verdict"] == "deny"
-        assert "il PC o il container stesso" in r.json()["reason"]
+        assert "this PC or the container itself" in r.json()["reason"]
 
 
 @pytest.mark.parametrize(
     ("method", "url", "reason"),
     [
-        ("GET", "https://sit.intranet.example.test/cbe/wf/", "sit.intranet.example.test non è un host di collaudo"),
-        ("GET", "https://login-evo.intranet.example.test/auth/admin/", "percorso /auth/admin/ non ammesso"),
-        ("GET", "https://api-coll.example.test/cbe/wf/../admin", "percorso"),
-        ("GET", "https://api-coll.example.test/cbe/wf/%2e%2e/admin", "percorso"),
-        ("GET", "http://wf-ordini-evo.intranet.example.test/cbe/wf/", "non è un URL https"),
+        ("GET", "https://sit.intranet.example.test/cbe/wf/", "sit.intranet.example.test is neither a collaudo"),
+        ("GET", "https://login-evo.intranet.example.test/auth/admin/", "path /auth/admin/ is not allowed"),
+        ("GET", "https://api-coll.example.test/cbe/wf/../admin", "path"),
+        ("GET", "https://api-coll.example.test/cbe/wf/%2e%2e/admin", "path"),
+        ("GET", "http://wf-ordini-evo.intranet.example.test/cbe/wf/", "not an https URL"),
     ],
 )
 async def test_unknown_hosts_other_paths_and_plain_http_are_denied_with_the_reason(desk, method, url, reason):
@@ -149,8 +150,8 @@ async def test_a_host_of_a_level_that_is_down_is_offline_at_once(desk):
 
     assert level2.status_code == 403
     assert level2.headers["x-desk-verdict"] == "offline"
-    assert level2.json() == {"verdict": "offline", "reason": "2° livello giù: chiedi all'utente di ricollegarsi"}
-    assert level1.json() == {"verdict": "offline", "reason": "1° livello giù: chiedi all'utente di ricollegarsi"}
+    assert level2.json() == {"verdict": "offline", "reason": "2nd level down: ask the user to reconnect"}
+    assert level1.json() == {"verdict": "offline", "reason": "1st level down: ask the user to reconnect"}
     assert seen == []
 
 
@@ -170,8 +171,10 @@ async def test_every_request_is_an_activity_row_without_bodies(desk):
         ("GET", "/status", "allow", 200),
     ]
     assert all(r["duration"] == 0 for r in rows)
-    assert rows[1]["text"].startswith("GET https://sit.intranet.example.test/ · deny · 403 · ")
-    assert "non è un host di collaudo" in rows[1]["text"]
+    assert rows[1]["message"]["code"] == "agent_lane_request_reason"
+    assert rows[1]["message"]["params"]["method"] == "GET"
+    assert rows[1]["message"]["params"]["url"] == "https://sit.intranet.example.test/"
+    assert "neither a collaudo nor a produzione host" in rows[1]["message"]["params"]["reason"]
     assert not any(s in str(rows) for s in ("corpo-segreto", "risposta-segreta"))
 
 
@@ -196,7 +199,7 @@ async def test_a_web_page_cannot_use_the_agent_lane(desk):
     r = await desk.agent_lane.post("/" + EVO, headers={"Origin": "https://sito.example.org"})
 
     assert r.status_code == 403
-    assert r.json() == {"verdict": "deny", "reason": "una pagina web non usa la corsia agente"}
+    assert r.json() == {"verdict": "deny", "reason": "a web page cannot use the agent lane"}
 
 
 async def test_the_request_leaves_through_the_exits_of_the_corporate_pac_in_order(desk):
@@ -220,7 +223,7 @@ async def test_a_host_that_does_not_answer_is_a_502_of_the_desk_marked_as_unreac
     assert r.status_code == 502
     assert r.headers["x-desk-verdict"] == "allow"
     assert r.headers["x-desk-unreachable"] == "1"
-    assert r.text.startswith("TIM Desk: wf-ordini-evo.intranet.example.test non raggiungibile (diretta: ")
+    assert r.text.startswith("TIM Desk: wf-ordini-evo.intranet.example.test unreachable (direct: ")
 
 
 async def test_a_path_that_climbs_with_a_semicolon_is_denied(desk):
@@ -229,14 +232,14 @@ async def test_a_path_that_climbs_with_a_semicolon_is_denied(desk):
     r = await desk.agent_lane.get("/https://api-coll.example.test/cbe/wf/..;/admin")
 
     assert r.status_code == 403
-    assert "percorso" in r.json()["reason"]
+    assert "path" in r.json()["reason"]
 
 
 async def test_loopback_comes_before_the_scheme(desk):
     r = await desk.agent_lane.get("/http://127.0.0.1:8479/")
 
     assert r.status_code == 403
-    assert "il PC o il container stesso" in r.json()["reason"]
+    assert "this PC or the container itself" in r.json()["reason"]
 
 
 async def test_a_request_for_another_host_name_than_loopback_is_refused(desk):
@@ -275,8 +278,8 @@ async def test_kibana_gets_the_api_key_of_collaudo_in_place_of_the_agents_author
 
     assert (plain.status_code, forged.status_code) == (200, 200)
     assert [r.headers.get_list("authorization") for r in seen] == [["ApiKey chiave-evo"], ["ApiKey chiave-evo"]]
-    replaced = [r["text"] for r in rows if r["kind"] == "desk" and "Authorization" in r["text"]]
-    assert replaced == ["Corsia agente: Authorization verso Kibana collaudo sostituito con KIBANA_API_KEY"]
+    replaced = [r["message"] for r in rows if r["kind"] == "desk" and r["message"]["code"] == "agent_lane_kibana_auth_replaced"]
+    assert replaced == [msg("agent_lane_kibana_auth_replaced", environment="collaudo", secret="KIBANA_API_KEY")]
 
 
 async def test_kibana_without_its_credential_is_denied_with_the_reason(desk):
@@ -289,8 +292,8 @@ async def test_kibana_without_its_credential_is_denied_with_the_reason(desk):
     assert r.status_code == 403
     assert r.json() == {
         "verdict": "deny",
-        "reason": "Kibana collaudo senza il suo segreto (KIBANA_API_KEY non ha un valore per collaudo): chiedi "
-        "all'utente di completare la Configurazione",
+        "reason": "Kibana collaudo is missing its secret (KIBANA_API_KEY has no value for collaudo): ask the user to "
+        "complete Configuration",
     }
     assert seen == []
 
@@ -323,9 +326,9 @@ async def test_a_secret_placeholder_takes_the_value_of_the_destination_hosts_env
 @pytest.mark.parametrize(
     ("name", "reason"),
     [
-        ("SOLO_GREEN", "{{secret:SOLO_GREEN}}: SOLO_GREEN non ha un valore per collaudo"),
-        ("NON_ESISTE", "{{secret:NON_ESISTE}}: NON_ESISTE non ha un valore per collaudo"),
-        ("PSK_1_LIVELLO", "{{secret:PSK_1_LIVELLO}}: PSK_1_LIVELLO è un segreto di rete: non ha ambienti"),
+        ("SOLO_GREEN", "{{secret:SOLO_GREEN}}: SOLO_GREEN has no value for collaudo"),
+        ("NON_ESISTE", "{{secret:NON_ESISTE}}: NON_ESISTE has no value for collaudo"),
+        ("PSK_1_LIVELLO", "{{secret:PSK_1_LIVELLO}}: PSK_1_LIVELLO is a network secret: it has no environments"),
     ],
 )
 async def test_a_placeholder_with_no_value_in_the_hosts_environment_is_denied_and_noted(desk, name, reason):
@@ -340,7 +343,7 @@ async def test_a_placeholder_with_no_value_in_the_hosts_environment_is_denied_an
     assert r.status_code == 403
     assert r.json() == {"verdict": "deny", "reason": reason}
     assert seen == []
-    assert f"Corsia agente: segnaposto {{{{secret:{name}}}}} senza valore per collaudo" in [x["text"] for x in rows]
+    assert msg("agent_lane_secret_missing", name=name, environment="collaudo") in [x["message"] for x in rows]
     assert "segreto-green" not in str(rows) + r.text
 
 
@@ -404,7 +407,7 @@ async def test_a_placeholder_never_goes_to_kibana_where_a_script_could_give_it_b
     )
 
     assert r.status_code == 403
-    assert r.json()["reason"] == "i segnaposto {{secret:…}} non vanno a Kibana: il suo segreto lo mette il Desk"
+    assert r.json()["reason"] == "{{secret:...}} placeholders cannot be sent to Kibana: the Desk supplies its credential"
     assert seen == []
 
 
@@ -415,7 +418,7 @@ async def test_status_says_when_the_gcloud_login_has_expired(desk):
     r = await desk.agent_lane.get("/status")
 
     assert r.json()["gcloud"]["state"] == "expired"
-    assert "Reauthentication failed" in r.json()["gcloud"]["error"]
+    assert r.json()["gcloud"]["error"] == msg("raw", text="Reauthentication failed")
 
 
 async def test_the_page_shows_gcloud_as_expired_after_the_status_check(desk):
@@ -432,4 +435,4 @@ async def test_the_page_shows_gcloud_as_expired_after_the_status_check(desk):
 
     assert event == "connection"
     assert connection["levels"]["gcloud"]["state"] == "expired"
-    assert "Reauthentication failed" in connection["levels"]["gcloud"]["error"]
+    assert connection["levels"]["gcloud"]["error"] == msg("raw", text="Reauthentication failed")

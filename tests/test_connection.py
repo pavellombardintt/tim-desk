@@ -3,7 +3,9 @@ import logging
 
 import httpx
 
+from tim_desk.configuration import FIELDS_BY_PATH
 from tim_desk.levels import KilledSession, Level2Rejected, Level2Up, LevelFailed, XauthRejected
+from tim_desk.messages import msg
 
 ORIGIN = "http://127.0.0.1:8479"
 POST = {"Origin": ORIGIN}
@@ -11,10 +13,7 @@ SHARED = {
     "level1": {"gateway": "vpn.example.test", "group": "GRUPPO", "user_domain": "DOMINIO"},
     "level2": {"server": "10.1.2.3", "pins": ["pin-sha256:abc="]},
 }
-XAUTH_REJECTED = (
-    "Il 1° livello ha rifiutato il login: OTP sbagliata, oppure il tuo utente è già collegato da un'altra parte "
-    "(per esempio con FortiClient)."
-)
+XAUTH_REJECTED = msg("connection_xauth_rejected")
 
 
 async def _configure(browser, shared=SHARED, psk="psk-di-prova", password="password-salvata"):
@@ -36,7 +35,7 @@ def _states(connection):
 
 
 async def _activity(browser):
-    return [r["text"] for r in (await browser.get("/api/activity")).json()["rows"]]
+    return [r["message"] for r in (await browser.get("/api/activity")).json()["rows"]]
 
 
 async def test_connect_asks_the_missing_psk_then_the_otp_of_each_level_then_the_gcloud_code(desk):
@@ -80,8 +79,12 @@ async def test_connect_asks_the_missing_psk_then_the_otp_of_each_level_then_the_
         },
     )  # fmt: skip
     assert desk.levels.calls[-1] == ("gcloud_login_finish", {"code": "4/codice"})
-    assert "Segreto PSK_1_LIVELLO impostato" in rows
-    assert rows[-3:] == ["1° livello su (10.200.0.7)", "2° livello su (Ivanti)", "gcloud: login fatto come utente@example.test"]
+    assert msg("secret_set", name="PSK_1_LIVELLO") in rows
+    assert rows[-3:] == [
+        msg("connection_level1_up", address="10.200.0.7"),
+        msg("connection_level2_up"),
+        msg("connection_gcloud_up", account="utente@example.test"),
+    ]
 
 
 async def test_a_rejected_2nd_level_password_is_asked_again_and_saved_only_once_accepted(desk):
@@ -98,15 +101,17 @@ async def test_a_rejected_2nd_level_password_is_asked_again_and_saved_only_once_
         rows = await _activity(browser)
 
     assert rejected["step"] == {"name": "level2", "password": True}
-    assert rejected["error"] == "Il 2° livello ha rifiutato la password: riscrivila, con una nuova OTP."
+    assert rejected["error"] == msg("connection_level2_password_rejected")
     assert _states(rejected)["level2"] == "down"
     assert secret["values"][0]["last_rejected"] == desk.clock.now()
     assert [s["password"] for n, s in desk.levels.calls if n == "level2_up"] == ["password-vecchia", "password-nuova"]
     assert _states(accepted)["level2"] == "up"
     assert accepted["error"] is None
     assert saved.json() == {"value": "password-nuova"}
-    assert "2° livello: password rifiutata" in rows
-    assert rows.index("Segreto PASSWORD_2_LIVELLO cambiato") > rows.index("2° livello: password rifiutata")
+    assert msg("connection_level2_password_rejected_activity") in rows
+    assert rows.index(msg("secret_changed", name="PASSWORD_2_LIVELLO")) > rows.index(
+        msg("connection_level2_password_rejected_activity")
+    )
     assert "password-vecchia" not in str(rows) and "password-nuova" not in str(rows)
 
 
@@ -121,10 +126,10 @@ async def test_a_rejected_otp_on_the_2nd_level_keeps_the_saved_password(desk):
         rows = await _activity(browser)
 
     assert rejected["step"] == {"name": "level2", "password": False}
-    assert rejected["error"] == "Il 2° livello ha rifiutato l'OTP: scrivine una nuova."
+    assert rejected["error"] == msg("connection_level2_otp_rejected")
     assert [s["password"] for n, s in desk.levels.calls if n == "level2_up"] == ["password-salvata"] * 2
     assert _states(accepted)["level2"] == "up"
-    assert "2° livello: OTP rifiutata" in rows
+    assert msg("connection_level2_otp_rejected_activity") in rows
 
 
 async def test_a_1st_level_rejected_at_xauth_stops_at_the_first_rejection(desk):
@@ -141,7 +146,7 @@ async def test_a_1st_level_rejected_at_xauth_stops_at_the_first_rejection(desk):
     assert _states(rejected) == {"level1": "down", "level2": "down", "gcloud": "down"}
     assert desk.levels.names() == ["level1_up"]
     assert no_step.status_code == 400
-    assert rows[-1] == "1° livello: login rifiutato all'XAuth"
+    assert rows[-1] == msg("connection_xauth_rejected_activity")
 
 
 async def test_a_2nd_level_session_left_on_the_server_is_killed_with_a_activity_line(desk):
@@ -154,7 +159,11 @@ async def test_a_2nd_level_session_left_on_the_server_is_killed_with_a_activity_
         rows = await _activity(browser)
 
     assert _states(up)["level2"] == "up"
-    assert rows[-1] == "2° livello: uccisa la sessione rimasta sul server (aperta 2 h 5 min fa, da 10.9.8.7)"
+    assert rows[-1] == msg(
+        "connection_level2_session_killed_opened",
+        opened_ago=msg("fmt_ago", seconds=2 * 3600 + 300),
+        address="10.9.8.7",
+    )
 
 
 async def _connected(browser):
@@ -194,7 +203,7 @@ async def test_the_gcloud_check_marks_an_expired_login_and_reconnect_asks_a_new_
         rows = await _activity(browser)
 
     assert expired["levels"]["gcloud"]["state"] == "expired"
-    assert "gcloud: login scaduto (Reauthentication failed)" in rows
+    assert msg("connection_gcloud_expired", detail=msg("raw", text="Reauthentication failed")) in rows
     assert again["step"] == {"name": "gcloud", "url": desk.levels.gcloud_url}
     assert _states(up) == {"level1": "up", "level2": "up", "gcloud": "up"}
     assert desk.levels.names() == ["gcloud_login_start", "gcloud_login_finish"]
@@ -211,7 +220,11 @@ async def test_close_logs_off_gcloud_with_the_2nd_level_then_closes_the_1st(desk
         ("level2_down", {}), ("gcloud_logout", {"https_proxy": None, "revoke": True}), ("level1_down", {}),
     ]  # fmt: skip
     assert _states(closed) == {"level1": "down", "level2": "down", "gcloud": "down"}
-    assert rows[-3:] == ["2° livello giù (Scollega)", "gcloud: logout (Scollega)", "1° livello giù (Scollega)"]
+    assert rows[-3:] == [
+        msg("connection_level_down", level=msg("level.level2"), why=msg("close_reason.close")),
+        msg("connection_gcloud_logout", why=msg("close_reason.close")),
+        msg("connection_level_down", level=msg("level.level1"), why=msg("close_reason.close")),
+    ]
 
 
 async def test_closing_the_2nd_level_leaves_gcloud_logged_in_and_connect_asks_only_its_otp(desk):
@@ -228,7 +241,7 @@ async def test_closing_the_2nd_level_leaves_gcloud_logged_in_and_connect_asks_on
     assert up["step"] is None
     assert _states(up) == {"level1": "up", "level2": "up", "gcloud": "up"}
     assert desk.levels.names() == ["level2_down", "level2_up"]
-    assert "2° livello giù (Scollega)" in rows
+    assert msg("connection_level_down", level=msg("level.level2"), why=msg("close_reason.close")) in rows
 
 
 async def test_closing_the_1st_level_closes_the_2nd_too_and_leaves_gcloud_logged_in(desk):
@@ -252,7 +265,7 @@ async def test_closing_gcloud_logs_it_off_and_leaves_the_levels_up(desk):
     assert desk.levels.calls[0] == ("gcloud_logout", {"https_proxy": None, "revoke": True})
     assert _states(closed) == {"level1": "up", "level2": "up", "gcloud": "down"}
     assert again["step"] == {"name": "gcloud", "url": desk.levels.gcloud_url}
-    assert "gcloud: logout (Scollega)" in rows
+    assert msg("connection_gcloud_logout", why=msg("close_reason.close")) in rows
 
 
 async def test_without_the_1st_level_the_gcloud_logout_only_deletes_the_credentials_in_the_desk(desk):
@@ -265,7 +278,7 @@ async def test_without_the_1st_level_the_gcloud_logout_only_deletes_the_credenti
 
     assert desk.levels.calls == [("gcloud_logout", {"https_proxy": None, "revoke": False})]
     assert _states(closed)["gcloud"] == "down"
-    assert rows[-1] == "gcloud: logout (Scollega), credenziali cancellate solo nel Desk: revoca non arrivata a Google"
+    assert rows[-1] == msg("connection_gcloud_logout_local_only", why=msg("close_reason.close"))
 
 
 async def test_closing_a_step_that_is_not_up_does_nothing(desk):
@@ -277,7 +290,7 @@ async def test_closing_a_step_that_is_not_up_does_nothing(desk):
         r = await browser.post("/api/connection/close", json={"step": "level2"}, headers=POST)
 
     assert r.status_code == 400
-    assert r.json()["error"] == "Niente da scollegare: il 2° livello non è su"
+    assert r.json()["error"] == msg("connection_step_not_up", step=msg("level_article.level2"))
     assert desk.levels.calls == []
 
 
@@ -296,9 +309,15 @@ async def test_connect_says_what_is_missing_in_the_configuration(desk):
         r = await browser.post("/api/connection/connect", headers=POST)
 
     assert r.status_code == 400
-    assert r.json()["error"] == (
-        "Per collegarti manca in Configurazione: 1° livello · Gateway, 1° livello · Gruppo, 2° livello · Server, "
-        "2° livello · Pin del certificato, Personale · Matricola"
+    assert r.json()["error"] == msg(
+        "connection_missing_config",
+        fields=[
+            FIELDS_BY_PATH["shared.level1.gateway"].message,
+            FIELDS_BY_PATH["shared.level1.group"].message,
+            FIELDS_BY_PATH["shared.level2.server"].message,
+            FIELDS_BY_PATH["shared.level2.pins"].message,
+            FIELDS_BY_PATH["personal.matricola"].message,
+        ],
     )
     assert desk.levels.calls == []
 
@@ -362,7 +381,7 @@ async def test_the_corporate_pac_is_downloaded_at_connect_and_picks_the_proxy_of
     assert asked == ["http://pac.example.test:8080/tpac.pac"]
     assert dict(desk.levels.calls)["gcloud_login_start"] == {"https_proxy": "http://proxy.example.test:8080"}
     assert state["pac"] == {"at": desk.clock.now(), "error": None}
-    assert "PAC aziendale scaricato" in rows
+    assert msg("pac_downloaded") in rows
 
 
 async def test_a_pac_that_cannot_be_downloaded_does_not_stop_connect(desk):
@@ -374,5 +393,7 @@ async def test_a_pac_that_cannot_be_downloaded_does_not_stop_connect(desk):
 
     assert up["step"] == {"name": "level2", "password": False}
     assert up["pac"]["at"] is None
-    assert up["pac"]["error"].startswith("non scaricato")
-    assert rows[-1].startswith("PAC aziendale non scaricato da http://pac.example.test:8080/tpac.pac: ")
+    assert up["pac"]["error"]["code"] == "pac_download_failed"
+    assert up["pac"]["error"]["params"]["url"] == "http://pac.example.test:8080/tpac.pac"
+    assert rows[-1]["code"] == "pac_download_failed_activity"
+    assert rows[-1]["params"]["url"] == "http://pac.example.test:8080/tpac.pac"

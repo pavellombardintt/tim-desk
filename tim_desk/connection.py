@@ -8,39 +8,35 @@ import copy
 import hashlib
 import json
 
-from tim_desk.configuration import FIELDS, belongs
-from tim_desk.desk_secrets import SecretError
+from tim_desk.configuration import FIELDS, FIELDS_BY_PATH, belongs
+from tim_desk.desk_secrets import SecretError, secret_activity_message
 from tim_desk.levels import Level2Rejected, LevelFailed, XauthRejected
 from tim_desk.activity import DESK
+from tim_desk.messages import CodedError, is_message, msg
 
 LEVELS = ("level1", "level2", "gcloud")
-LEVEL_LABELS = {"level1": "1° livello", "level2": "2° livello"}
-_STEP_NAMES = {"level1": "il 1° livello", "level2": "il 2° livello", "gcloud": "gcloud"}
+VPN_LEVELS = ("level1", "level2")
 # The Connect step each level's login answers.
 _LOGIN_STEP = {"level1": "otp1", "level2": "level2"}
 DOWN, CONNECTING, UP, EXPIRED = "down", "connecting", "up", "expired"
 PSK, PASSWORD = "PSK_1_LIVELLO", "PASSWORD_2_LIVELLO"
 # What the gcloud login reaches: its proxy is the one the corporate PAC gives for Google's APIs.
 GOOGLE_APIS = "https://oauth2.googleapis.com/"
-XAUTH_REJECTED = (
-    "Il 1° livello ha rifiutato il login: OTP sbagliata, oppure il tuo utente è già collegato da un'altra parte "
-    "(per esempio con FortiClient)."
-)
+XAUTH_REJECTED = msg("connection_xauth_rejected")
 # Connect needs everything mandatory in the configuration, and the matricola too.
 _MATRICOLA = next(f for f in FIELDS if f.path == ("personal", "matricola"))
 
 
-class StepError(ValueError):
+class StepError(CodedError, ValueError):
     """The request does not fit the step in course: nothing was done."""
 
 
-class Busy(Exception):
+class Busy(CodedError):
     pass
 
 
-def _ago(seconds):
-    m = max(0, int(seconds)) // 60
-    return f"{m // 60} h {m % 60} min fa" if m >= 60 else f"{m} min fa"
+def _level_msg(level):
+    return msg(f"level.{level}")
 
 
 class Connection:
@@ -63,7 +59,7 @@ class Connection:
         return {
             "levels": copy.deepcopy(self._state),
             "step": copy.deepcopy(self._step),
-            "error": self._error,
+            "error": copy.deepcopy(self._error),
             "pac": self._pac.status(),
         }
 
@@ -79,22 +75,23 @@ class Connection:
         try:
             await self._levels.gcloud_token(https_proxy=self._pac.https_proxy(GOOGLE_APIS))
         except LevelFailed as e:
-            self.expire_gcloud(str(e), since)
+            self.expire_gcloud(e.message, since)
 
     def expire_gcloud(self, error, since):
         """Marks expired the gcloud login that was up since `since`; a login done again in the meantime stays."""
         state = self._state["gcloud"]
         if state["state"] != UP or state["since"] != since:
             return
-        self._state["gcloud"] = {**state, "state": EXPIRED, "error": error}
+        detail = error if is_message(error) else msg("raw", text=str(error))
+        self._state["gcloud"] = {**state, "state": EXPIRED, "error": detail}
         self._changed()
-        self._activity.add(DESK, f"gcloud: login scaduto ({error})")
+        self._activity.add(DESK, msg("connection_gcloud_expired", detail=detail))
 
     def down_level_for(self, host):
         """The level the host needs that is down ("level1" before "level2"), by the levels' domains and networks of
         the shared configuration, or None."""
         shared = self._configuration.read()["shared"]
-        for level in ("level1", "level2"):
+        for level in VPN_LEVELS:
             if not self.is_up(level) and belongs(host, shared[level]):
                 return level
         return None
@@ -127,50 +124,50 @@ class Connection:
 
     async def level_login(self, level, given):
         """One level's login on its own, for the guided setup: after a rejection Connect has dropped its step, and
-        this asks it again on the spot. Returns the error to show, or None once the level is up with its data."""
+        this asks it again on the spot. Returns the coded error to show, or None once the level is up with its data."""
         async with self._busy():
             if self._step is None:
                 self._error = None
                 self._settings((level,))
                 await self._next_step()
             if not self._step or self._step["name"] != _LOGIN_STEP[level]:
-                raise StepError(f"Il {LEVEL_LABELS[level]} non può chiedere l'OTP adesso")
+                raise StepError("connection_cannot_ask_otp", level=_level_msg(level))
             await self._submit(given)
-            return None if self.checked(level) else self._error or f"Il {LEVEL_LABELS[level]} non è salito"
+            return None if self.checked(level) else self._error or msg("connection_level_not_up", level=_level_msg(level))
 
     async def _submit(self, given):
         if self._step is None:
-            raise StepError("Nessun passo in attesa: premi Connetti")
+            raise StepError("connection_no_step")
         name = self._step["name"]
         if name == "psk":
-            self._save(PSK, _text(given, "psk", "Scrivi la PSK del 1° livello"))
+            self._save(PSK, _text(given, "psk", "connection_enter_psk"))
             self._error = None
             await self._next_step()
         elif name == "otp1":
-            await self._level1(_text(given, "otp", "Scrivi l'OTP del 1° livello"))
+            await self._level1(_text(given, "otp", "connection_enter_otp1"))
         elif name == "level2":
             password = given.get("password") if isinstance(given.get("password"), str) else ""
-            await self._level2(_text(given, "otp", "Scrivi l'OTP del 2° livello"), password)
+            await self._level2(_text(given, "otp", "connection_enter_otp2"), password)
         elif name == "gcloud" and given.get("skip"):
             self._step = self._error = None
             await self._levels.gcloud_login_cancel()
         elif name == "gcloud":
-            await self._gcloud(_text(given, "code", "Incolla il codice che Google ti mostra"))
+            await self._gcloud(_text(given, "code", "connection_enter_gcloud_code"))
 
     async def close(self, step=None):
         """Close: everything (the gcloud logout, the 2nd level, then the 1st), or one step with what cannot stay up
         without it (the 2nd level on the 1st); gcloud stays logged in when only levels close. The Desk stays up."""
         async with self._busy():
             if step is None:
-                await self._close("Scollega")
+                await self._close("close")
             elif step not in LEVELS:
-                raise StepError("Scollega conosce il 1° livello, il 2° livello e gcloud")
+                raise StepError("connection_close_unknown_step")
             elif not self.is_up(step):
-                raise StepError(f"Niente da scollegare: {_STEP_NAMES[step]} non è su")
+                raise StepError("connection_step_not_up", step=msg(f"level_article.{step}"))
             elif step == "gcloud":
-                await self._logout_gcloud("Scollega")
+                await self._logout_gcloud("close")
             else:
-                await self._close("Scollega", ("level2", "level1") if step == "level1" else ("level2",), gcloud=False)
+                await self._close("close", ("level2", "level1") if step == "level1" else ("level2",), gcloud=False)
 
     async def free_check(self, level):
         """The check before a level's OTP, which costs no PingID code: the 1st level gateway's name resolves, the 2nd
@@ -181,15 +178,15 @@ class Connection:
             s = self._read_settings()
             target = s["gateway"] if level == "level1" else s["server"]
             if not target:
-                raise StepError(f"Manca in Configurazione: {LEVEL_LABELS[level]} · "
-                                + ("Gateway" if level == "level1" else "Server"))  # fmt: skip
+                field_path = "shared.level1.gateway" if level == "level1" else "shared.level2.server"
+                raise StepError("connection_missing_field", field=FIELDS_BY_PATH[field_path].message)
             if self.checked(level):
                 return None
             if level == "level2" and not self.checked("level1"):
-                raise StepError("Prima il 1° livello")
+                raise StepError("connection_level1_first")
             if self._state[level]["state"] != DOWN:
                 await self._close(
-                    "dati cambiati", ("level2", "level1") if level == "level1" else ("level2",), gcloud=False
+                    "data_changed", ("level2", "level1") if level == "level1" else ("level2",), gcloud=False
                 )
             if level == "level1":
                 await self._levels.level1_check(gateway=target)
@@ -198,7 +195,7 @@ class Connection:
 
     async def stop(self):
         """On SIGTERM: whatever is in course, log off gcloud and the 2nd level, then close the 1st."""
-        await self._close("arresto del Desk")
+        await self._close("desk_stop")
         self._changed()
 
     # ---- the steps ----
@@ -213,7 +210,7 @@ class Connection:
             try:
                 url = await self._levels.gcloud_login_start(https_proxy=self._pac.https_proxy(GOOGLE_APIS))
             except LevelFailed as e:
-                self._step, self._error = None, f"Il login gcloud non è partito: {e}"
+                self._step, self._error = None, msg("connection_gcloud_start_failed", detail=e.message)
                 return
             self._step = {"name": "gcloud", "url": url}
         else:
@@ -229,25 +226,32 @@ class Connection:
                 psk=self._secret(PSK), otp=otp,
             )  # fmt: skip
         except XauthRejected:
-            self._stop_at("level1", XAUTH_REJECTED, "1° livello: login rifiutato all'XAuth")
+            self._stop_at("level1", XAUTH_REJECTED, msg("connection_xauth_rejected_activity"))
             return
         except LevelFailed as e:
-            self._stop_at("level1", f"Il 1° livello non è salito: {e}", f"1° livello non collegato: {e}")
+            self._stop_at(
+                "level1",
+                msg("connection_level_not_up_detail", level=_level_msg("level1"), detail=e.message),
+                msg("connection_level_not_connected", level=_level_msg("level1"), detail=e.message),
+            )
             return
         self._set("level1", UP, address=up.address)
         self._used["level1"] = self._fingerprint("level1")
         self._secrets.mark_used(PSK, None)
-        self._activity.add(DESK, f"1° livello su ({up.address})")
+        self._activity.add(DESK, msg("connection_level1_up", address=up.address))
         if s["pac_url"]:
             error = await self._pac.download(s["pac_url"], up.address)
-            self._activity.add(DESK, f"PAC aziendale {error}" if error else "PAC aziendale scaricato")
+            if error:
+                self._activity.add(DESK, msg("pac_download_failed_activity", **error["params"]))
+            else:
+                self._activity.add(DESK, msg("pac_downloaded"))
         await self._next_step()
 
     async def _level2(self, otp, typed):
         s = self._settings(("level2",))
         password = typed or self._secret(PASSWORD)
         if not password:
-            raise StepError("Scrivi la password del 2° livello")
+            raise StepError("connection_enter_password2")
         self._error = None
         self._set("level2", CONNECTING)
         try:
@@ -260,17 +264,17 @@ class Connection:
                 self._password_rejected = True
                 if not typed:
                     self._secrets.mark_rejected(PASSWORD, None)
-                self._activity.add(DESK, "2° livello: password rifiutata")
-                self._error = "Il 2° livello ha rifiutato la password: riscrivila, con una nuova OTP."
+                self._activity.add(DESK, msg("connection_level2_password_rejected_activity"))
+                self._error = msg("connection_level2_password_rejected")
             else:
-                self._activity.add(DESK, "2° livello: OTP rifiutata")
-                self._error = "Il 2° livello ha rifiutato l'OTP: scrivine una nuova."
+                self._activity.add(DESK, msg("connection_level2_otp_rejected_activity"))
+                self._error = msg("connection_level2_otp_rejected")
             self._step = self._level2_step()
             return
         except LevelFailed as e:
             self._set("level2", DOWN)
-            self._activity.add(DESK, f"2° livello non collegato: {e}")
-            self._error = f"Il 2° livello non è salito: {e}"
+            self._activity.add(DESK, msg("connection_level_not_connected", level=_level_msg("level2"), detail=e.message))
+            self._error = msg("connection_level_not_up_detail", level=_level_msg("level2"), detail=e.message)
             return
         if typed:
             self._save(PASSWORD, typed)
@@ -278,12 +282,19 @@ class Connection:
         self._password_rejected = False
         self._set("level2", UP)
         self._used["level2"] = self._fingerprint("level2")
-        self._activity.add(DESK, "2° livello su (Ivanti)")
+        self._activity.add(DESK, msg("connection_level2_up"))
         if up.killed:
-            opened = f"aperta {_ago(self._clock.now() - up.killed.opened_at)}, " if up.killed.opened_at else ""
-            self._activity.add(
-                DESK, f"2° livello: uccisa la sessione rimasta sul server ({opened}da {up.killed.address})"
-            )
+            if up.killed.opened_at:
+                self._activity.add(
+                    DESK,
+                    msg(
+                        "connection_level2_session_killed_opened",
+                        opened_ago=msg("fmt_ago", seconds=max(0, int(self._clock.now() - up.killed.opened_at))),
+                        address=up.killed.address,
+                    ),
+                )
+            else:
+                self._activity.add(DESK, msg("connection_level2_session_killed", address=up.killed.address))
         await self._next_step()
 
     async def _gcloud(self, code):
@@ -292,11 +303,14 @@ class Connection:
         try:
             account = await self._levels.gcloud_login_finish(code)
         except LevelFailed as e:
-            self._stop_at("gcloud", f"Il login gcloud non è riuscito: {e}. Premi Connetti per un nuovo link.",
-                          f"gcloud: login non riuscito: {e}")  # fmt: skip
+            self._stop_at(
+                "gcloud",
+                msg("connection_gcloud_failed", detail=e.message),
+                msg("connection_gcloud_failed_activity", detail=e.message),
+            )
             return
         self._set("gcloud", UP, account=account)
-        self._activity.add(DESK, f"gcloud: login fatto come {account}")
+        self._activity.add(DESK, msg("connection_gcloud_up", account=account))
         self._step = None
 
     async def _close(self, why, levels=("level2", "level1"), gcloud=True):
@@ -315,7 +329,7 @@ class Connection:
         await getattr(self._levels, f"{level}_down")()
         self._set(level, DOWN)
         if was != DOWN:
-            self._activity.add(DESK, f"{LEVEL_LABELS[level]} giù ({why})")
+            self._activity.add(DESK, msg("connection_level_down", level=_level_msg(level), why=msg(f"close_reason.{why}")))
 
     async def _logout_gcloud(self, why):
         if self._state["gcloud"]["state"] not in (UP, EXPIRED):
@@ -324,15 +338,15 @@ class Connection:
             https_proxy=self._pac.https_proxy(GOOGLE_APIS), revoke=self.is_up("level1")
         )
         self._set("gcloud", DOWN)
-        self._activity.add(DESK, f"gcloud: logout ({why})" if revoked else
-                           f"gcloud: logout ({why}), credenziali cancellate solo nel Desk: revoca non arrivata a Google")  # fmt: skip
+        code = "connection_gcloud_logout" if revoked else "connection_gcloud_logout_local_only"
+        self._activity.add(DESK, msg(code, why=msg(f"close_reason.{why}")))
 
     # ---- helpers ----
 
     @contextlib.asynccontextmanager
     async def _busy(self):
         if self._lock.locked():
-            raise Busy("Il Desk sta già lavorando al collegamento: aspetta che finisca")
+            raise Busy("connection_busy")
         async with self._lock:
             try:
                 yield
@@ -361,9 +375,11 @@ class Connection:
     def _settings(self, levels=("level1", "level2")):
         """The settings, once nothing mandatory for the given levels is missing (Connect needs both)."""
         s = self._read_settings()
-        missing = self._configuration.missing(levels) + ([_MATRICOLA.name] if not s["matricola"] else [])
+        missing = [f.message for f in self._configuration.missing(levels)]
+        if not s["matricola"]:
+            missing.append(_MATRICOLA.message)
         if missing:
-            raise StepError("Per collegarti manca in Configurazione: " + ", ".join(missing))
+            raise StepError("connection_missing_config", fields=missing)
         return s
 
     def _read_settings(self):
@@ -392,11 +408,11 @@ class Connection:
 
     def _save(self, name, value):
         action = self._secrets.set(name, None, value)
-        self._activity.add(DESK, f"Segreto {name} {action}")
+        self._activity.add(DESK, secret_activity_message(action, name, None))
 
 
-def _text(given, key, error):
+def _text(given, key, error_code):
     value = given.get(key)
     if not isinstance(value, str) or not value.strip():
-        raise StepError(error)
+        raise StepError(error_code)
     return value.strip()

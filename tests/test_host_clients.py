@@ -1,6 +1,8 @@
 import asyncio
 import contextlib
 
+from tim_desk.messages import msg
+
 ORIGIN = "http://127.0.0.1:8479"
 POST = {"Origin": ORIGIN}
 CATALOG = [
@@ -52,9 +54,8 @@ async def test_without_the_helper_on_the_host_the_page_says_how_to_start_it(desk
 
     assert listed["helper"] is False
     assert listed["clients"] == []
-    assert listed["message"] == r.json()["error"]
+    assert listed["message"] == r.json()["error"] == msg("host_no_helper")
     assert r.status_code == 503
-    assert "Avvia TIM Desk" in r.json()["error"]
 
 
 async def test_the_page_sets_up_and_removes_clients_through_the_helper_on_the_host(desk):
@@ -62,13 +63,16 @@ async def test_the_page_sets_up_and_removes_clients_through_the_helper_on_the_ho
         listed = await _clients(browser)
         added = await browser.post("/api/clients/add", json={"clients": ["git", "kube"]}, headers=POST)
         removed = await browser.post("/api/clients/remove", json={"clients": ["kube"]}, headers=POST)
-        rows = [r["text"] for r in (await browser.get("/api/activity")).json()["rows"]]
+        rows = [r["message"] for r in (await browser.get("/api/activity")).json()["rows"]]
 
     assert listed == {"helper": True, "clients": CATALOG}
     assert [(j["action"], j["clients"]) for j in jobs] == [("list", []), ("add", ["git", "kube"]), ("remove", ["kube"])]
     assert added.json() == {"ok": True, "output": "fatto", "clients": CATALOG}
     assert removed.status_code == 200
-    assert rows[-2:] == ["Client configurati sull'host: git, kube", "Client rimossi dall'host: kube"]
+    assert rows[-2:] == [
+        msg("host_clients_configured", clients="git, kube"),
+        msg("host_clients_removed", clients="kube"),
+    ]
 
 
 async def test_a_failure_on_the_host_comes_back_to_the_page_and_into_the_activity(desk):
@@ -76,11 +80,11 @@ async def test_a_failure_on_the_host_comes_back_to_the_page_and_into_the_activit
     async with desk.unlocked_browser() as browser, _helper(desk, failing):
         await _clients(browser)
         r = await browser.post("/api/clients/add", json={"clients": ["kube"]}, headers=POST)
-        rows = [r["text"] for r in (await browser.get("/api/activity")).json()["rows"]]
+        rows = [r["message"] for r in (await browser.get("/api/activity")).json()["rows"]]
 
     assert r.json()["ok"] is False
     assert r.json()["output"] == "kube: kubectl non è nel PATH"
-    assert rows[-1] == "Client sull'host: configurazione non riuscita (kube)"
+    assert rows[-1] == msg("host_clients_configure_failed", clients="kube")
 
 
 async def test_the_host_side_wants_the_page_key_and_the_page_side_its_cookie(desk):

@@ -9,22 +9,24 @@ import re
 from collections import deque
 
 from tim_desk.activity import DESK
+from tim_desk.messages import CodedError, msg
 
 POLL_WAIT = 25  # a helper's poll waits this long for a job before answering "nothing"
 JOB_TIMEOUT = 180  # kube asks gcloud, through the Desk, for each cluster
 SEEN_FOR = 60  # a helper that polled this recently is there
 OUTPUT_LIMIT = 20_000
 ACTIONS = ("list", "add", "remove")
-NO_HELPER = (
-    "Sull'host non c'è l'aiutante di TIM Desk: parte con il Desk quando lo avvii da Start > TIM Desk > Avvia TIM Desk "
-    "o dalla tool-dashboard. Altrimenti lancia scripts\\desk-clients.ps1 da PowerShell."
-)
+NO_HELPER = msg("host_no_helper")
 _NAME = re.compile(r"[a-z0-9-]+")
 _CLIENT_KEYS = {"name": str, "label": str, "description": str, "installed": bool, "can_add": bool}
 
 
-class HostError(Exception):
+class HostError(CodedError):
     """No helper on the host, or it did not answer: nothing was done."""
+
+
+class HostInputError(CodedError, ValueError):
+    """Invalid action or client selection from the page."""
 
 
 class HostClients:
@@ -53,10 +55,10 @@ class HostClients:
     async def run(self, action, clients=()):
         """Runs one job on the host; returns {ok, output, clients}."""
         if action not in ACTIONS:
-            raise ValueError(f"Nessuna azione {action!r}")
+            raise HostInputError("host_unknown_action", action=action)
         clients = list(clients)
         if action != "list" and (not clients or not all(isinstance(c, str) and _NAME.fullmatch(c) for c in clients)):
-            raise ValueError("Scegli almeno un client")
+            raise HostInputError("host_pick_client")
         if not self.present():
             raise HostError(NO_HELPER)
         async with self._lock:
@@ -71,19 +73,16 @@ class HostClients:
                 # Never run later a job the page has given up on.
                 if job in self._pending:
                     self._pending.remove(job)
-                raise HostError(f"L'aiutante sull'host non ha risposto in {JOB_TIMEOUT} s") from None
+                raise HostError("host_helper_timeout", seconds=JOB_TIMEOUT) from None
             finally:
                 self._waiting.pop(job["id"], None)
         if action == "add":
-            self._record(result, "Client configurati sull'host", "configurazione", clients)
+            code = "host_clients_configured" if result["ok"] else "host_clients_configure_failed"
+            self._activity.add(DESK, msg(code, clients=", ".join(clients)))
         elif action == "remove":
-            self._record(result, "Client rimossi dall'host", "rimozione", clients)
+            code = "host_clients_removed" if result["ok"] else "host_clients_remove_failed"
+            self._activity.add(DESK, msg(code, clients=", ".join(clients)))
         return result
-
-    def _record(self, result, done, what, clients):
-        names = ", ".join(clients)
-        text = f"{done}: {names}" if result["ok"] else f"Client sull'host: {what} non riuscita ({names})"
-        self._activity.add(DESK, text)
 
     # ---- the helper's side ----
 

@@ -10,6 +10,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from tim_desk.messages import CodedError
+
 # Where the wrapper mounts the folders of the personal configuration: C:\a\b on /host/c/a/b.
 HOST_ROOT = PurePosixPath("/host")
 IMPORTED = "collections"  # under the configuration's folder: %LOCALAPPDATA%\tim-desk\collections on the host
@@ -25,7 +27,7 @@ def mounted(host_path):
     return Path(HOST_ROOT, p.drive.rstrip(":").lower(), *p.parts[1:])
 
 
-class FileError(ValueError):
+class FileError(CodedError, ValueError):
     pass
 
 
@@ -113,7 +115,7 @@ class PostmanFiles:
         for c in self.scan()[0]:
             if c.id == collection_id:
                 return c
-        raise FileError("Collection non trovata: è stata spostata o cancellata?")
+        raise FileError("calls_collection_not_found")
 
     def postman_environment(self, name):
         """The Postman environment called `name` (the first one found), or None."""
@@ -124,7 +126,7 @@ class PostmanFiles:
         c = self.collection(collection_id)
         node = _at(c.doc, path)
         if node is None or "request" not in node:
-            raise FileError("La chiamata non c'è più nella collection")
+            raise FileError("calls_item_not_found")
         return c, node
 
     def save(self, collection_id, path, name, call):
@@ -139,8 +141,8 @@ class PostmanFiles:
 
     def import_file(self, name, doc):
         if not (is_collection(doc) or is_environment(doc)):
-            raise FileError("Non è una collection né un ambiente Postman (v2.1)")
-        stem = re.sub(r"[^\w .()-]+", "_", Path(str(name)).name).strip(" .") or "importato"
+            raise FileError("calls_invalid_postman_file")
+        stem = re.sub(r"[^\w .()-]+", "_", Path(str(name)).name).strip(" .") or "imported"
         if not stem.lower().endswith(".json"):
             stem += ".json"
         self._imported.mkdir(parents=True, exist_ok=True)
@@ -197,7 +199,7 @@ def parse_path(path):
     try:
         return [int(p) for p in str(path).split(".")]
     except ValueError:
-        raise FileError(f"Percorso non valido: {path}") from None
+        raise FileError("calls_invalid_path", path=str(path)) from None
 
 
 def _at(doc, path):

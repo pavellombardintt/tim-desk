@@ -175,7 +175,42 @@ table.vars td { padding: 5px 4px; border-top: 1px solid var(--border); vertical-
 <div id="app"></div>
 <script>
 "use strict";
-const LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard";
+const MESSAGES = __TIM_DESK_MESSAGES__;
+const IT_NUM = new Intl.NumberFormat("it-IT", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const isMsg = v => v && typeof v === "object" && typeof v.code === "string" && v.params && typeof v.params === "object";
+function msgText(v) {
+  if (v == null) return "";
+  if (typeof v === "string") return v;
+  if (!isMsg(v)) return String(v);
+  const t = MESSAGES.it, p = v.params;
+  if (v.code === "fmt_seconds" && typeof p.seconds === "number") return t.fmt_seconds.replace("{value}", IT_NUM.format(p.seconds));
+  if (v.code === "fmt_duration" && typeof p.seconds === "number") {
+    const s = Math.max(0, Math.round(p.seconds));
+    return s >= 60 ? t.fmt_duration_minutes.replace("{minutes}", String(Math.floor(s / 60))).replace("{seconds}", String(s % 60))
+      : t.fmt_duration_seconds.replace("{seconds}", String(s));
+  }
+  if (v.code === "fmt_ago" && typeof p.seconds === "number") {
+    const m = Math.floor(Math.max(0, Math.floor(p.seconds)) / 60);
+    return m >= 60 ? t.fmt_ago_hours.replace("{hours}", String(Math.floor(m / 60))).replace("{minutes}", String(m % 60))
+      : t.fmt_ago_minutes.replace("{minutes}", String(m));
+  }
+  if (v.code === "fmt_bytes" && typeof p.bytes === "number") {
+    let n = p.bytes;
+    if (n < 1000) return t.fmt_bytes.replace("{value}", String(Math.round(n))).replace("{unit}", "B");
+    for (const unit of ["kB", "MB", "GB"]) {
+      n /= 1000;
+      if (n < 1000 || unit === "GB") return t.fmt_bytes.replace("{value}", IT_NUM.format(n)).replace("{unit}", unit);
+    }
+  }
+  const tpl = t[v.code] ?? v.code;
+  const part = x => isMsg(x) ? msgText(x) : Array.isArray(x) ? x.map(part).join(", ") : x == null ? "" : String(x);
+  return tpl.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => part(p[k]));
+}
+const groupLabel = g => msgText({ code: `group.${g}`, params: {} });
+const fieldLabel = f => msgText({ code: `field.${f.path}`, params: {} });
+const stepLabel = name => msgText({ code: `setup_step.${name}`, params: {} });
+const ruleLabel = r => msgText({ code: `guard_rule.${r}`, params: {} });
+const LOCKED = msgText({ code: "page_locked", params: {} });
 const SECTIONS = [
   ["collegamento", "Collegamento"], ["conferme", "Conferme"], ["registro", "Registro"],
   ["transaction", "Transaction"], ["chiamate", "Chiamate"], ["configurazione", "Configurazione"],
@@ -227,7 +262,7 @@ const dur = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600
 const section = () => (location.hash.match(/^#\/(\w+)/) || [])[1] || "collegamento";
 const atBottom = () => innerHeight + scrollY >= document.body.scrollHeight - 60;
 const toBottom = () => scrollTo(0, document.body.scrollHeight);
-const deskStarted = () => (S.rows.find(r => r.kind === "desk" && r.text === "Desk avviato") || {}).at;
+const deskStarted = () => (S.rows.find(r => r.kind === "desk" && r.message && r.message.code === "desk_started") || {}).at;
 
 const level = k => S.container === "up" && S.conn && S.conn.levels[k];
 const since = t => `su da <span data-since="${t}">${dur(Date.now() / 1000 - t)}</span>`;
@@ -241,7 +276,7 @@ function lightText(k) {
   if (!l) return k === "gcloud" ? "non collegato" : "spento";
   if (l.state === "up") return since(l.since) + (l.account ? ` · ${esc(l.account)}` : "") + (k === "gcloud" ? gcloudWaits() : "");
   if (l.state === "connecting") return k === "gcloud" ? "login in corso…" : "in collegamento…";
-  if (l.state === "expired") return `scaduto${l.error ? ` · ${esc(l.error)}` : ""}`;
+  if (l.state === "expired") return `scaduto${l.error ? ` · ${esc(msgText(l.error))}` : ""}`;
   return k === "gcloud" ? "non collegato" : "spento";
 }
 function lightState(k) {
@@ -261,7 +296,7 @@ function visibleRows() {
     const hm = hhmmss(r.at);
     if (from && hm < from) return false;
     if (to && hm > to) return false;
-    return !q || r.text.toLowerCase().includes(q);
+    return !q || msgText(r.message).toLowerCase().includes(q);
   });
 }
 function hl(s) {
@@ -271,7 +306,7 @@ function hl(s) {
   return s.replace(re, m => `<mark>${m}</mark>`);
 }
 const rowHtml = r => `<div class="item" title="${esc(when(r.at))}"><span class="t">${hhmmss(r.at)}</span>` +
-  `<span class="${r.kind === "desk" ? "desk" : ""}">${hl(r.text)}${r.call ? ` · <a href="#/chiamate/cronologia/${+r.call}">cronologia</a>` : ""}</span></div>`;
+  `<span class="${r.kind === "desk" ? "desk" : ""}">${hl(msgText(r.message))}${r.call ? ` · <a href="#/chiamate/cronologia/${+r.call}">cronologia</a>` : ""}</span></div>`;
 function renderRows() {
   const box = document.getElementById("rows"); if (!box) return;
   const rows = visibleRows();
@@ -389,7 +424,7 @@ function layerAction(k) {
   if (k === "proxy") {
     const pac = S.conn && S.conn.pac;
     return `<div class="small dim">Corsia agente <code>127.0.0.1:8480</code> · corsia utente <code>127.0.0.1:8481</code></div>
-      <div class="small faint">${!pac ? "" : pac.error ? `<span class="warn">PAC aziendale ${esc(pac.error)}</span>`
+      <div class="small faint">${!pac ? "" : pac.error ? `<span class="warn">PAC aziendale ${esc(msgText(pac.error))}</span>`
         : pac.at ? `PAC aziendale scaricato alle ${hhmmss(pac.at)}` : "PAC aziendale: si scarica a Connetti"}</div>`;
   }
   if (S.container !== "up" || !S.conn) return "";
@@ -402,7 +437,7 @@ function layerAction(k) {
   return tech;
 }
 const collegamento = () => {
-  const error = S.connErr || (S.conn && S.conn.error);
+  const error = S.connErr || (S.conn && S.conn.error && msgText(S.conn.error));
   return `<h1>Collegamento</h1>
   <div style="max-width:860px">
   ${error ? `<div class="notice err" style="margin:0 0 12px;color:var(--danger);background:var(--danger-soft);border-color:var(--danger)">${esc(error)}</div>` : ""}
@@ -453,7 +488,7 @@ async function cfAnswer(id, yes) {
   const data = r ? await r.json().catch(() => ({})) : {};
   if (data.confirmation) cfKeep(data.confirmation);
   if (!r) S.cf.err = "Desk non raggiungibile";
-  else if (!r.ok) S.cf.err = data.error || `errore ${r.status}`;
+  else if (!r.ok) S.cf.err = (data.error && msgText(data.error)) || `errore ${r.status}`;
   // Answered here: "already closed" is for opening one that someone or the clock closed.
   else if (cfRoute() === id) history.replaceState(null, "", "#/conferme");
   S.cf.busy = null; render();
@@ -462,8 +497,8 @@ const cfExpiry = c => `scade fra <b data-left="${c.id}">${mmss(cfLeft(c))}</b> <
 function cfDetails(q) {
   return `<div class="kv">
     <span class="dim">Richiesta</span><code>${esc(q.method)} ${esc(q.url)}</code>
-    <span class="dim">Regola della guardia</span><span><code>${esc(q.rule)}</code> · ${esc(q.guard)}</span>
-    <span class="dim">Chiamante</span><code>${esc(q.caller)}</code>
+    <span class="dim">Regola della guardia</span><span><code>${esc(ruleLabel(q.rule))}</code> · ${esc(msgText(q.guard))}</span>
+    <span class="dim">Chiamante</span><code>${esc(q.caller || msgText({ code: "confirmation_no_user_agent", params: {} }))}</code>
     <span class="dim">Header</span><pre>${q.headers.map(([k, v]) => `${esc(k)}: ${esc(v)}`).join("\n") || "—"}</pre>
     <span class="dim">Corpo</span><pre>${esc(q.body) || "—"}${q.body_cut ? "\n… (troncato)" : ""}</pre>
   </div>`;
@@ -476,7 +511,7 @@ function cfOutcome(c) {
 function cfPendingHtml(c) {
   const share = cfShare(c), focus = cfRoute() === c.id, busy = S.cf.busy === c.id;
   return `<div class="cf ${focus ? "focus" : ""}" id="cf-${c.id}">
-    <div class="sentence">${esc(c.sentence)}</div>
+    <div class="sentence">${esc(msgText(c.sentence))}</div>
     <div class="tech">${esc(c.technical)}</div>
     <div class="cf-bar"><i data-bar="${c.id}" style="width:${100 * share}%;background:${cfColor(share)}"></i></div>
     <div class="row"><button class="primary" onclick="cfAnswer(${c.id}, true)" ${S.cf.busy ? "disabled" : ""}>Sì</button>
@@ -489,7 +524,7 @@ function cfPendingHtml(c) {
 function cfDecidedHtml(c) {
   return `<details class="cf ${cfRoute() === c.id ? "focus" : ""}" id="cf-${c.id}" ${S.cf.open[c.id] ? "open" : ""} ontoggle="S.cf.open[${c.id}]=this.open">
     <summary><span class="t mono faint">${hhmmss(c.asked_at)}</span>
-      <span><span style="font-weight:600">${esc(c.sentence)}</span><div class="tech">${esc(c.technical)}</div></span>
+      <span><span style="font-weight:600">${esc(msgText(c.sentence))}</span><div class="tech">${esc(c.technical)}</div></span>
       <span class="small outcome ${c.closed}">${CLOSED[c.closed] || esc(c.closed)}</span></summary>
     <div class="kv" style="margin-top:0">
       <span class="dim">Chiesta</span><span>${esc(when(c.asked_at))}</span>
@@ -522,7 +557,7 @@ function cfNotice() {
   const pending = cfPending(); if (!pending.length) return "";
   const first = pending[0];
   const what = pending.length === 1
-    ? `<div class="sentence" style="font-weight:600">${esc(first.sentence)}</div><div class="tech mono small dim" style="overflow-wrap:anywhere">${esc(first.technical)}</div>`
+    ? `<div class="sentence" style="font-weight:600">${esc(msgText(first.sentence))}</div><div class="tech mono small dim" style="overflow-wrap:anywhere">${esc(first.technical)}</div>`
     : `<div style="font-weight:600">${pending.length} richieste dell'agente aspettano la tua conferma</div>`;
   return `<div class="notice row" style="margin-bottom:14px;border-color:var(--warn);background:var(--warn-soft)">
     <div class="grow">${what}<div class="small dim">${pending.length === 1 ? "" : "la prima "}${cfExpiry(first)}</div></div>
@@ -745,7 +780,7 @@ function chEntryHtml(e, rev, where) {
   const pre = t => `<pre class="out">${esc(t)}</pre>`;
   const pairs = l => `<div class="kv">${l.map(([k, v]) => `<span class="dim">${esc(k)}</span><code>${esc(v)}</code>`).join("")}</div>`;
   let body;
-  if (tab === "body") body = r ? pre(chFormat(r)) + (r.cut ? `<div class="small warn">Tenuto solo il primo MB di ${r.size} byte.</div>` : "") : `<div class="err">${esc(x.error || "Nessuna risposta")}</div>`;
+  if (tab === "body") body = r ? pre(chFormat(r)) + (r.cut ? `<div class="small warn">Tenuto solo il primo MB di ${r.size} byte.</div>` : "") : `<div class="err">${esc(msgText(x.error) || "Nessuna risposta")}</div>`;
   else if (tab === "headers") body = r ? pairs(r.headers) : "";
   else if (tab === "sent") body = x.sent ? `<div class="mono small">${esc(x.sent.method)} ${esc(x.sent.url)}</div>${pairs(x.sent.headers)}${x.sent.body ? pre(x.sent.body) : ""}` : `<div class="dim small">Non è partita.</div>`;
   else if (tab === "console") body = x.console.length ? `<pre class="out">${x.console.map(l => `<span class="lvl-${esc(l.level)}">${esc(l.text)}</span>`).join("\n")}</pre>` : `<div class="dim small">Gli script non hanno scritto nulla.</div>`;
@@ -758,7 +793,7 @@ function chEntryHtml(e, rev, where) {
       ${x.transaction ? `<span class="small">transaction <code>${esc(x.transaction)}</code></span>` : ""}
       <span class="grow"></span><span class="small faint">${esc(x.postman_environment || "senza variabili d'ambiente")} · ${when(x.at)}</span>
       <button class="ghost" title="${rev ? "Nascondi" : "Mostra"} i valori segreti" onclick="chReveal('${where}')">${rev ? "🙈" : "👁"}</button></div>
-    ${x.error && r ? `<div class="err">${esc(x.error)}</div>` : ""}
+    ${x.error && r ? `<div class="err">${esc(msgText(x.error))}</div>` : ""}
     <div class="row" style="margin-top:8px">${tabs.map(([k, n]) => `<button class="chip ${tab === k ? "on" : ""}" onclick="${holder}='${k}';render()">${n}</button>`).join("")}</div>
     <div style="margin-top:8px">${body}</div></div>`;
 }
@@ -821,7 +856,7 @@ function chCronologia() {
     ${h.err ? `<div class="err">${esc(h.err)}</div>` : ""}
     <div class="card">${listed ? "" : detail}${h.entries.map(x => `<div id="ch-h-${x.id}" class="hrow ${open === x.id ? "sel" : ""}" onclick="location.hash='#/chiamate/cronologia/${open === x.id ? "" : x.id}'">
         <span class="t" title="${esc(when(x.at))}">${hhmmss(x.at)}</span><span class="st ${statusClass(x.status)}">${x.status ?? "errore"}</span>
-        <span class="mono small ellipsis">${esc(x.method || "")} ${esc(x.url || x.error || "")}</span>${prodBadge(x.destination) || "<span></span>"}
+        <span class="mono small ellipsis">${esc(x.method || "")} ${esc(x.url || msgText(x.error) || "")}</span>${prodBadge(x.destination) || "<span></span>"}
         <span class="small faint">${esc(x.postman_environment || "")}</span><span class="small mono ellipsis">${esc(x.transaction || "")}</span></div>
       ${open === x.id ? detail : ""}`).join("") || `<div class="empty faint">Nessuna chiamata${Object.values(f).some(v => v.trim()) ? " con questi filtri" : ""}.</div>`}</div>`;
 }
@@ -998,7 +1033,7 @@ function trSummary() {
       + `${r.status != null ? `  ${r.status}` : ""}${r.error_code ? `  ${r.error_code}` : ""}${r.elapsed != null ? `  ${r.elapsed} ms` : ""}`
       + `${d.first_bad && r.records.includes(d.first_bad) ? "  <- primo record andato male" : ""}`);
   }
-  return [...lines, ...d.messages].join("\n");
+  return [...lines, ...d.messages.map(msgText)].join("\n");
 }
 async function trCopy() {
   try { await navigator.clipboard.writeText(trSummary()); S.tr.copied = true; } catch { S.tr.copied = false; }
@@ -1035,7 +1070,7 @@ function transaction() {
   else if (!d) body = `<div class="card pad dim">Caricamento…</div>`;
   else if (!d.exchanges.length) body = `<div class="card pad"><span class="dim">Nessun record di questa transaction su Kibana ${esc(d.environment)} in ${esc(trLabel(d.window.name))}.</span>
       ${d.wider ? `<button style="margin-left:8px" onclick="trSet('window','${d.wider}')">Allarga a ${esc(trLabel(d.wider))}</button>` : ""}</div>`;
-  else body = d.messages.map(m => `<div class="notice small warn" style="margin-top:8px">${esc(m)}</div>`).join("")
+  else body = d.messages.map(m => `<div class="notice small warn" style="margin-top:8px">${esc(msgText(m))}</div>`).join("")
     + (d.cut ? `<div class="small warn" style="margin-top:8px">Mostrati solo i primi ${d.exchanges.flatMap(x => x.rows).flatMap(r => r.records).length} record di ${d.total}.</div>` : "")
     + d.exchanges.map(x => `<div class="card tr-x"><h3><span class="small dim">${TR_KINDS[x.kind]}</span>${esc(x.name)}</h3>
         ${x.rows.map((r, i) => trRowHtml(r, x.kind === "bff" && i > 0)).join("")}</div>`).join("");
@@ -1073,7 +1108,7 @@ async function api(method, url, body) {
     body: body ? JSON.stringify(body) : undefined }).catch(() => null);
   if (!r) throw new Error("Desk non raggiungibile");
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `errore ${r.status}`);
+  if (!r.ok) throw new Error((data.error && msgText(data.error)) || `errore ${r.status}`);
   return data;
 }
 async function loadConfig(keepDraft) {
@@ -1087,7 +1122,7 @@ async function saveConfig() {
   const body = {};
   for (const f of S.config.fields) {
     const v = S.draft[f.path] ?? "";
-    setPath(body, f.path, f.kind === "text" ? v : v.split("\n"));
+    setPath(body, f.path, f.kind === "text" || f.kind === "language" ? v : v.split("\n"));
   }
   S.cfgErr = S.cfgMsg = null;
   try {
@@ -1117,11 +1152,13 @@ const PLACEHOLDER = { networks: "uno per riga, per esempio 10.0.0.0/8", clusters
   domains: "uno per riga, per esempio gitlab.esempio.it o .esempio.it", hosts: "uno per riga, per esempio wf-*-evo.esempio.it o api.esempio.it/cbe/wf/" };
 const TEXT_PLACEHOLDER = { "personal.browser": "vuoto: il browser predefinito; oppure chrome.exe, msedge.exe, firefox.exe o il percorso di un .exe" };
 function fieldHtml(f) {
-  const id = `f-${f.path}`, v = esc(S.draft[f.path] ?? ""), req = f.mandatory ? ` <span class="warn small">obbligatorio</span>` : "";
-  const input = f.kind === "text" ? `<input id="${id}" data-path="${f.path}" value="${v}" placeholder="${TEXT_PLACEHOLDER[f.path] || ""}" autocomplete="off">`
+  const id = `f-${f.path}`, raw = S.draft[f.path] ?? "", v = esc(raw), req = f.mandatory ? ` <span class="warn small">obbligatorio</span>` : "";
+  const input = f.kind === "language"
+    ? `<select id="${id}" onchange="S.draft['${f.path}']=this.value"><option value="" ${raw === "" ? "selected" : ""}>Automatica (browser)</option><option value="it" ${raw === "it" ? "selected" : ""}>Italiano</option><option value="en" ${raw === "en" ? "selected" : ""}>English</option></select>`
+    : f.kind === "text" ? `<input id="${id}" data-path="${f.path}" value="${v}" placeholder="${TEXT_PLACEHOLDER[f.path] || ""}" autocomplete="off">`
     : `<textarea id="${id}" data-path="${f.path}" rows="3" placeholder="${PLACEHOLDER[f.kind] || "uno per riga"}">${v}</textarea>`;
   const help = LEVEL_HELP[f.kind] ? `<span class="small faint">${LEVEL_HELP[f.kind]}</span>` : "";
-  return `<label class="field"><span class="small dim">${esc(f.label)}${req}</span>${input}${help}</label>`;
+  return `<label class="field"><span class="small dim">${esc(fieldLabel(f))}${req}</span>${input}${help}</label>`;
 }
 // What the domains and networks of a level are for (the TIM Desk profiles' PAC and the immediate 503 of a level down),
 // and the hosts of an environment (the agent lane's guard).
@@ -1136,7 +1173,7 @@ function accesso() {
     const fields = S.config.fields.filter(f => f.path.startsWith(p + "."));
     const groups = [...new Set(fields.map(f => f.group))];
     return `<div class="part"><div style="font-weight:600">${title}</div><div class="small faint">${note}</div>
-      ${groups.map(g => `<div class="group"><div class="small" style="font-weight:600">${esc(g)}</div>
+      ${groups.map(g => `<div class="group"><div class="small" style="font-weight:600">${esc(groupLabel(g))}</div>
         <div class="fields">${fields.filter(f => f.group === g).map(fieldHtml).join("")}</div></div>`).join("")}</div>`;
   };
   return `<div class="card pad">
@@ -1316,7 +1353,7 @@ function segreti() {
     <p class="small dim" style="margin:6px 0 4px">Valori che il Desk usa per te e per l'agente; l'agente non li vede mai. Hanno un valore per
       ambiente; i segreti di rete (PSK e password del 2° livello) uno solo. Stanno nel volume <code>tim-desk-secrets</code>, senza copia.</p>
     ${S.secrets.map(s => `<div class="secret"><div class="row"><code style="font-weight:600">${esc(s.name)}</code>
-        <span class="small dim grow">${esc(s.purpose)}</span></div>${s.values.map(v => slotHtml(s, v)).join("")}</div>`).join("")}
+        <span class="small dim grow">${esc(msgText(s.purpose))}</span></div>${s.values.map(v => slotHtml(s, v)).join("")}</div>`).join("")}
     <div class="secret"><div class="small" style="font-weight:600;margin-bottom:6px">Aggiungi un segreto</div>
       <div class="fields">
         <label class="field"><span class="small dim">Nome</span><input id="add-name" data-add="name" value="${esc(a.name)}" placeholder="CLIENT_SECRET_MAILBOT" autocomplete="off"></label>
@@ -1357,7 +1394,7 @@ function hostClientsCard() {
   const h = S.hc;
   if (!h.loaded && !h.busy && S.container === "up") setTimeout(loadClients);
   const list = !h.loaded ? `<div class="small dim"><span class="dot connecting"></span> Chiedo all'host cosa c'è già…</div>`
-    : !h.helper ? `<div class="small warn">${esc(h.message)}</div>`
+    : !h.helper ? `<div class="small warn">${esc(msgText(h.message))}</div>`
     : h.clients.map(c => `<label class="row" style="align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
         <input type="checkbox" data-hc="${esc(c.name)}" ${h.chosen[c.name] ? "checked" : ""} ${h.busy ? "disabled" : ""}
           onchange="S.hc.chosen[this.dataset.hc]=this.checked" style="margin-top:3px">
@@ -1382,7 +1419,7 @@ const guidedCard = () => !S.setup ? "" : `<div class="card pad">
     <button onclick="gsOpen('benvenuto')">Rifai la configurazione guidata</button></div>
   <p class="small dim" style="margin:6px 0 0">${S.setup.completed ? `Completata il ${when(S.setup.completed)}.` : "Non ancora completata."}
     Rifarla ripropone ogni passo con i valori di adesso: i livelli già su contano come verificati, i passi saltati li puoi fare ora.</p>
-  ${S.setup.missing.length ? `<div class="small warn" style="margin-top:6px">Manca: ${S.setup.missing.map(esc).join(" · ")}</div>` : ""}</div>`;
+  ${S.setup.missing.length ? `<div class="small warn" style="margin-top:6px">Manca: ${S.setup.missing.map(m => esc(msgText(m))).join(" · ")}</div>` : ""}</div>`;
 const configurazione = () => `<h1>Configurazione</h1>
   <div style="max-width:860px;display:grid;gap:14px">
   ${guidedCard()}${accesso()}<div class="card pad">${hostClientsCard()}</div>${segreti()}
@@ -1470,7 +1507,7 @@ async function gsRun(action) {
   const field = [...document.querySelectorAll("input[data-gs]")].find(el => !el.value);
   if (!next && field) field.focus();
 }
-const ok = r => { if (r.error) throw new Error(r.error); return r; };
+const ok = r => { if (r.error) throw new Error(msgText(r.error)); return r; };
 function gsContinua() {
   const name = S.gs.step, st = gsStep(name), f = S.gs.form, next = gsNext();
   if (name === "benvenuto") return gsGo(next);
@@ -1483,14 +1520,15 @@ function gsContinua() {
         f["shared.level2.server"] = f["shared.level2.server"].trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
         for (const p of part) setPath(body, p, f[p]);
         await api("PUT", "/api/config", body);
-        const empty = part.filter(p => gsField(p).mandatory && !f[p].trim()).map(p => gsField(p).label);
+        const empty = part.filter(p => gsField(p).mandatory && !f[p].trim()).map(p => fieldLabel(gsField(p)));
         if (empty.length) throw new Error("Scrivi: " + empty.join(", "));
         if (S.gs.manual === 1) { S.gs.manual = 2; return null; }
       } else if (st.state !== "done") throw new Error("Importa un file di configurazione, oppure compilala a mano");
       const after = await api("GET", "/api/setup");
       if (after.steps.find(s => s.name === "condivisa").state !== "done") {
         await loadConfig();
-        const pins = gsField("shared.level2.pins"), missing = after.missing.filter(m => /^[12]° livello/.test(m) && !m.endsWith(pins.label));
+        const pins = fieldLabel(gsField("shared.level2.pins"));
+        const missing = after.missing.map(msgText).filter(m => /^[12]° livello/.test(m) && !m.endsWith(pins));
         Object.assign(S.gs, { imported: null, manual: missing.some(m => m.startsWith("1°")) ? 1 : 2, form: gsPrefill(name) });
         throw new Error("Manca ancora: " + missing.join(", "));
       }
@@ -1571,17 +1609,17 @@ async function gsImport(input) {
 // The shared values of a document (the configuration, or an imported file), only those set.
 function gsValues(doc) {
   const rows = S.config.fields.filter(f => f.path.startsWith("shared.")).map(f => {
-    const v = getPath(doc, f.path); return [f.label, f.group, Array.isArray(v) ? v.join(", ") : v ?? ""];
+    const v = getPath(doc, f.path); return [fieldLabel(f), groupLabel(f.group), Array.isArray(v) ? v.join(", ") : v ?? ""];
   }).filter(([, , v]) => v !== "");
   return rows.length ? `<div class="kv">${rows.map(([l, g, v]) => `<span class="dim">${esc(g)} · ${esc(l)}</span><code>${esc(v)}</code>`).join("")}</div>`
     : `<div class="small warn">Nessun valore.</div>`;
 }
 function gsInput(path, extra = "") {
   const f = gsField(path), id = `gs-${path}`, req = f.mandatory || path === "personal.matricola";
-  const label = `${esc(f.label)}${req ? ` <span class="warn small">obbligatorio</span>` : path === "shared.pac_url" ? ` <span class="faint small">facoltativo</span>` : ""}`;
+  const label = `${esc(fieldLabel(f))}${req ? ` <span class="warn small">obbligatorio</span>` : path === "shared.pac_url" ? ` <span class="faint small">facoltativo</span>` : ""}`;
   const input = f.kind === "text" ? `<input id="${id}" data-gs="${path}" value="${esc(S.gs.form[path])}" autocomplete="off" ${extra}>`
     : `<textarea id="${id}" data-gs="${path}" rows="2" placeholder="${PLACEHOLDER[f.kind] || "uno per riga"}">${esc(S.gs.form[path])}</textarea>`;
-  return `<label class="field"><span class="small dim">${f.group === "Personale" ? "" : esc(f.group) + " · "}${label}</span>${input}
+  return `<label class="field"><span class="small dim">${f.group === "personal" ? "" : esc(groupLabel(f.group)) + " · "}${label}</span>${input}
     ${GS_HELP[path] ? `<span class="small faint">${GS_HELP[path]}</span>` : ""}</label>`;
 }
 // A Desk secret: "salvata · cambia" when it has a value not rejected since, the field otherwise.
@@ -1605,7 +1643,7 @@ function gsLevel(name) {
   if (st.state === "done") {
     const pac = name === "level1" && S.conn && S.conn.pac;
     return `<div class="notice">✓ Il ${n} è su${l && l.address ? ` (<code>${esc(l.address)}</code>)` : ""} ed è verificato.</div>
-      ${pac && pac.error ? `<div class="small warn" style="margin-top:8px">PAC aziendale ${esc(pac.error)}</div>`
+      ${pac && pac.error ? `<div class="small warn" style="margin-top:8px">PAC aziendale ${esc(msgText(pac.error))}</div>`
         : pac && pac.at ? `<div class="small faint" style="margin-top:8px">PAC aziendale scaricato alle ${hhmmss(pac.at)}</div>` : ""}`;
   }
   if (st.state === "redo") return `<div class="notice">Hai cambiato i dati del ${n} dopo averlo collegato: <b>Continua</b> chiude
@@ -1649,7 +1687,7 @@ function gsGcloud() {
     <label class="small dim" for="gs-code">2. Incolla il codice che Google ti mostra</label>
     <div class="row" style="margin-top:4px"><input id="gs-code" data-gs="code" autocomplete="off" value="${esc(S.gs.form.code)}">
       <button class="primary" onclick="gsConnection('step',{code:S.gs.form.code})">Fatto</button></div>`;
-  return intro + (S.conn && S.conn.error ? `<div class="small warn" style="margin-bottom:8px">${esc(S.conn.error)}</div>` : "")
+  return intro + (S.conn && S.conn.error ? `<div class="small warn" style="margin-bottom:8px">${esc(msgText(S.conn.error))}</div>` : "")
     + `<button onclick="gsConnection('connect')">Avvia il login gcloud</button>`;
 }
 function gsKibana(name) {
@@ -1709,7 +1747,7 @@ function gsBody(name) {
   if (KIBANA[name]) return gsKibana(name);
   if (name === "client") return gsClient();
   const lines = gsSteps().slice(1, -1).map(s => `<div class="row" style="padding:7px 0;border-bottom:1px solid var(--border)">
-    <span class="grow">${esc(s.label)}</span>${s.state === "done" ? `<span style="color:var(--ok)">✓</span>`
+    <span class="grow">${esc(stepLabel(s.name))}</span>${s.state === "done" ? `<span style="color:var(--ok)">✓</span>`
       : s.skippable ? `<span class="small dim">saltato: ${s.name === "gcloud" ? "fallo più tardi da Collegamento" : "impostalo più tardi in Configurazione"}</span>` : `<span class="small warn">da fare</span>`}</div>`);
   return `${lines.join("")}<p class="small dim">I livelli restano su: la configurazione guidata non li scollega.</p>`;
 }
@@ -1719,9 +1757,9 @@ function guided() {
   const name = S.gs.step, steps = gsSteps(), i = steps.findIndex(s => s.name === name), st = steps[i] || {};
   const label = name === "riepilogo" ? "Vai al Collegamento" : ["level1", "level2"].includes(name) && st.state === "todo" && !st.free_check && S.gs.err ? "Riprova" : "Continua";
   return `<div class="brand">TIM <b>Desk</b> <span class="dim" style="font-weight:400">· configurazione guidata</span></div>
-    <div class="steps">${steps.map((s, j) => `<span class="${j === i ? "cur" : s.state === "done" ? "ok" : ""}">${s.state === "done" && j !== i ? "✓ " : ""}${j + 1}. ${esc(s.label)}</span>`).join("")}</div>
+    <div class="steps">${steps.map((s, j) => `<span class="${j === i ? "cur" : s.state === "done" ? "ok" : ""}">${s.state === "done" && j !== i ? "✓ " : ""}${j + 1}. ${esc(stepLabel(s.name))}</span>`).join("")}</div>
     <div class="card pad">
-      <h1>${name === "benvenuto" ? "Benvenuto in TIM Desk" : esc(st.label)}${st.mandatory ? "" : st.skippable ? ` <span class="small faint" style="font-weight:400">si può saltare</span>` : ""}</h1>
+      <h1>${name === "benvenuto" ? "Benvenuto in TIM Desk" : esc(stepLabel(st.name))}${st.mandatory ? "" : st.skippable ? ` <span class="small faint" style="font-weight:400">si può saltare</span>` : ""}</h1>
       ${gsBody(name)}
       ${S.gs.err ? `<div class="err">${esc(S.gs.err)}</div>` : ""}
     </div>

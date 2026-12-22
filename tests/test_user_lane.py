@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from tim_desk.levels import LevelFailed
+from tim_desk.messages import msg
 
 ORIGIN = "http://127.0.0.1:8479"
 POST = {"Origin": ORIGIN}
@@ -155,7 +156,7 @@ async def test_a_407_from_the_corporate_proxy_becomes_a_502_with_an_explanation(
     async with desk.through_user_lane() as client:
         r = await client.get("http://www.google.example.test/")
 
-    explanation = "il proxy aziendale proxy.example.test:8080 chiede le credenziali TIM"
+    explanation = "corporate proxy proxy.example.test:8080 asks for TIM credentials"
     assert status == "HTTP/1.1 502 Bad Gateway"
     assert explanation in body
     assert r.status_code == 502
@@ -175,9 +176,9 @@ async def test_hosts_of_a_level_that_is_down_get_an_immediate_503_with_the_reaso
     internet, _, _, writer = await desk.tunnel("www.example.org:443")
     writer.close()
 
-    assert level1_down[:2] == ("HTTP/1.1 503 Service Unavailable", "TIM Desk: 1° livello giù\n")
-    assert by_name[:2] == by_network[:2] == ("HTTP/1.1 503 Service Unavailable", "TIM Desk: 2° livello giù\n")
-    assert (plain.status_code, plain.text) == (503, "TIM Desk: 2° livello giù\n")
+    assert level1_down[:2] == ("HTTP/1.1 503 Service Unavailable", "TIM Desk: 1st level down\n")
+    assert by_name[:2] == by_network[:2] == ("HTTP/1.1 503 Service Unavailable", "TIM Desk: 2nd level down\n")
+    assert (plain.status_code, plain.text) == (503, "TIM Desk: 2nd level down\n")
     assert internet == "HTTP/1.1 200 Connection established"
     assert desk.network.opened == ["www.example.org:443"]
 
@@ -226,7 +227,7 @@ async def test_kube_token_is_503_with_the_1st_level_down_and_gcloud_stays_logged
         r = await desk.user_lane.get("/kube/token")
         connection = (await browser.get("/api/connection")).json()
 
-    assert (r.status_code, r.text) == (503, "TIM Desk: 1° livello giù\n")
+    assert (r.status_code, r.text) == (503, "TIM Desk: 1st level down\n")
     assert desk.levels.calls == []
     assert connection["levels"]["gcloud"]["state"] == "up"
 
@@ -259,7 +260,15 @@ async def test_each_connection_is_one_activity_row_of_the_user_lane(desk):
 
     assert row["client"] == "git"
     assert row["target"] == "www.example.org:443"
-    assert row["outcome"] == "aperta, diretta"
+    assert row["outcome"] == msg("outcome_opened_direct")
     assert (row["bytes_out"], row["bytes_in"]) == (len(TLS_HELLO), len(TLS_HELLO))
     assert row["duration"] == 3
-    assert row["text"] == "git · www.example.org:443 · aperta, diretta · 10 B inviati, 10 B ricevuti · 3 s"
+    assert row["message"] == msg(
+        "user_lane_connection",
+        client="git",
+        target="www.example.org:443",
+        outcome=msg("outcome_opened_direct"),
+        bytes_out=msg("fmt_bytes", bytes=10),
+        bytes_in=msg("fmt_bytes", bytes=10),
+        duration=msg("fmt_duration", seconds=3),
+    )

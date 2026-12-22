@@ -9,6 +9,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from tim_desk.messages import CodedError, msg
+
 CONFIG_FILE = "config.json"
 # Not a field of the page's form: set once, at the end of the guided setup.
 GUIDED_SETUP_COMPLETED = ("personal", "guided_setup_completed")
@@ -16,6 +18,8 @@ GUIDED_SETUP_COMPLETED = ("personal", "guided_setup_completed")
 CONFIG_DIR = os.environ.get("TIM_DESK_CONFIG_DIR", "/config")
 # Their hosts come from the configuration; each Desk secret has one value per environment.
 ENVIRONMENTS = ("collaudo", "produzione")
+# Supported page languages; empty means not yet chosen (the browser picks Italian if its language is Italian, else English).
+LANGUAGES = ("", "it", "en")
 # A Kubernetes cluster of the user lane: name=project/location/cluster, as `gcloud container clusters get-credentials`
 # takes them. The name makes the kube context tim-desk-<name>.
 _CLUSTER = re.compile(r"([a-z0-9][a-z0-9-]*)=([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)")
@@ -42,49 +46,54 @@ def kube_clusters(doc):
 class Field:
     path: tuple
     group: str
-    label: str
-    # "text", "list" (one value per line), "domains", "networks" (address ranges), "clusters" or "hosts" (of an
-    # environment, with an optional path prefix)
+    # "text", "language", "list" (one value per line), "domains", "networks" (address ranges), "clusters" or "hosts"
+    # (of an environment, with an optional path prefix)
     kind: str
     mandatory: bool = False
 
     @property
-    def name(self):
-        return f"{self.group} · {self.label}"
+    def dotted(self):
+        return ".".join(self.path)
+
+    @property
+    def message(self):
+        return msg("config_field_full", group=msg(f"group.{self.group}"), label=msg(f"field.{self.dotted}"))
 
 
 def _environment(name):
-    group = name.capitalize()
     return [
-        Field(("shared", "environments", name, "hosts"), group, "Host", "hosts"),
-        Field(("shared", "environments", name, "kibana"), group, "Host di Kibana", "text"),
+        Field(("shared", "environments", name, "hosts"), name, "hosts"),
+        Field(("shared", "environments", name, "kibana"), name, "text"),
     ]
 
 
 FIELDS = [
-    Field(("shared", "level1", "gateway"), "1° livello", "Gateway", "text", mandatory=True),
-    Field(("shared", "level1", "group"), "1° livello", "Gruppo", "text", mandatory=True),
-    Field(("shared", "level1", "user_domain"), "1° livello", "Dominio dell'utente", "text"),
-    Field(("shared", "level1", "domains"), "1° livello", "Domini", "domains"),
-    Field(("shared", "level1", "networks"), "1° livello", "Reti", "networks"),
-    Field(("shared", "level2", "server"), "2° livello", "Server", "text", mandatory=True),
-    Field(("shared", "level2", "pins"), "2° livello", "Pin del certificato", "list", mandatory=True),
-    Field(("shared", "level2", "domains"), "2° livello", "Domini", "domains"),
-    Field(("shared", "level2", "networks"), "2° livello", "Reti", "networks"),
-    Field(("shared", "pac_url"), "Rete aziendale", "URL del PAC", "text"),
+    Field(("shared", "level1", "gateway"), "level1", "text", mandatory=True),
+    Field(("shared", "level1", "group"), "level1", "text", mandatory=True),
+    Field(("shared", "level1", "user_domain"), "level1", "text"),
+    Field(("shared", "level1", "domains"), "level1", "domains"),
+    Field(("shared", "level1", "networks"), "level1", "networks"),
+    Field(("shared", "level2", "server"), "level2", "text", mandatory=True),
+    Field(("shared", "level2", "pins"), "level2", "list", mandatory=True),
+    Field(("shared", "level2", "domains"), "level2", "domains"),
+    Field(("shared", "level2", "networks"), "level2", "networks"),
+    Field(("shared", "pac_url"), "corporate_network", "text"),
     *(f for name in ENVIRONMENTS for f in _environment(name)),
-    Field(("shared", "clients", "gitlab"), "Client", "Host del GitLab TIM", "text"),
-    Field(("shared", "clients", "kube_clusters"), "Client", "Cluster Kubernetes", "clusters"),
-    Field(("personal", "matricola"), "Personale", "Matricola", "text"),
-    Field(("personal", "postman_folders"), "Personale", "Cartelle Postman", "list"),
-    Field(("personal", "chat_folders"), "Personale", "Cartelle della chat", "list"),
-    Field(("personal", "chat_model"), "Personale", "Modello della chat", "text"),
+    Field(("shared", "clients", "gitlab"), "clients", "text"),
+    Field(("shared", "clients", "kube_clusters"), "clients", "clusters"),
+    Field(("personal", "matricola"), "personal", "text"),
+    Field(("personal", "postman_folders"), "personal", "list"),
+    Field(("personal", "chat_folders"), "personal", "list"),
+    Field(("personal", "chat_model"), "personal", "text"),
     # Where the Desk's scripts on the host open the page (toasts, Apri TIM Desk): empty is the Windows default.
-    Field(("personal", "browser"), "Personale", "Browser della pagina", "text"),
+    Field(("personal", "browser"), "personal", "text"),
+    # The user's language choice ("it", "en"), or empty before the first choice (the browser decides).
+    Field(("personal", "language"), "personal", "language"),
 ]
+FIELDS_BY_PATH = {f.dotted: f for f in FIELDS}
 
 
-class ConfigError(ValueError):
+class ConfigError(CodedError, ValueError):
     pass
 
 
@@ -105,10 +114,17 @@ def _put(doc, path, value):
 def _clean(field, value):
     if field.kind == "text":
         if not isinstance(value, str):
-            raise ConfigError(f"{field.name}: serve un testo")
+            raise ConfigError("config_expect_text", field=field.message)
         return value.strip()
+    if field.kind == "language":
+        if not isinstance(value, str):
+            raise ConfigError("config_expect_text", field=field.message)
+        cleaned = value.strip().lower()
+        if cleaned not in LANGUAGES:
+            raise ConfigError("config_invalid_language", field=field.message, value=cleaned)
+        return cleaned
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        raise ConfigError(f"{field.name}: serve un elenco di testi")
+        raise ConfigError("config_expect_list", field=field.message)
     values = [v.strip() for v in value if v.strip()]
     if field.kind == "domains":
         # Several on one line, separated by spaces or commas, are as many lines.
@@ -120,14 +136,11 @@ def _clean(field, value):
             try:
                 ipaddress.ip_network(v, strict=False)
             except ValueError:
-                raise ConfigError(f"{field.name}: {v} non è una rete (per esempio 10.0.0.0/8)") from None
+                raise ConfigError("config_invalid_network", field=field.message, value=v) from None
     if field.kind == "clusters":
         for v in values:
             if not _CLUSTER.fullmatch(v):
-                raise ConfigError(
-                    f"{field.name}: {v} non è nome=progetto/location/cluster "
-                    "(per esempio collaudo=mio-progetto/europe-west4/mio-cluster)"
-                )
+                raise ConfigError("config_invalid_cluster", field=field.message, value=v)
     return values
 
 
@@ -137,7 +150,7 @@ def _domain(field, value):
     name = re.sub(r"^[a-z][a-z0-9+.-]*://", "", value.strip().lower())
     name = re.split(r"[/:?#]", name, maxsplit=1)[0]
     if not _DOMAIN.fullmatch(name):
-        raise ConfigError(f"{field.name}: {value} non è un dominio (per esempio gitlab.esempio.it o .esempio.it)")
+        raise ConfigError("config_invalid_domain", field=field.message, value=value)
     return name
 
 
@@ -147,10 +160,7 @@ def _host(field, value):
     name, slash, path = rest.partition("/")
     host = name.lower() + slash + path
     if not _HOST.fullmatch(host):
-        raise ConfigError(
-            f"{field.name}: {value} non è un host (per esempio api.esempio.it, wf-*-evo.esempio.it, .esempio.it "
-            "o api.esempio.it/cbe/wf/)"
-        )
+        raise ConfigError("config_invalid_host", field=field.message, value=value)
     return host
 
 
@@ -206,7 +216,7 @@ def belongs(host, level):
 
 
 def _empty(field):
-    return "" if field.kind == "text" else []
+    return "" if field.kind in ("text", "language") else []
 
 
 class Configuration:
@@ -245,9 +255,9 @@ class Configuration:
         os.replace(tmp, self._path)
 
     def change(self, given, part=None):
-        """Applies the fields present in `given` (only those of `part`, if given) and saves; returns the names of the
-        fields whose value changed. Without `part` a field left out keeps its value; with `part` the whole part is
-        replaced, a field left out is emptied."""
+        """Applies the fields present in `given` (only those of `part`, if given) and saves; returns the dotted paths
+        of the fields whose value changed. Without `part` a field left out keeps its value; with `part` the whole part
+        is replaced, a field left out is emptied."""
         doc = self.read()
         changed = []
         for f in FIELDS:
@@ -261,16 +271,16 @@ class Configuration:
             value = _clean(f, value)
             if value != _get(doc, f.path):
                 _put(doc, f.path, value)
-                changed.append(f.name)
+                changed.append(f.dotted)
         if changed:
             self._write(doc)
         return changed
 
     def missing(self, levels=None):
-        """The mandatory fields not set: all of them, or only those of the given levels ("level1", "level2")."""
+        """The mandatory fields not set (as Field objects): all of them, or only those of the given levels."""
         doc = self.read()
         return [
-            f.name for f in FIELDS
+            f for f in FIELDS
             if f.mandatory and (levels is None or f.path[1] in levels) and not _get(doc, f.path)
         ]  # fmt: skip
 

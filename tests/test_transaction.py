@@ -5,6 +5,8 @@ import base64
 
 import pytest
 
+from tim_desk.messages import msg
+
 POST = {"Origin": "http://127.0.0.1:8479"}
 KIBANA_EVO = "kibana-evo.example.test"
 KIBANA_GREEN = "kibana-green.example.test"
@@ -145,10 +147,10 @@ def where(request, evo, green):
     ("answer", "messages", "missing"),
     [
         # The gateway passed it to wf-traffic, which left no rows (a plain-text image): the page does not guess.
-        ({"http_status_code": "504", "error_code": "GWBUS_TIMEOUT"}, ["nessuna riga di wf-traffic in Kibana"],
+        ({"http_status_code": "504", "error_code": "GWBUS_TIMEOUT"}, [msg("tx_bff_missing", bff="wf-traffic")],
          ["wf-traffic"]),
         # The gateway refused it: no BFF was ever reached.
-        ({"http_status_code": "403", "error_code": "GW013"}, ["il gateway ha rifiutato la chiamata: GW013"], []),
+        ({"http_status_code": "403", "error_code": "GW013"}, [msg("tx_gateway_refused", code="GW013")], []),
         # Still on its way: nothing to say yet.
         (None, [], []),
     ],
@@ -224,12 +226,16 @@ async def test_what_stops_a_search_is_said_on_the_page(desk):
         level_down = await browser.get("/api/transaction/path", params=params)
 
     assert no_secret.status_code == 400
-    assert no_secret.json()["error"] == "Kibana collaudo senza il suo segreto: KIBANA_API_KEY non ha un valore per collaudo"
+    assert no_secret.json()["error"] == msg(
+        "tx_kibana_missing_secret",
+        environment="collaudo",
+        detail=msg("secret_no_value_env", name="KIBANA_API_KEY", environment="collaudo"),
+    )
     assert rejected.status_code == 502
-    assert rejected.json()["error"] == "Kibana collaudo ha rifiutato KIBANA_API_KEY (401): cambialo in Configurazione"
+    assert rejected.json()["error"] == msg("tx_kibana_rejected", environment="collaudo", secret="KIBANA_API_KEY")
     assert secret["values"][0]["last_rejected"] is not None
     assert level_down.status_code == 503
-    assert level_down.json()["error"] == "2° livello giù: ricollegalo da Collegamento per Kibana collaudo"
+    assert level_down.json()["error"] == msg("tx_level_down", level=msg("level.level2"), environment="collaudo")
     assert len(wrong.searches) == 0
 
 

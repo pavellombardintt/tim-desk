@@ -1,4 +1,6 @@
-LOCKED = "Questo browser non ha la chiave della pagina: apri TIM Desk dal menu Start (TIM Desk > Apri TIM Desk) o con Apri nella tool-dashboard"
+from tim_desk.messages import msg
+
+LOCKED = msg("page_locked")
 ORIGIN = "http://127.0.0.1:8479"
 
 
@@ -11,9 +13,9 @@ async def test_regenerate_is_a_desk_event_in_the_activity_in_time_order(desk):
     rows = r.json()["rows"]
     assert r.status_code == 200
     assert rows[0]["kind"] == "desk"
-    assert rows[0]["text"] == "Desk avviato"
+    assert rows[0]["message"] == msg("desk_started")
     assert rows[-1]["kind"] == "desk"
-    assert rows[-1]["text"] == "Chiave della pagina rigenerata: gli altri browser hanno perso l'accesso"
+    assert rows[-1]["message"] == msg("page_key_regenerated")
     assert rows[-1]["at"] == desk.clock.now()
     assert [row["at"] for row in rows] == sorted(row["at"] for row in rows)
 
@@ -23,7 +25,7 @@ async def test_the_activity_answers_only_with_the_cookie(desk):
         r = await browser.get("/api/activity")
 
     assert r.status_code == 401
-    assert r.text == LOCKED
+    assert r.json() == {"error": LOCKED}
 
 
 async def test_an_open_page_receives_new_activity_rows_as_they_happen(desk):
@@ -36,10 +38,10 @@ async def test_an_open_page_receives_new_activity_rows_as_they_happen(desk):
 
     assert stream.status == 200
     assert snapshot == "rows"
-    assert rows[0]["text"] == "Desk avviato"
+    assert rows[0]["message"] == msg("desk_started")
     assert event == "activity"
     assert row["kind"] == "desk"
-    assert row["text"] == "Pagina aperta con un link monouso"
+    assert row["message"] == msg("page_opened_one_time_link")
     assert row["at"] == desk.clock.now()
 
 

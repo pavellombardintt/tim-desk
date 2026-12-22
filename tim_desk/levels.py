@@ -20,6 +20,8 @@ import ssl
 from dataclasses import dataclass
 from pathlib import Path
 
+from tim_desk.messages import CodedError
+
 log = logging.getLogger("tim_desk.levels")
 
 # The routing scripts of the 2nd level, copied into the image (container/).
@@ -73,8 +75,8 @@ class GkeCluster:
     ca: str  # the cluster's CA certificate, base64 of its PEM
 
 
-class LevelFailed(Exception):
-    """A level or the gcloud login did not come up, or gcloud did not answer; the text says why, for the page."""
+class LevelFailed(CodedError):
+    """A level or the gcloud login did not come up, or gcloud did not answer; `message` is coded for the page."""
 
 
 class XauthRejected(LevelFailed):
@@ -104,9 +106,9 @@ class LevelsSupervisor:
         try:
             await asyncio.wait_for(asyncio.get_running_loop().getaddrinfo(gateway, 500), CHECK_TIMEOUT)
         except TimeoutError:
-            raise LevelFailed(f"il nome {gateway} non si risolve in {CHECK_TIMEOUT} s") from None
+            raise LevelFailed("levels_dns_timeout", gateway=gateway, seconds=CHECK_TIMEOUT) from None
         except OSError as e:
-            raise LevelFailed(f"il nome {gateway} non si risolve: {e.strerror or e}") from None
+            raise LevelFailed("levels_dns_failed", gateway=gateway, detail=str(e.strerror or e)) from None
 
     async def level2_check(self, *, server):
         """The 2nd level server answers on 443, through the 1st level; returns the pin of its certificate, as
@@ -118,9 +120,9 @@ class LevelsSupervisor:
         try:
             _, writer = await asyncio.wait_for(asyncio.open_connection(server, 443, ssl=context), CHECK_TIMEOUT)
         except TimeoutError:
-            raise LevelFailed(f"{server} non risponde sulla porta 443 in {CHECK_TIMEOUT} s") from None
+            raise LevelFailed("levels_port443_timeout", server=server, seconds=CHECK_TIMEOUT) from None
         except (OSError, ssl.SSLError) as e:
-            raise LevelFailed(f"{server} non risponde sulla porta 443: {e.strerror or e}") from None
+            raise LevelFailed("levels_port443_failed", server=server, detail=str(e.strerror or e)) from None
         try:
             der = writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
         finally:
@@ -128,15 +130,15 @@ class LevelsSupervisor:
             with contextlib.suppress(OSError, ssl.SSLError):
                 await writer.wait_closed()
         if not der:
-            raise LevelFailed(f"{server} non ha presentato un certificato")
+            raise LevelFailed("levels_no_certificate", server=server)
         return certificate_pin(der)
 
     # ---- 1st level: strongSwan, IKEv1 aggressive + XAuth ----
 
     async def level1_up(self, *, gateway, group, domain, user, psk, otp):
-        _check_safe(gateway=gateway, gruppo=group, matricola=user)
+        _check_safe(gateway=gateway, group=group, matricola=user)
         if domain:
-            _check_safe(dominio=domain)
+            _check_safe(user_domain=domain)
         await self._start_charon()
         _restore_resolv()
         xauth_user = f"{domain}\\{user}" if domain else user
@@ -150,7 +152,7 @@ class LevelsSupervisor:
             # From here PSK and OTP live only inside charon.
             SWANCTL_CONF.unlink(missing_ok=True)
         if rc:
-            raise LevelFailed(f"configurazione di strongSwan non caricata: {_last_line(out)}")
+            raise LevelFailed("levels_swanctl_load_failed", detail=_last_line(out))
         rc, out = await _run(
             "swanctl", "--initiate", "--ike", "tim1", "--child", "tim1", "--timeout", str(LEVEL1_TIMEOUT),
             timeout=LEVEL1_TIMEOUT + 10,
@@ -160,11 +162,11 @@ class LevelsSupervisor:
             # keyingtries = 1, and whatever is left of the attempt goes: user and OTP are never sent twice.
             await _run("swanctl", "--terminate", "--ike", "tim1", "--force", timeout=10)
             if _XAUTH_FAILED.search(out):
-                raise XauthRejected("XAuth rifiutato dal gateway")
+                raise XauthRejected("XAuth rejected by the gateway")
             raise LevelFailed(_last_line(out))
         rc, out = await _run("ip", "-4", "-o", "addr", "show", "dev", "eth0")
         address = re.search(r"inet (\S+)/32", out)
-        return Level1Up(address=address[1] if address else "indirizzo sconosciuto")
+        return Level1Up(address=address[1] if address else "unknown")
 
     async def level1_down(self):
         if self._charon is None or self._charon.returncode is not None:
@@ -184,13 +186,13 @@ class LevelsSupervisor:
             if VICI_SOCKET.exists():
                 return
             await asyncio.sleep(0.2)
-        raise LevelFailed("strongSwan (charon) non è partito")
+        raise LevelFailed("levels_charon_failed")
 
     @staticmethod
     async def _lan():
         rc, out = await _run("ip", "-4", "route", "show", "dev", "eth0", "proto", "kernel")
         if rc or not out.split():
-            raise LevelFailed("rete del container non trovata su eth0")
+            raise LevelFailed("levels_lan_not_found")
         return out.split()[0]
 
     # ---- 2nd level: Ivanti with openconnect --protocol=pulse ----
@@ -216,7 +218,7 @@ class LevelsSupervisor:
         except TimeoutError:
             self._openconnect = None
             await _end(proc)
-            raise LevelFailed(f"nessuna risposta dal 2° livello in {LEVEL2_TIMEOUT} s") from None
+            raise LevelFailed("levels_level2_timeout", seconds=LEVEL2_TIMEOUT) from None
         except LevelFailed:
             self._openconnect = None
             await _end(proc)
@@ -255,11 +257,11 @@ class LevelsSupervisor:
         rc, sas = await _run("swanctl", "--list-sas", "--ike", "tim1")
         gateway = re.search(r"^\s*remote .* @ ([0-9a-fA-F.:]+)\[", sas, re.M)
         if "ESTABLISHED" not in sas or not gateway:
-            raise LevelFailed("il 1° livello è giù")
+            raise LevelFailed("levels_level1_down")
         rc, route = await _run("ip", "route", "show", "default", "dev", "eth0")
         via = re.search(r"via (\S+)", route)
         if not via:
-            raise LevelFailed("nessuna uscita su eth0 verso il gateway del 1° livello")
+            raise LevelFailed("levels_no_eth0_route")
         # The 1st level's own packets keep leaving eth0, whatever routes the 2nd level pushes.
         await _run("ip", "route", "replace", f"{gateway[1]}/32", "via", via[1], "dev", "eth0")
 
@@ -289,7 +291,7 @@ class LevelsSupervisor:
                     return text
         except TimeoutError:
             await self.gcloud_login_cancel()
-            raise LevelFailed(f"gcloud non ha dato il link in {GCLOUD_TIMEOUT} s") from None
+            raise LevelFailed("levels_gcloud_no_link", seconds=GCLOUD_TIMEOUT) from None
         except LevelFailed:
             await self.gcloud_login_cancel()
             raise
@@ -297,7 +299,7 @@ class LevelsSupervisor:
     async def gcloud_login_finish(self, code):
         proc, self._gcloud = self._gcloud, None
         if proc is None or proc.returncode is not None:
-            raise LevelFailed("il login gcloud non è più in corso")
+            raise LevelFailed("levels_gcloud_not_running")
         proc.stdin.write(code.encode() + b"\n")
         await proc.stdin.drain()
         proc.stdin.close()
@@ -306,13 +308,13 @@ class LevelsSupervisor:
             await proc.wait()
         except TimeoutError:
             await _end(proc)
-            raise LevelFailed(f"gcloud non ha risposto in {GCLOUD_TIMEOUT} s") from None
+            raise LevelFailed("levels_gcloud_timeout", seconds=GCLOUD_TIMEOUT) from None
         text = out.decode(errors="replace")
         _log_lines("gcloud", text)
         if proc.returncode:
             raise LevelFailed(_last_line(text))
         account = re.search(r"logged in as \[([^\]]+)\]", text)
-        return account[1] if account else "account sconosciuto"
+        return account[1] if account else "unknown"
 
     async def gcloud_login_cancel(self):
         proc, self._gcloud = self._gcloud, None
@@ -346,7 +348,7 @@ class LevelsSupervisor:
         try:
             return GcloudToken(out["credential"]["access_token"], out["credential"]["token_expiry"])
         except (KeyError, TypeError):
-            raise LevelFailed("gcloud config config-helper non ha dato un token") from None
+            raise LevelFailed("levels_gcloud_no_token") from None
 
     async def gke_cluster(self, *, project, location, name, https_proxy):
         out = await _gcloud_json(
@@ -356,7 +358,7 @@ class LevelsSupervisor:
         try:
             return GkeCluster(out["endpoint"], out["masterAuth"]["clusterCaCertificate"])
         except (KeyError, TypeError):
-            raise LevelFailed(f"gcloud non dà endpoint e CA del cluster {name}") from None
+            raise LevelFailed("levels_gcloud_no_cluster", cluster=name) from None
 
 
 async def _gcloud_json(https_proxy, *args):
@@ -372,7 +374,7 @@ async def _gcloud_json(https_proxy, *args):
         out, err = await asyncio.wait_for(proc.communicate(), GCLOUD_TIMEOUT)
     except TimeoutError:
         await _end(proc)
-        raise LevelFailed(f"gcloud non ha risposto in {GCLOUD_TIMEOUT} s") from None
+        raise LevelFailed("levels_gcloud_timeout", seconds=GCLOUD_TIMEOUT) from None
     if proc.returncode:
         text = err.decode(errors="replace")
         _log_lines("gcloud", text)
@@ -380,7 +382,7 @@ async def _gcloud_json(https_proxy, *args):
     try:
         return json.loads(out)
     except ValueError:
-        raise LevelFailed(f"gcloud {args[0]} non ha risposto in JSON") from None
+        raise LevelFailed("levels_gcloud_not_json", command=args[0]) from None
 
 
 async def _dialogue(proc, password, otp):
@@ -407,9 +409,9 @@ async def _dialogue(proc, password, otp):
             else:
                 kind = form or ("otp" if "password" in sent else "password")
                 if kind == "expired":
-                    raise LevelFailed("la password del 2° livello è scaduta: cambiala da un client Ivanti") from None
+                    raise LevelFailed("levels_password_expired") from None
                 if kind in sent:
-                    raise Level2Rejected(f"{label} chiesta di nuovo", password=kind == "password") from None
+                    raise Level2Rejected(f"{label} prompted again", password=kind == "password") from None
                 sent.add(kind)
                 answer = password if kind == "password" else otp
             form = None
@@ -461,7 +463,7 @@ async def _wait_for_tun():
         if rc == 0 and " inet " in f" {out}":
             return
         await asyncio.sleep(0.5)
-    raise LevelFailed(f"{TUN} senza indirizzo dopo il login")
+    raise LevelFailed("levels_tun_no_address", interface=TUN)
 
 
 async def _gcloud_proxy(https_proxy):
@@ -483,7 +485,7 @@ async def _run(*argv, timeout=30, env=None):
         out, _ = await asyncio.wait_for(proc.communicate(), timeout)
     except TimeoutError:
         await _end(proc)
-        return -1, f"{argv[0]}: nessuna risposta in {timeout} s"
+        return -1, f"{argv[0]}: no answer within {timeout} s"
     except asyncio.CancelledError:
         with contextlib.suppress(ProcessLookupError):
             proc.kill()
@@ -502,7 +504,7 @@ def _check_safe(**values):
     # They end up in strongSwan's configuration and on openconnect's command line.
     for what, value in values.items():
         if not _SAFE.fullmatch(value or ""):
-            raise LevelFailed(f"{what} non valido in Configurazione: {value!r}")
+            raise LevelFailed("levels_invalid_config_value", field=what, value=repr(value))
 
 
 def _restore_resolv():
@@ -604,7 +606,7 @@ secrets {{
 
 def _last_line(out):
     lines = [line.strip() for line in out.splitlines() if line.strip() and not line.startswith("plugin ")]
-    return lines[-1] if lines else "nessun messaggio"
+    return lines[-1] if lines else "no message"
 
 
 def _log_lines(source, out):

@@ -1,3 +1,6 @@
+from tim_desk.configuration import FIELDS_BY_PATH
+from tim_desk.messages import msg
+
 ORIGIN = "http://127.0.0.1:8479"
 POST = {"Origin": ORIGIN}
 
@@ -28,6 +31,7 @@ PERSONAL = {
     "chat_folders": ["C:\\code"],
     "chat_model": "un-modello",
     "browser": "chrome.exe",
+    "language": "en",
 }
 
 
@@ -43,7 +47,7 @@ async def test_a_first_start_has_an_empty_configuration(desk):
         "clients": {"gitlab": "", "kube_clusters": []},
     }
     assert r.json()["personal"] == {
-        "matricola": "", "postman_folders": [], "chat_folders": [], "chat_model": "", "browser": "",
+        "matricola": "", "postman_folders": [], "chat_folders": [], "chat_model": "", "browser": "", "language": "",
     }  # fmt: skip
 
 
@@ -59,8 +63,12 @@ async def test_saving_the_shared_and_personal_configuration_with_an_event_withou
     assert changed.status_code == 200
     assert r.json()["shared"] == SHARED
     assert r.json()["personal"] == {**PERSONAL, "matricola": "u000002"}
-    assert rows[-1]["text"] == "Configurazione cambiata: Personale · Matricola"
-    assert rows[-2]["text"].startswith("Configurazione cambiata: 1° livello · Gateway, 1° livello · Gruppo, ")
+    assert rows[-1]["message"] == msg("config_changed", fields=[FIELDS_BY_PATH["personal.matricola"].message])
+    assert rows[-2]["message"]["code"] == "config_changed"
+    assert rows[-2]["message"]["params"]["fields"][:2] == [
+        FIELDS_BY_PATH["shared.level1.gateway"].message,
+        FIELDS_BY_PATH["shared.level1.group"].message,
+    ]
     assert not any(v in str(rows) for v in ("vpn.example.test", "u000001", "u000002", "10.1.2.3"))
 
 
@@ -72,7 +80,9 @@ async def test_a_network_that_is_not_an_address_range_is_refused_and_nothing_is_
         after = await browser.get("/api/config")
 
     assert r.status_code == 400
-    assert "10.0.0.0/33" in r.json()["error"]
+    assert r.json()["error"] == msg(
+        "config_invalid_network", field=FIELDS_BY_PATH["shared.level1.networks"].message, value="10.0.0.0/33"
+    )
     assert after.json()["shared"]["level1"]["gateway"] == ""
 
 
@@ -92,7 +102,9 @@ async def test_domains_pasted_as_addresses_are_saved_as_names_and_what_is_not_a_
         "nexus.example.test",
     ]  # fmt: skip
     assert wrong.status_code == 400
-    assert wrong.json()["error"].startswith("2° livello · Domini: gitlab_example non è un dominio")
+    assert wrong.json()["error"] == msg(
+        "config_invalid_domain", field=FIELDS_BY_PATH["shared.level2.domains"].message, value="gitlab_example"
+    )
 
 
 async def test_hosts_of_an_environment_keep_their_path_prefix_and_what_is_not_a_host_is_refused(desk):
@@ -111,7 +123,9 @@ async def test_hosts_of_an_environment_keep_their_path_prefix_and_what_is_not_a_
         "api.example.test/cbe/WF/", "wf-*-evo.example.test", ".prod.example.test",
     ]  # fmt: skip
     assert wrong.status_code == 400
-    assert wrong.json()["error"].startswith("Produzione · Host: api example non è un host")
+    assert wrong.json()["error"] == msg(
+        "config_invalid_host", field=FIELDS_BY_PATH["shared.environments.produzione.hosts"].message, value="api example"
+    )
 
 
 async def test_a_kubernetes_cluster_that_is_not_name_project_location_cluster_is_refused(desk):
@@ -121,7 +135,10 @@ async def test_a_kubernetes_cluster_that_is_not_name_project_location_cluster_is
         )
 
     assert r.status_code == 400
-    assert r.json()["error"].startswith("Client · Cluster Kubernetes: collaudo=cluster-coll non è nome=progetto/")
+    assert r.json()["error"] == msg(
+        "config_invalid_cluster", field=FIELDS_BY_PATH["shared.clients.kube_clusters"].message,
+        value="collaudo=cluster-coll",
+    )  # fmt: skip
 
 
 async def test_export_for_a_colleague_gives_only_the_shared_part(desk):
@@ -141,7 +158,7 @@ async def test_export_for_a_colleague_gives_only_the_shared_part(desk):
 
 async def test_importing_a_colleagues_export_fills_the_shared_part_and_keeps_the_personal_one(desk):
     async with desk.unlocked_browser() as browser:
-        await browser.put("/api/config", json={"personal": {"matricola": "u000009"}}, headers=POST)
+        await browser.put("/api/config", json={"personal": {"matricola": "u000009", "language": "it"}}, headers=POST)
         r = await browser.post("/api/config/import", json={"shared": SHARED}, headers=POST)
         config = (await browser.get("/api/config")).json()
         rows = (await browser.get("/api/activity")).json()["rows"]
@@ -149,7 +166,8 @@ async def test_importing_a_colleagues_export_fills_the_shared_part_and_keeps_the
     assert r.status_code == 200
     assert config["shared"] == SHARED
     assert config["personal"]["matricola"] == "u000009"
-    assert rows[-1]["text"] == "Configurazione condivisa importata"
+    assert config["personal"]["language"] == "it"
+    assert rows[-1]["message"] == msg("config_shared_imported")
 
 
 async def test_an_import_that_is_not_a_shared_configuration_is_refused(desk):
@@ -158,5 +176,6 @@ async def test_an_import_that_is_not_a_shared_configuration_is_refused(desk):
         config = (await browser.get("/api/config")).json()
 
     assert r.status_code == 400
+    assert r.json()["error"] == msg("config_not_shared_export")
     assert config["personal"]["matricola"] == ""
 

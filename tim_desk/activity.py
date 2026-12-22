@@ -5,6 +5,8 @@ masks."""
 import itertools
 from collections import deque
 
+from tim_desk.messages import is_message, mask_value, msg
+
 LIMIT = 10_000
 
 DESK = "desk"
@@ -21,9 +23,11 @@ class Activity:
         self._rows = deque(maxlen=LIMIT)
         self._ids = itertools.count(1)
 
-    def add(self, kind, text, **details):
-        details = {k: self._mask(v) if isinstance(v, str) else v for k, v in details.items()}
-        row = {"id": next(self._ids), "at": self._clock.now(), "kind": kind, "text": self._mask(text), **details}
+    def add(self, kind, message, **details):
+        coded = message if is_message(message) else msg("raw", text=str(message))
+        masked_message = mask_value(coded, self._mask)
+        masked_details = {k: mask_value(v, self._mask) for k, v in details.items()}
+        row = {"id": next(self._ids), "at": self._clock.now(), "kind": kind, "message": masked_message, **masked_details}
         self._rows.append(row)
         self._events.publish("activity", row)
         return row

@@ -12,6 +12,7 @@ from urllib.parse import quote, quote_plus
 
 from tim_desk import secrets_file
 from tim_desk.configuration import ENVIRONMENTS
+from tim_desk.messages import CodedError, msg
 
 _NETWORK = "rete"  # the slot of a network secret's one value, never an environment name
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
@@ -63,34 +64,35 @@ def _by_value(pairs):
     return re.compile(b"|".join(shapes)), names
 
 
-def per_environment(environment):
-    """" per collaudo" in the page's sentences; nothing for a network secret."""
-    return f" per {environment}" if environment else ""
-
-
 @dataclass(frozen=True)
 class _Known:
-    purpose: str
+    purpose_code: str
     environments: tuple  # empty for a network secret
 
 
-# The secrets the Desk itself needs: each is "da impostare" until set. Only the network secrets are mandatory for the
-# guided setup; the Kibana ones can be skipped there.
+# The secrets the Desk itself needs: each is missing until set. Only the network secrets are mandatory for the guided
+# setup; the Kibana ones can be skipped there.
 KNOWN = {
-    "PSK_1_LIVELLO": _Known("PSK del 1° livello", ()),
-    "PASSWORD_2_LIVELLO": _Known("Password del 2° livello", ()),
-    "KIBANA_API_KEY": _Known("API key di Kibana evo", ("collaudo",)),
-    "PASSWORD_TIM": _Known("Password TIM, con la matricola, per Kibana green", ("produzione",)),
+    "PSK_1_LIVELLO": _Known("secret_purpose.PSK_1_LIVELLO", ()),
+    "PASSWORD_2_LIVELLO": _Known("secret_purpose.PASSWORD_2_LIVELLO", ()),
+    "KIBANA_API_KEY": _Known("secret_purpose.KIBANA_API_KEY", ("collaudo",)),
+    "PASSWORD_TIM": _Known("secret_purpose.PASSWORD_TIM", ("produzione",)),
 }
 
 
-class SecretError(ValueError):
+class SecretError(CodedError, ValueError):
     pass
 
 
 # The Desk secret that is the Kibana credential of each environment: an API key on collaudo, the TIM password with
 # the matricola (Basic) on produzione.
 KIBANA = {"collaudo": "KIBANA_API_KEY", "produzione": "PASSWORD_TIM"}
+
+
+def secret_activity_message(verb, name, environment):
+    """Coded Activity message for setting, changing or deleting a secret."""
+    code = f"secret_{verb}_env" if environment else f"secret_{verb}"
+    return msg(code, name=name, environment=environment) if environment else msg(code, name=name)
 
 
 class DeskSecrets:
@@ -128,23 +130,23 @@ class DeskSecrets:
             })  # fmt: skip
         return {
             "name": name,
-            "purpose": known.purpose if known else record.get("purpose", ""),
+            "purpose": msg(known.purpose_code) if known else record.get("purpose", ""),
             "network": bool(known and not known.environments),
             "mandatory": known is not None,
             "values": out,
         }
 
     def set(self, name, environment, value, purpose=None):
-        """Sets or replaces one value; returns "impostato" or "cambiato"."""
+        """Sets or replaces one value; returns "set" or "changed"."""
         if not isinstance(value, str) or not value:
-            raise SecretError("Il valore è vuoto")
+            raise SecretError("secret_empty_value")
         stored = self._stored()
         record = stored.get(name)
         if record is None and name not in KNOWN:
             if not _NAME.fullmatch(name):
-                raise SecretError("Il nome può avere solo lettere, cifre, '_', '-' e '.'")
+                raise SecretError("secret_invalid_name")
             if not isinstance(purpose, str) or not purpose.strip():
-                raise SecretError("Scrivi a cosa serve il segreto")
+                raise SecretError("secret_missing_purpose")
         record = stored.setdefault(name, {"values": {}})
         slot = self._slot(name, environment)
         if name not in KNOWN and isinstance(purpose, str) and purpose.strip():
@@ -152,13 +154,13 @@ class DeskSecrets:
         changed = slot in record["values"]
         record["values"][slot] = {"value": value, "set_at": self._clock.now()}
         self._save(stored)
-        return "cambiato" if changed else "impostato"
+        return "changed" if changed else "set"
 
     def delete(self, name, environment):
         stored = self._stored()
         record = stored.get(name, {"values": {}})
         if record["values"].pop(self._slot(name, environment), None) is None:
-            raise SecretError(f"{name} non ha un valore{per_environment(environment)}")
+            raise _no_value(name, environment)
         if not record["values"] and name not in KNOWN:
             del stored[name]
         self._save(stored)
@@ -166,7 +168,7 @@ class DeskSecrets:
     def reveal(self, name, environment):
         v = self._stored().get(name, {}).get("values", {}).get(self._slot(name, environment))
         if v is None:
-            raise SecretError(f"{name} non ha un valore{per_environment(environment)}")
+            raise _no_value(name, environment)
         return v["value"]
 
     def mark_used(self, name, environment):
@@ -191,7 +193,7 @@ class DeskSecrets:
         if environment == "collaudo":
             return name, f"ApiKey {secret}"
         if not matricola:
-            raise SecretError("Kibana produzione vuole la matricola: impostala prima")
+            raise SecretError("secret_kibana_needs_matricola")
         return name, "Basic " + base64.b64encode(f"{matricola}:{secret}".encode()).decode()
 
     def mark_rejected(self, name, environment):
@@ -209,9 +211,15 @@ class DeskSecrets:
         allowed = _slots(name)
         if environment not in allowed:
             if allowed == (None,):
-                raise SecretError(f"{name} è un segreto di rete: non ha ambienti")
-            raise SecretError(f"{name} ha un valore solo per: {', '.join(allowed)}")
+                raise SecretError("secret_network_no_env", name=name)
+            raise SecretError("secret_allowed_envs", name=name, environments=", ".join(allowed))
         return environment or _NETWORK
+
+
+def _no_value(name, environment):
+    if environment:
+        return SecretError("secret_no_value_env", name=name, environment=environment)
+    return SecretError("secret_no_value", name=name)
 
 
 def _slots(name):

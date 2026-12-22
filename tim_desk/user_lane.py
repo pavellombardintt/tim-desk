@@ -21,9 +21,10 @@ import re
 from dataclasses import dataclass
 
 from tim_desk.configuration import kube_clusters
-from tim_desk.connection import GOOGLE_APIS, LEVEL_LABELS, UP
+from tim_desk.connection import GOOGLE_APIS, UP
 from tim_desk.levels import LevelFailed
 from tim_desk.activity import USER_LANE
+from tim_desk.messages import english, msg
 
 FORWARDS_FROM = 8482
 CONNECT_TIMEOUT = 15
@@ -32,8 +33,8 @@ ANSWER_TIMEOUT = 60
 CHUNK = 65536
 KUBE_PORT = 443
 CORPORATE_407 = (
-    "TIM Desk: il proxy aziendale {exit} chiede le credenziali TIM per {host}; il Desk non le manda, quindi dalla "
-    "corsia utente questo host non si raggiunge.\n"
+    "TIM Desk: corporate proxy {exit} asks for TIM credentials for {host}; the Desk does not send them, so this host "
+    "cannot be reached from the user lane.\n"
 )
 _HTTP_URL = re.compile(r"http://(\[[^\]]+\]|[^/:?#]+)(?::(\d+))?([/?].*)?", re.IGNORECASE)
 # The client of a connection, from its User-Agent: the first needle found names it.
@@ -62,7 +63,7 @@ class _Refused(Exception):
     """The lane answers by itself instead of opening the way."""
 
     def __init__(self, status, body, outcome):
-        super().__init__(outcome)
+        super().__init__(english(outcome))
         self.status, self.body, self.outcome = status, body, outcome
 
 
@@ -70,7 +71,7 @@ class _Refused(Exception):
 class _Row:
     client: str = "?"
     target: str = ""
-    outcome: str = ""
+    outcome: dict | None = None
     sent: int = 0  # from the client to the host
     received: int = 0  # from the host to the client
 
@@ -108,12 +109,13 @@ class UserLane:
                 elif target.lower().startswith("http://"):
                     await self._http(method, target, version, head, headers, reader, writer, row)
                 else:
-                    raise _Refused(400, "TIM Desk: la corsia utente vuole CONNECT o un URL http://\n", "400")
+                    raise _Refused(400, "TIM Desk: the user lane expects CONNECT or an http:// URL\n",
+                                   msg("outcome_status", status=400))  # fmt: skip
             except _Refused as r:
                 row.outcome = r.outcome
                 await _reply(writer, r.status, r.body)
         except Exception as e:
-            row.outcome = row.outcome or f"errore: {e or type(e).__name__}"
+            row.outcome = row.outcome or msg("outcome_error", detail=str(e) or type(e).__name__)
             log.warning("user lane connection broken: %r", e)
         finally:
             _close(writer)
@@ -126,7 +128,8 @@ class UserLane:
         host, _, port = target.rpartition(":")
         host = host.strip("[]").lower()
         if not host or not port.isdigit():
-            raise _Refused(400, f"TIM Desk: CONNECT vuole host:porta, non {target}\n", "400")
+            raise _Refused(400, f"TIM Desk: CONNECT expects host:port, not {target}\n",
+                           msg("outcome_status", status=400))  # fmt: skip
         row.target = f"{host}:{port}"
         self._level_up_for(host)
 
@@ -146,7 +149,7 @@ class UserLane:
     async def _http(self, method, target, version, head, headers, reader, writer, row):
         m = _HTTP_URL.fullmatch(target)
         if not m:
-            raise _Refused(400, f"TIM Desk: URL non valido: {target}\n", "400")
+            raise _Refused(400, f"TIM Desk: invalid URL: {target}\n", msg("outcome_status", status=400))
         host, port, path = m[1].strip("[]").lower(), int(m[2] or 80), m[3] or "/"
         row.target = f"{host}:{port}"
         self._level_up_for(host)
@@ -170,8 +173,8 @@ class UserLane:
                 try:
                     answer = await asyncio.wait_for(up_reader.readuntil(b"\r\n\r\n"), ANSWER_TIMEOUT)
                 except (OSError, asyncio.IncompleteReadError) as e:
-                    raise _Refused(502, f"TIM Desk: {_label(exit_)} non ha risposto per {host}:{port} ({e})\n",
-                                   "502 nessuna risposta") from None  # fmt: skip
+                    raise _Refused(502, f"TIM Desk: {_label(exit_)} gave no answer for {host}:{port} ({e})\n",
+                                   msg("outcome_no_answer")) from None  # fmt: skip
             if exit_ and _status(answer) == 407:
                 raise _corporate_407(exit_, host)
             writer.write(answer)
@@ -207,19 +210,19 @@ class UserLane:
                 _close(up_writer)
                 raise
             return up_reader, up_writer, exit_, result
-        unreachable = f"TIM Desk: {host}:{port} non raggiungibile ({'; '.join(errors)})\n"
-        raise _Refused(502, unreachable, "502 non raggiungibile")
+        unreachable = f"TIM Desk: {host}:{port} unreachable ({'; '.join(errors)})\n"
+        raise _Refused(502, unreachable, msg("outcome_unreachable"))
 
     def _level_up_for(self, host):
         """Refuses at once a host of a level that is down."""
         if level := self._connection.down_level_for(host):
-            reason = f"{LEVEL_LABELS[level]} giù"
-            raise _Refused(503, f"TIM Desk: {reason}\n", f"503 {reason}")
+            label = english(msg(f"level.{level}"))
+            raise _Refused(503, f"TIM Desk: {label} down\n", msg("outcome_level_down", level=msg(f"level.{level}")))
 
     def _level_up_for_google(self):
         if not self._connection.is_up("level1"):
-            reason = f"{LEVEL_LABELS['level1']} giù"
-            raise _Refused(503, f"TIM Desk: {reason}\n", f"503 {reason}")
+            label = english(msg("level.level1"))
+            raise _Refused(503, f"TIM Desk: {label} down\n", msg("outcome_level_down", level=msg("level.level1")))
 
     # ---- the lane's own answers ----
 
@@ -231,30 +234,36 @@ class UserLane:
                 "kind": "ExecCredential",
                 "status": {"token": token.token, "expirationTimestamp": token.expiry},
             }
-            row.outcome = "200 token gcloud"
+            row.outcome = msg("outcome_gcloud_token")
         elif method == "GET" and path == "/kube/clusters":
             clusters = []
             for port, c in self._clusters.items():
                 found = await self._cluster(port)
                 clusters.append({"name": c.name, "port": port, "endpoint": found.endpoint, "ca": found.ca})
             body = {"clusters": clusters}
-            row.outcome = f"200 {len(clusters)} cluster"
+            row.outcome = (
+                msg("outcome_kube_clusters_one")
+                if len(clusters) == 1
+                else msg("outcome_kube_clusters_many", count=len(clusters))
+            )
         else:
-            raise _Refused(404, "TIM Desk: la corsia utente è un proxy, non un sito\n", "404")
+            raise _Refused(404, "TIM Desk: the user lane is a proxy, not a web site\n",
+                           msg("outcome_status", status=404))  # fmt: skip
         await _reply(writer, 200, json.dumps(body), "application/json")
 
     async def _gcloud(self, ask, **settings):
         gcloud = self._connection.snapshot()["levels"]["gcloud"]
         if gcloud["state"] != UP:
-            raise _Refused(503, "TIM Desk: gcloud non collegato: fai il login gcloud da Collegamento\n",
-                           "503 gcloud non collegato")  # fmt: skip
+            raise _Refused(503, "TIM Desk: gcloud not logged in: complete the gcloud login from Connection\n",
+                           msg("outcome_gcloud_down"))  # fmt: skip
         # Google's APIs are reached through the 1st level only: without it the login is not expired, just unreachable.
         self._level_up_for_google()
         try:
             return await ask(https_proxy=self._pac.https_proxy(GOOGLE_APIS), **settings)
         except LevelFailed as e:
-            self._connection.expire_gcloud(str(e), gcloud["since"])
-            raise _Refused(503, f"TIM Desk: gcloud non risponde: {e}\n", f"503 gcloud: {e}") from None
+            self._connection.expire_gcloud(e.message, gcloud["since"])
+            raise _Refused(503, f"TIM Desk: gcloud did not answer: {e}\n",
+                           msg("outcome_gcloud_error", detail=e.message)) from None  # fmt: skip
 
     async def _cluster(self, port):
         if port not in self._found:
@@ -277,14 +286,14 @@ class UserLane:
                 try:
                     up_reader, up_writer = await self._network.open_connection(found.endpoint, KUBE_PORT)
                 except OSError as e:
-                    raise _Refused(None, None, f"502 non raggiungibile: {e or type(e).__name__}") from None
-                row.outcome = "aperta, inoltro"
+                    raise _Refused(None, None, msg("outcome_unreachable_detail", detail=str(e) or type(e).__name__)) from None
+                row.outcome = msg("outcome_opened_forward")
                 await _splice(reader, writer, up_reader, up_writer, row)
             except _Refused as r:
                 # Plain TCP: no answer to give, only the connection to close.
                 row.outcome = r.outcome
             except Exception as e:
-                row.outcome = row.outcome or f"errore: {e or type(e).__name__}"
+                row.outcome = row.outcome or msg("outcome_error", detail=str(e) or type(e).__name__)
                 log.warning("user lane forward %d broken: %r", port, e)
             finally:
                 if up_writer:
@@ -296,14 +305,22 @@ class UserLane:
 
     def _record(self, row, started):
         duration = self._clock.now() - started
-        text = (f"{row.client} · {row.target} · {row.outcome} · {_size(row.sent)} inviati, "
-                f"{_size(row.received)} ricevuti · {_seconds(duration)}")  # fmt: skip
+        outcome = row.outcome or msg("outcome_error", detail="")
+        message = msg(
+            "user_lane_connection",
+            client=row.client,
+            target=row.target,
+            outcome=outcome,
+            bytes_out=msg("fmt_bytes", bytes=row.sent),
+            bytes_in=msg("fmt_bytes", bytes=row.received),
+            duration=msg("fmt_duration", seconds=duration),
+        )
         self._activity.add(
-            USER_LANE, text, client=row.client, target=row.target, outcome=row.outcome, bytes_out=row.sent,
+            USER_LANE, message, client=row.client, target=row.target, outcome=outcome, bytes_out=row.sent,
             bytes_in=row.received, duration=duration,
         )  # fmt: skip
         log.info("user lane connection", extra={"pino": {
-            "listener": "user lane", "client": row.client, "target": row.target, "outcome": row.outcome,
+            "listener": "user lane", "client": row.client, "target": row.target, "outcome": english(outcome),
             "bytesOut": row.sent, "bytesIn": row.received, "duration": duration,
         }})  # fmt: skip
 
@@ -311,7 +328,7 @@ class UserLane:
 def _corporate_407(exit_, host):
     """A 407 of a corporate proxy: the Desk sends no TIM credentials, and the client gets no login dialog."""
     body = CORPORATE_407.format(exit=_label(exit_), host=host)
-    return _Refused(502, body, "502 il proxy aziendale chiede le credenziali")
+    return _Refused(502, body, msg("outcome_proxy_auth"))
 
 
 async def _connect_through(exit_, reader, writer, host, port):
@@ -324,7 +341,8 @@ async def _connect_through(exit_, reader, writer, host, port):
         raise _corporate_407(exit_, host)
     if status != 200:
         line = answer.split(b"\r\n")[0].decode("latin-1")
-        raise _Refused(502, f"TIM Desk: il proxy aziendale {_label(exit_)} ha risposto {line}\n", f"502 proxy {status}")
+        raise _Refused(502, f"TIM Desk: corporate proxy {_label(exit_)} answered {line}\n",
+                       msg("outcome_proxy_status", status=status))  # fmt: skip
 
 
 async def _pipe(reader, writer, row, counter):
@@ -392,22 +410,8 @@ def _client(user_agent):
 
 
 def _label(exit_):
-    return "diretta" if exit_ is None else f"{exit_[0]}:{exit_[1]}"
+    return "direct" if exit_ is None else f"{exit_[0]}:{exit_[1]}"
 
 
 def _opened(exit_):
-    return "aperta, diretta" if exit_ is None else f"aperta via {_label(exit_)}"
-
-
-def _size(n):
-    if n < 1000:
-        return f"{n} B"
-    for unit in ("kB", "MB", "GB"):
-        n /= 1000
-        if n < 1000 or unit == "GB":
-            return f"{n:.1f} {unit}".replace(".", ",")
-
-
-def _seconds(s):
-    s = max(0, round(s))
-    return f"{s // 60} min {s % 60} s" if s >= 60 else f"{s} s"
+    return msg("outcome_opened_direct") if exit_ is None else msg("outcome_opened_proxy", proxy=_label(exit_))

@@ -21,8 +21,8 @@ from urllib.parse import urlsplit
 import httpx
 
 from tim_desk.configuration import ENVIRONMENTS
-from tim_desk.connection import LEVEL_LABELS
 from tim_desk.desk_secrets import SecretError
+from tim_desk.messages import CodedError, msg
 
 TIMEOUT = httpx.Timeout(60, connect=15)
 PATH_SIZE = 1000  # records of one transaction: far more than any path
@@ -104,10 +104,10 @@ def _flat(source, prefix=""):
             yield f"{prefix}{key}", value
 
 
-class TransactionError(Exception):
-    def __init__(self, message, status=400):
-        super().__init__(message)
-        self.status = status
+class TransactionError(CodedError):
+    def __init__(self, code_or_message, http_status=400, **params):
+        super().__init__(code_or_message, **params)
+        self.status = http_status
 
 
 def _field(source, dotted):
@@ -283,12 +283,12 @@ def _messages(records):
             continue
         code = r.get("error_code") or ""
         if _GATEWAY_REFUSAL.match(code):
-            messages.append(f"il gateway ha rifiutato la chiamata: {code}")
+            messages.append(msg("tx_gateway_refused", code=code))
             continue
         m = _PROXY_MODULE.match(r.get("apiProxyName") or "")
         if m and m[1].lower() not in containers and m[1].lower() not in missing:
             missing.append(m[1].lower())
-            messages.append(f"nessuna riga di {m[1].lower()} in Kibana")
+            messages.append(msg("tx_bff_missing", bff=m[1].lower()))
     return messages, missing
 
 
@@ -303,7 +303,7 @@ class TransactionPaths:
     async def path(self, environment, transaction_id, window="24h", at=None):
         transaction_id = (transaction_id or "").strip()
         if not transaction_id:
-            raise TransactionError("Scrivi il transaction id")
+            raise TransactionError("tx_missing_id")
         span = self._window(window, at)
         indices = INDICES[_environment(environment)]
         hits = await self._search(environment, f"{indices.gateway},{indices.services}", {
@@ -324,21 +324,21 @@ class TransactionPaths:
     def _window(self, name, at):
         if name == "around":
             if at is None:
-                raise TransactionError("La finestra intorno a un'ora vuole quell'ora")
+                raise TransactionError("tx_around_needs_time")
             return {"name": name, "from": at - AROUND, "to": at + AROUND}
         if name not in WINDOWS:
-            raise TransactionError(f"Finestra sconosciuta: {name}")
+            raise TransactionError("tx_unknown_window", window=name)
         now = self._clock.now()
         return {"name": name, "from": now - WINDOWS[name], "to": now}
 
     async def find(self, environment, proxy="", url="", at=None, minutes=5):
-        """Trova la transaction: the API gateway's calls on a proxy and with a text in their URL (for example the
-        line), `minutes` around `at` (now, if not given), the newest first."""
+        """Find transaction: the API gateway's calls on a proxy and with a text in their URL (for example the line),
+        `minutes` around `at` (now, if not given), the newest first."""
         proxy, url = (proxy or "").strip(), (url or "").strip()
         if not proxy and not url:
-            raise TransactionError("Scrivi il proxy o un testo dell'URL (per esempio la linea)")
+            raise TransactionError("tx_find_missing_filter")
         if not 1 <= minutes <= FIND_MINUTES:
-            raise TransactionError(f"La finestra di Trova va da 1 a {FIND_MINUTES} minuti")
+            raise TransactionError("tx_find_minutes_range", max=FIND_MINUTES)
         at = self._clock.now() if at is None else at
         span = {"name": "find", "from": at - minutes * 60, "to": at + minutes * 60}
         wanted = [{"match_phrase": {f"Evento.{field}": text}} for field, text in (("apiProxyName", proxy), ("url", url))
@@ -392,10 +392,10 @@ class TransactionPaths:
         indices = INDICES[_environment(environment)]
         if not id_ or not any(fnmatch.fnmatchcase(index, p) or fnmatch.fnmatchcase(index, f".ds-{p}-*")
                               for p in (indices.gateway, indices.services)):  # fmt: skip
-            raise TransactionError(f"{key} non è un record della sezione Transaction")
+            raise TransactionError("tx_not_a_record", key=key)
         hits = await self._search(environment, index, {"size": 1, "query": {"ids": {"values": [id_]}}})
         if not hits["hits"]:
-            raise TransactionError(f"Kibana {environment} non ha più il record {key}", 404)
+            raise TransactionError("tx_record_not_found", http_status=404, environment=environment, key=key)
         return hits["hits"][0].get("_source") or {}
 
     # ---- the adapter of an environment: its Kibana, its indices, its Desk secret ----
@@ -404,16 +404,15 @@ class TransactionPaths:
         doc = self._configuration.read()
         kibana = doc["shared"]["environments"][environment]["kibana"].strip()
         if not kibana:
-            raise TransactionError(f"Kibana {environment} non è nella configurazione: scrivi il suo host in Configurazione")
+            raise TransactionError("tx_kibana_not_configured", environment=environment)
         base = (kibana if "://" in kibana else f"https://{kibana}").rstrip("/")
         host = httpx.URL(base).host
         if level := self._connection.down_level_for(host):
-            raise TransactionError(f"{LEVEL_LABELS[level]} giù: ricollegalo da Collegamento per Kibana {environment}",
-                                   503)  # fmt: skip
+            raise TransactionError("tx_level_down", http_status=503, level=msg(f"level.{level}"), environment=environment)
         try:
             secret, authorization = self._secrets.kibana_authorization(environment, doc["personal"]["matricola"])
         except SecretError as e:
-            raise TransactionError(f"Kibana {environment} senza il suo segreto: {e}") from None
+            raise TransactionError("tx_kibana_missing_secret", environment=environment, detail=e.message) from None
         headers = {
             "Authorization": authorization, "x-elastic-internal-origin": "kibana", "elastic-api-version": "1",
             "kbn-xsrf": "tim-desk",
@@ -424,19 +423,21 @@ class TransactionPaths:
                 r = await client.post(f"{base}/internal/search/es", headers=headers,
                                       json={"params": {"index": index, "body": body}})  # fmt: skip
             except httpx.HTTPError as e:
-                raise TransactionError(f"Kibana {environment} non raggiungibile: {e or type(e).__name__}", 502) from None
+                raise TransactionError("tx_kibana_unreachable", http_status=502, environment=environment,
+                                       detail=str(e) or type(e).__name__) from None  # fmt: skip
         if r.status_code == 401:
             self._secrets.mark_rejected(secret, environment)
-            raise TransactionError(f"Kibana {environment} ha rifiutato {secret} (401): cambialo in Configurazione", 502)
+            raise TransactionError("tx_kibana_rejected", http_status=502, environment=environment, secret=secret)
         if not r.is_success:
-            raise TransactionError(f"Kibana {environment} ha risposto {r.status_code}: {_error_text(r)}", 502)
+            raise TransactionError("tx_kibana_status", http_status=502, environment=environment, status=r.status_code,
+                                   detail=_error_text(r))  # fmt: skip
         self._secrets.mark_used(secret, environment)
         return r.json()["rawResponse"]["hits"]
 
 
 def _environment(environment):
     if environment not in ENVIRONMENTS:
-        raise TransactionError(f"Ambiente sconosciuto: {environment}")
+        raise TransactionError("tx_unknown_environment", environment=environment)
     return environment
 
 

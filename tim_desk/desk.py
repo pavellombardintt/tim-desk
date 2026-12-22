@@ -26,6 +26,7 @@ from tim_desk.page import create_page
 from tim_desk.page_key import PageKey
 from tim_desk.postman_files import PostmanFiles, mounted
 from tim_desk.activity import DESK, Activity
+from tim_desk.messages import msg
 from tim_desk.transaction_path import TransactionPaths
 from tim_desk.under_review import UnderReview
 from tim_desk.user_lane import UserLane
@@ -99,7 +100,7 @@ def create_desk(
     confirmations = Confirmations(clock, events)
     desk_secrets = DeskSecrets(secrets_dir, clock)
     activity = Activity(clock, events, desk_secrets.mask)
-    activity.add(DESK, "Desk avviato")
+    activity.add(DESK, msg("desk_started"))
     levels_log = LevelsLog(clock, events, desk_secrets.mask)
     configuration = Configuration(config_dir)
     pac = CorporatePac(upstreams, clock)

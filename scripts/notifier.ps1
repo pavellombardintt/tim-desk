@@ -59,16 +59,50 @@ public static class TimDeskToastClicks {
 $toasts = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app)
 $history = [Windows.UI.Notifications.ToastNotificationManager]::History
 $shown = @{}  # confirmation id -> its toast, while it is up: the reference keeps its click handler alive
+$catalogPath = Join-Path (Split-Path $PSScriptRoot) 'tim_desk\static\messages.json'
+$catalog = Get-Content -Raw -Encoding UTF8 $catalogPath | ConvertFrom-Json
 
 function Escape($text) { [Security.SecurityElement]::Escape([string]$text) }
 
+# The language from the personal configuration (ADR 0001), read at each toast so a change takes effect at once.
+function ToastLanguage {
+    $configured = ''
+    try {
+        $configured = [string](Get-Content -Raw -Encoding UTF8 (Join-Path $ConfigDir 'config.json') -ErrorAction Stop | ConvertFrom-Json).personal.language
+    } catch {}
+    $configured = $configured.Trim().ToLowerInvariant()
+    if ($configured -eq 'it' -or $configured -eq 'en') { return $configured }
+    if ([Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'it') { return 'it' }
+    return 'en'
+}
+
+function Format-DeskMessage($msg, [string]$lang) {
+    if ($null -eq $msg) { return '' }
+    if ($msg -is [string]) { return $msg }
+    $code = [string]$msg.code
+    $texts = $catalog.$lang
+    $prop = $texts.PSObject.Properties[$code]
+    $template = if ($prop) { [string]$prop.Value } else { $code }
+    return [regex]::Replace($template, '\{([a-zA-Z0-9_]+)\}', {
+        param($m)
+        $key = $m.Groups[1].Value
+        if ($null -eq $msg.params) { return '' }
+        $p = $msg.params.PSObject.Properties[$key]
+        if (-not $p) { return '' }
+        return Format-DeskMessage $p.Value $lang
+    })
+}
+
 function Show($c) {
+    $lang = ToastLanguage
+    $title = Format-DeskMessage ([pscustomobject]@{ code = 'toast_confirmation_title'; params = [pscustomobject]@{} }) $lang
+    $sentence = Format-DeskMessage $c.sentence $lang
     $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
     $xml.LoadXml(@"
 <toast launch="conferme/$($c.id)" duration="long">
   <visual><binding template="ToastGeneric">
-    <text>L'agente aspetta la tua conferma</text>
-    <text>$(Escape $c.sentence)</text>
+    <text>$(Escape $title)</text>
+    <text>$(Escape $sentence)</text>
     <text>$(Escape $c.technical)</text>
   </binding></visual>
 </toast>

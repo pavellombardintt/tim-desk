@@ -22,10 +22,11 @@ from starlette.requests import Request
 
 from tim_desk.configuration import ENVIRONMENTS, environment_of, kibana_of
 from tim_desk.confirmations import CONFIRMED, EXPIRED, REFUSED, WITHDRAWN
-from tim_desk.connection import LEVEL_LABELS, LEVELS
+from tim_desk.connection import LEVELS
 from tim_desk.desk_secrets import SecretError, fill, placeholders
 from tim_desk.guard import ALLOW, CONFIRM, DENY, decide
 from tim_desk.activity import AGENT_LANE, DESK
+from tim_desk.messages import english, mask_value, msg
 
 OFFLINE = "offline"
 VERDICT = "x-desk-verdict"
@@ -44,9 +45,9 @@ _DROPPED_BACK = {"connection", "keep-alive", "transfer-encoding", "content-lengt
 # Shown in a confirmation's details with the scheme only: a credential the Desk does not know could be in them.
 _HIDDEN = {"authorization", "proxy-authorization", "cookie"}
 DETAILS_BODY = 64 * 1024  # characters of the body a confirmation shows
-REFUSED_REASON = "{reason}: l'utente ha risposto No"
-EXPIRED_REASON = "{reason}: nessuna risposta dell'utente in 2 minuti"
-WITHDRAWN_REASON = "{reason}: la richiesta è stata ritirata prima di una risposta"
+REFUSED_REASON = "{reason}: the user answered No"
+EXPIRED_REASON = "{reason}: no answer from the user within 2 minutes"
+WITHDRAWN_REASON = "{reason}: the request was withdrawn before an answer"
 
 
 @dataclass
@@ -86,16 +87,16 @@ class AgentLane:
         sent = await request.body()
         name = _host_name(request.headers.get("host", ""))
         if request.headers.get("origin") is not None:
-            answer = _refusal(DENY, "una pagina web non usa la corsia agente")
+            answer = _refusal(DENY, "a web page cannot use the agent lane")
         elif name not in _LOOPBACK_NAMES:
-            answer = _refusal(DENY, f"la corsia agente si chiama solo come 127.0.0.1, non come {name}")
+            answer = _refusal(DENY, f"the agent lane must be called as 127.0.0.1, not {name}")
         elif scope["method"] == "GET" and target == "/status":
             answer = _Answer(200, ALLOW, *_json(await self._status()))
         elif target.lower().startswith(("/https://", "/http://")):
             target = target[1:]
             answer = await self._forward(request.method, request.headers, sent, target, receive)
         else:
-            answer = _refusal(DENY, "la corsia agente conosce /https://… e /status", status=404)
+            answer = _refusal(DENY, "the agent lane serves /https://... and /status", status=404)
         mask = self._secrets.mask
         body = mask(answer.body)
         headers = [(k, mask(v)) for k, v in answer.headers]
@@ -125,25 +126,23 @@ class AgentLane:
         if names := placeholders(url.encode("latin-1"), body, *(v for _, v in headers)):
             # A search script could give a value back changed, past the masks; Kibana needs none of them anyway.
             if kibana is not None:
-                reason = "i segnaposto {{secret:…}} non vanno a Kibana: il suo segreto lo mette il Desk"
+                reason = "{{secret:...}} placeholders cannot be sent to Kibana: the Desk supplies its credential"
                 return _refusal(DENY, reason, rule=decision.rule)
             environment = environment_of(host, doc["shared"])
             if environment is None:
-                reason = f"{host} non è in nessun ambiente: i segnaposto {{{{secret:…}}}} non hanno un valore"
+                reason = f"{host} does not belong to any environment: {{{{secret:...}}}} placeholders have no value"
                 return _refusal(DENY, reason, rule=decision.rule)
             for name in names:
                 try:
                     values[name] = self._secrets.reveal(name, environment)
                 except SecretError as e:
-                    self._activity.add(
-                        DESK, f"Corsia agente: segnaposto {{{{secret:{name}}}}} senza valore per {environment}"
-                    )
+                    self._activity.add(DESK, msg("agent_lane_secret_missing", name=name, environment=environment))
                     return _refusal(DENY, f"{{{{secret:{name}}}}}: {e}", rule=decision.rule)
         if kibana is not None:
             try:
                 secret, authorization = self._secrets.kibana_authorization(kibana, doc["personal"]["matricola"])
             except SecretError as e:
-                reason = f"Kibana {kibana} senza il suo segreto ({e}): chiedi all'utente di completare la Configurazione"
+                reason = f"Kibana {kibana} is missing its secret ({e}): ask the user to complete Configuration"
                 return _refusal(DENY, reason, rule=decision.rule)
         verdict, confirmation = ALLOW, None
         if decision.decision == CONFIRM:
@@ -164,7 +163,7 @@ class AgentLane:
             body = fill(body, values)
         if kibana is not None:
             if any(k.lower() == b"authorization" for k, _ in headers):
-                self._activity.add(DESK, f"Corsia agente: Authorization verso Kibana {kibana} sostituito con {secret}")
+                self._activity.add(DESK, msg("agent_lane_kibana_auth_replaced", environment=kibana, secret=secret))
                 headers = [(k, v) for k, v in headers if k.lower() != b"authorization"]
             headers.append((b"authorization", authorization.encode()))
         errors = []
@@ -188,14 +187,15 @@ class AgentLane:
                 mark = self._secrets.mark_rejected if response.status_code == 401 else self._secrets.mark_used
                 mark(secret, kibana)
             return _Answer(response.status_code, verdict, content, back, rule=decision.rule, confirmation=confirmation)
-        reason = f"{host} non raggiungibile ({'; '.join(errors)})"
+        reason = f"{host} unreachable ({'; '.join(errors)})"
         headers = [(b"content-type", b"text/plain; charset=utf-8"), (UNREACHABLE.encode(), b"1")]
         return _Answer(502, verdict, f"TIM Desk: {reason}\n".encode(), headers, reason, decision.rule, confirmation)
 
     async def _confirm(self, decision, url, method, details, receive):
         """The confirmation once closed: by the user's answer, by its expiry, or withdrawn when the agent hangs up."""
         technical = self._secrets.mask(f"{method} {url}")
-        c = self._confirmations.open(sentence=decision.sentence, technical=technical, request=details)
+        sentence = mask_value(decision.sentence, self._secrets.mask)
+        c = self._confirmations.open(sentence=sentence, technical=technical, request=details)
         waiting = asyncio.ensure_future(self._confirmations.wait(c))
         gone = asyncio.ensure_future(_hung_up(receive))
         try:
@@ -221,10 +221,11 @@ class AgentLane:
             shown.append([name, mask(value)])
         text = body.decode("utf-8", "replace")
         caller = next((v for k, v in shown if k.lower() == "user-agent"), None)
+        guard_detail = mask_value(decision.guard_message or msg("raw", text=decision.reason), mask)
         return {
             "method": method, "url": mask(url), "headers": shown, "body": mask(text[:DETAILS_BODY]),
-            "body_cut": len(text) > DETAILS_BODY, "rule": decision.rule, "guard": mask(decision.reason),
-            "caller": caller or "senza User-Agent",
+            "body_cut": len(text) > DETAILS_BODY, "rule": decision.rule, "guard": guard_detail,
+            "caller": caller,
         }  # fmt: skip
 
     def _transport(self, exit_):
@@ -248,11 +249,19 @@ class AgentLane:
 
     def _record(self, method, url, answer, started):
         duration = self._clock.now() - started
-        text = f"{method} {url} · {answer.verdict} · {answer.status} · {_seconds(duration)}"
+        dur = msg("fmt_seconds", seconds=duration)
         if answer.reason:
-            text += f" · {answer.reason}"
+            message = msg(
+                "agent_lane_request_reason", method=method, url=url, verdict=answer.verdict, status=answer.status,
+                duration=dur, reason=answer.reason,
+            )  # fmt: skip
+        else:
+            message = msg(
+                "agent_lane_request", method=method, url=url, verdict=answer.verdict, status=answer.status,
+                duration=dur,
+            )  # fmt: skip
         self._activity.add(
-            AGENT_LANE, text, method=method, url=url, verdict=answer.verdict, status=answer.status,
+            AGENT_LANE, message, method=method, url=url, verdict=answer.verdict, status=answer.status,
             reason=answer.reason, rule=answer.rule, duration=duration,
         )  # fmt: skip
 
@@ -281,7 +290,7 @@ def _refusal(verdict, reason, status=403, rule=None, confirmation=None):
 
 
 def _offline(level, decision, confirmation=None):
-    reason = f"{LEVEL_LABELS[level]} giù: chiedi all'utente di ricollegarsi"
+    reason = f"{english(msg(f'level.{level}'))} down: ask the user to reconnect"
     return _refusal(OFFLINE, reason, rule=decision.rule, confirmation=confirmation)
 
 
@@ -295,8 +304,4 @@ async def _hung_up(receive):
 
 
 def _label(exit_):
-    return "diretta" if exit_ is None else f"{exit_[0]}:{exit_[1]}"
-
-
-def _seconds(s):
-    return f"{s:.1f} s".replace(".", ",")
+    return "direct" if exit_ is None else f"{exit_[0]}:{exit_[1]}"
