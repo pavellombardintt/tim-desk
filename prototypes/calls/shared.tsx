@@ -7,6 +7,8 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   CircleDashed,
   Clock,
   Copy,
@@ -230,6 +232,30 @@ export function CollectionTree({
 
   const toggle = (key: string) => setClosedMap((prev) => ({ ...prev, [key]: !prev[key] }));
 
+  const allFolderKeys = useMemo(() => {
+    const keys: string[] = [];
+    const walk = (colId: string, nodes: TreeNode[]) => {
+      for (const n of nodes) {
+        if (n.kind === "folder") {
+          keys.push(`${colId}:${n.path}`);
+          walk(colId, n.items);
+        }
+      }
+    };
+    for (const c of collections) {
+      keys.push(c.id);
+      walk(c.id, c.items);
+    }
+    return keys;
+  }, [collections]);
+
+  const expandAll = () => setClosedMap({});
+  const collapseAll = () => {
+    const next: Record<string, boolean> = {};
+    for (const k of allFolderKeys) next[k] = true;
+    setClosedMap(next);
+  };
+
   const filterNodes = (nodes: TreeNode[]): TreeNode[] => {
     if (!q) return nodes;
     const out: TreeNode[] = [];
@@ -248,18 +274,16 @@ export function CollectionTree({
     return out;
   };
 
-  const renderNodes = (colId: string, nodes: TreeNode[], depth: number): ReactNode =>
+  const renderNodes = (colId: string, nodes: TreeNode[]): ReactNode =>
     nodes.map((node) => {
-      const pad = { paddingLeft: `${8 + depth * 14}px` };
       if (node.kind === "folder") {
         const key = `${colId}:${node.path}`;
         const open = q ? true : !closedMap[key];
         return (
-          <div key={key}>
+          <div key={key} className={styles.treeBranch}>
             <button
               type="button"
               className={styles.treeGroupBtn}
-              style={pad}
               aria-expanded={open}
               onClick={() => toggle(key)}
             >
@@ -267,7 +291,7 @@ export function CollectionTree({
               {open ? <FolderOpen size={14} aria-hidden="true" /> : <Folder size={14} aria-hidden="true" />}
               <span className={styles.treeCallName}>{node.name}</span>
             </button>
-            {open ? renderNodes(colId, node.items, depth + 1) : null}
+            {open ? <div className={styles.treeChildren}>{renderNodes(colId, node.items)}</div> : null}
           </div>
         );
       }
@@ -277,7 +301,6 @@ export function CollectionTree({
           key={node.id}
           type="button"
           className={`${styles.treeCallBtn} ${isSelected ? styles.treeCallSelected : ""}`}
-          style={pad}
           aria-current={isSelected ? "true" : undefined}
           title={node.name}
           onClick={() => onSelect(colId, node.path)}
@@ -291,26 +314,46 @@ export function CollectionTree({
 
   return (
     <div className={styles.treeWrap}>
-      <div className={styles.searchBox}>
-        <Search size={14} className={styles.searchIcon} aria-hidden="true" />
-        <input
-          type="text"
-          className={styles.searchInput}
-          placeholder="Filtra chiamate…"
-          aria-label="Filtra chiamate nelle collection"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        {query ? (
-          <button
-            type="button"
-            className={styles.searchClear}
-            aria-label="Pulisci filtro"
-            onClick={() => setQuery("")}
-          >
-            <X size={13} aria-hidden="true" />
-          </button>
-        ) : null}
+      <div className={styles.treeTools}>
+        <div className={styles.searchBox}>
+          <Search size={14} className={styles.searchIcon} aria-hidden="true" />
+          <input
+            type="text"
+            className={styles.searchInput}
+            placeholder="Filtra chiamate…"
+            aria-label="Filtra chiamate nelle collection"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {query ? (
+            <button
+              type="button"
+              className={styles.searchClear}
+              aria-label="Pulisci filtro"
+              onClick={() => setQuery("")}
+            >
+              <X size={13} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          className={styles.treeIconAct}
+          title="Espandi tutto"
+          aria-label="Espandi tutte le cartelle"
+          onClick={expandAll}
+        >
+          <ChevronsUpDown size={14} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={styles.treeIconAct}
+          title="Comprimi tutto"
+          aria-label="Comprimi tutte le cartelle"
+          onClick={collapseAll}
+        >
+          <ChevronsDownUp size={14} aria-hidden="true" />
+        </button>
       </div>
 
       <div className={styles.treeList} role="tree" aria-label="Collection Postman">
@@ -319,7 +362,7 @@ export function CollectionTree({
           if (q && items.length === 0) return null;
           const open = q ? true : !closedMap[col.id];
           return (
-            <div key={col.id}>
+            <div key={col.id} className={styles.treeBranch}>
               <button
                 type="button"
                 className={styles.treeGroupBtn}
@@ -330,7 +373,7 @@ export function CollectionTree({
                 {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
                 <span className={styles.treeCallName}>{col.name}</span>
               </button>
-              {open ? renderNodes(col.id, items, 1) : null}
+              {open ? <div className={styles.treeChildren}>{renderNodes(col.id, items)}</div> : null}
             </div>
           );
         })}
@@ -476,6 +519,7 @@ interface HoveredVarState {
 }
 
 function VarHoverPopover({
+  popoverRef,
   hovered,
   lookup,
   editing,
@@ -487,6 +531,7 @@ function VarHoverPopover({
   onPopoverEnter,
   onPopoverLeave,
 }: {
+  popoverRef: React.RefObject<HTMLDivElement | null>;
   hovered: HoveredVarState | null;
   lookup: VarLookup;
   editing: boolean;
@@ -507,6 +552,7 @@ function VarHoverPopover({
 
   return createPortal(
     <div
+      ref={popoverRef}
       className={styles.varPopover}
       style={{ left: x, top: y }}
       role="dialog"
@@ -524,11 +570,11 @@ function VarHoverPopover({
       </div>
 
       {editing ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
           <input
             type="text"
             className={styles.kvInput}
-            style={{ fontSize: 12, padding: "5px 8px" }}
+            style={{ fontSize: 12, padding: "4px 7px", flex: 1, minWidth: 0 }}
             placeholder={info.secret ? "nuovo valore segreto…" : "nuovo valore…"}
             autoFocus
             spellCheck={false}
@@ -544,24 +590,24 @@ function VarHoverPopover({
               }
             }}
           />
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 5 }}>
-            <button
-              type="button"
-              className={`${styles.smallBtn} ${styles.smallBtnQuiet}`}
-              style={{ height: 26, padding: "0 8px", fontSize: 11.5 }}
-              onClick={onCancel}
-            >
-              Annulla
-            </button>
-            <button
-              type="button"
-              className={`${styles.smallBtn} ${styles.smallBtnPrimary}`}
-              style={{ height: 26, padding: "0 10px", fontSize: 11.5 }}
-              onClick={onSave}
-            >
-              Salva
-            </button>
-          </div>
+          <button
+            type="button"
+            className={`${styles.popIconBtn} ${styles.popConfirmBtn}`}
+            title="Salva (Invio)"
+            aria-label="Salva"
+            onClick={onSave}
+          >
+            <Check size={14} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`${styles.popIconBtn} ${styles.popCancelBtn}`}
+            title="Annulla (Esc)"
+            aria-label="Annulla"
+            onClick={onCancel}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
         </div>
       ) : (
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -571,12 +617,12 @@ function VarHoverPopover({
           {canEdit ? (
             <button
               type="button"
-              className={styles.smallBtn}
-              style={{ height: 26, padding: "0 8px", fontSize: 11.5, flexShrink: 0 }}
+              className={styles.popIconBtn}
+              title="Modifica"
+              aria-label={`Modifica ${info.name}`}
               onClick={onStartEdit}
             >
-              <Pencil size={11} aria-hidden="true" />
-              Modifica
+              <Pencil size={13} aria-hidden="true" />
             </button>
           ) : null}
         </div>
@@ -590,6 +636,7 @@ function useVarHoverDetector(backdropRef: React.RefObject<HTMLDivElement | null>
   const [hovered, setHovered] = useState<HoveredVarState | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const popoverRef = useRef<HTMLDivElement | null>(null);
   const overPopoverRef = useRef(false);
   const closeTimerRef = useRef<number | null>(null);
 
@@ -600,16 +647,41 @@ function useVarHoverDetector(backdropRef: React.RefObject<HTMLDivElement | null>
     }
   };
 
-  const scheduleClose = () => {
+  const closeNow = () => {
+    clearCloseTimer();
+    overPopoverRef.current = false;
+    setEditing(false);
+    setHovered(null);
+  };
+
+  const scheduleBridgeClose = () => {
     clearCloseTimer();
     closeTimerRef.current = window.setTimeout(() => {
       if (!overPopoverRef.current && !editing) {
         setHovered(null);
       }
-    }, 220);
+    }, 90);
   };
 
   useEffect(() => () => clearCloseTimer(), []);
+
+  // Clicking anywhere outside the popover closes & cancels immediately.
+  useEffect(() => {
+    if (!hovered) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      if (popoverRef.current && popoverRef.current.contains(ev.target as Node)) return;
+      closeNow();
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") closeNow();
+    };
+    window.addEventListener("mousedown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [hovered]);
 
   // Keep displayed value in sync after saving.
   useEffect(() => {
@@ -657,11 +729,11 @@ function useVarHoverDetector(backdropRef: React.RefObject<HTMLDivElement | null>
         return;
       }
     }
-    if (hovered) scheduleClose();
+    if (hovered) scheduleBridgeClose();
   };
 
   const onMouseLeave = () => {
-    if (hovered && !editing) scheduleClose();
+    if (hovered && !editing) scheduleBridgeClose();
   };
 
   const onPopoverEnter = () => {
@@ -671,7 +743,10 @@ function useVarHoverDetector(backdropRef: React.RefObject<HTMLDivElement | null>
 
   const onPopoverLeave = () => {
     overPopoverRef.current = false;
-    if (!editing) scheduleClose();
+    if (!editing) {
+      clearCloseTimer();
+      setHovered(null);
+    }
   };
 
   const onStartEdit = () => {
@@ -688,17 +763,15 @@ function useVarHoverDetector(backdropRef: React.RefObject<HTMLDivElement | null>
     } else {
       lookup.onSaveEnvVar?.(hovered.info.name, draft);
     }
-    setEditing(false);
-    setHovered(null);
-    overPopoverRef.current = false;
+    closeNow();
   };
 
   const onCancel = () => {
-    setEditing(false);
-    if (!overPopoverRef.current) setHovered(null);
+    closeNow();
   };
 
   return {
+    popoverRef,
     hovered,
     editing,
     draft,
@@ -765,6 +838,7 @@ export function VarHighlightInput({
         onMouseLeave={pop.onMouseLeave}
       />
       <VarHoverPopover
+        popoverRef={pop.popoverRef}
         hovered={pop.hovered}
         lookup={lookup}
         editing={pop.editing}
@@ -820,6 +894,7 @@ export function VarHighlightTextarea({
         onMouseLeave={pop.onMouseLeave}
       />
       <VarHoverPopover
+        popoverRef={pop.popoverRef}
         hovered={pop.hovered}
         lookup={lookup}
         editing={pop.editing}

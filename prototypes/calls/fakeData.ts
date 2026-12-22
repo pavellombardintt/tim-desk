@@ -125,86 +125,138 @@ export function createCollections(): CollectionDoc[] {
           name: "Mailbot",
           items: [
             {
-              kind: "call",
-              id: "wf-bff:1.0",
+              kind: "folder",
               path: "1.0",
-              name: "Invia segnalazione cliente",
-              method: "POST",
-              usesSessionVar: "Session Token",
-              call: {
-                method: "POST",
-                url: "{{baseUrl}}/v2/mailbot/cases?channel=web&dryRun=false",
-                query: [
-                  { key: "channel", value: "web", enabled: true },
-                  { key: "dryRun", value: "false", enabled: true },
-                  { key: "verbose", value: "1", enabled: false },
-                ],
-                path_variables: [],
-                headers: [
-                  { key: "Content-Type", value: "application/json", enabled: true },
-                  { key: "TransactionId", value: "tx-20261222-9f4a21c8", enabled: true },
-                  { key: "X-Channel", value: "MAILBOT", enabled: true },
-                ],
-                body: {
-                  mode: "json",
-                  raw: JSON.stringify(
-                    {
-                      customerId: "CF-88410293",
-                      lineNumber: "0655443322",
-                      previousCaseId: "{{lastCaseId}}",
-                      clientId: "{{mailbot_client_id}}",
-                      category: "FATTURAZIONE_DUPLICATA",
-                      priority: "NORMAL",
-                      attachments: [],
+              name: "Pratiche",
+              items: [
+                {
+                  kind: "call",
+                  id: "wf-bff:1.0.0",
+                  path: "1.0.0",
+                  name: "Invia segnalazione cliente",
+                  method: "POST",
+                  usesSessionVar: "Session Token",
+                  call: {
+                    method: "POST",
+                    url: "{{baseUrl}}/v2/mailbot/cases?channel=web&dryRun=false",
+                    query: [
+                      { key: "channel", value: "web", enabled: true },
+                      { key: "dryRun", value: "false", enabled: true },
+                      { key: "verbose", value: "1", enabled: false },
+                    ],
+                    path_variables: [],
+                    headers: [
+                      { key: "Content-Type", value: "application/json", enabled: true },
+                      { key: "TransactionId", value: "tx-20261222-9f4a21c8", enabled: true },
+                      { key: "X-Channel", value: "MAILBOT", enabled: true },
+                    ],
+                    body: {
+                      mode: "json",
+                      raw: JSON.stringify(
+                        {
+                          customerId: "CF-88410293",
+                          lineNumber: "0655443322",
+                          previousCaseId: "{{lastCaseId}}",
+                          clientId: "{{mailbot_client_id}}",
+                          category: "FATTURAZIONE_DUPLICATA",
+                          priority: "NORMAL",
+                          attachments: [],
+                        },
+                        null,
+                        2,
+                      ),
+                      form: [],
                     },
-                    null,
-                    2,
-                  ),
-                  form: [],
+                    auth: { type: "bearer", token: "{{Session Token}}" },
+                  },
                 },
-                auth: { type: "bearer", token: "{{Session Token}}" },
-              },
+                {
+                  kind: "call",
+                  id: "wf-bff:1.0.1",
+                  path: "1.0.1",
+                  name: "Stato pratica",
+                  method: "GET",
+                  usesSessionVar: "Session Token",
+                  call: {
+                    method: "GET",
+                    url: "{{baseUrl}}/v2/mailbot/cases/:caseId?includeEvents=true",
+                    query: [{ key: "includeEvents", value: "true", enabled: true }],
+                    path_variables: [{ key: "caseId", value: "PR-2026-009184" }],
+                    headers: [{ key: "TransactionId", value: "tx-20261222-7c12be01", enabled: true }],
+                    body: { mode: "none", raw: "", form: [] },
+                    auth: { type: "bearer", token: "{{Session Token}}" },
+                  },
+                },
+                {
+                  kind: "call",
+                  id: "wf-bff:1.0.2",
+                  path: "1.0.2",
+                  name: "Aggiorna esito ticket",
+                  method: "PATCH",
+                  usesSessionVar: "Session Token",
+                  call: {
+                    method: "PATCH",
+                    url: "{{baseUrl}}/v2/mailbot/cases/:caseId/outcome",
+                    query: [],
+                    path_variables: [{ key: "caseId", value: "PR-2026-009184" }],
+                    headers: [
+                      { key: "Content-Type", value: "application/json", enabled: true },
+                      { key: "TransactionId", value: "tx-20261222-55a011ef", enabled: true },
+                    ],
+                    body: {
+                      mode: "json",
+                      raw: JSON.stringify({ status: "CLOSED", resolutionCode: "REFUND_OK" }, null, 2),
+                      form: [],
+                    },
+                    auth: { type: "bearer", token: "{{Session Token}}" },
+                  },
+                },
+              ],
             },
             {
-              kind: "call",
-              id: "wf-bff:1.1",
+              kind: "folder",
               path: "1.1",
-              name: "Stato pratica",
-              method: "GET",
-              usesSessionVar: "Session Token",
-              call: {
-                method: "GET",
-                url: "{{baseUrl}}/v2/mailbot/cases/:caseId?includeEvents=true",
-                query: [{ key: "includeEvents", value: "true", enabled: true }],
-                path_variables: [{ key: "caseId", value: "PR-2026-009184" }],
-                headers: [{ key: "TransactionId", value: "tx-20261222-7c12be01", enabled: true }],
-                body: { mode: "none", raw: "", form: [] },
-                auth: { type: "bearer", token: "{{Session Token}}" },
-              },
-            },
-            {
-              kind: "call",
-              id: "wf-bff:1.2",
-              path: "1.2",
-              name: "Aggiorna esito ticket",
-              method: "PATCH",
-              usesSessionVar: "Session Token",
-              call: {
-                method: "PATCH",
-                url: "{{baseUrl}}/v2/mailbot/cases/:caseId/outcome",
-                query: [],
-                path_variables: [{ key: "caseId", value: "PR-2026-009184" }],
-                headers: [
-                  { key: "Content-Type", value: "application/json", enabled: true },
-                  { key: "TransactionId", value: "tx-20261222-55a011ef", enabled: true },
-                ],
-                body: {
-                  mode: "json",
-                  raw: JSON.stringify({ status: "CLOSED", resolutionCode: "REFUND_OK" }, null, 2),
-                  form: [],
+              name: "Allegati",
+              items: [
+                {
+                  kind: "call",
+                  id: "wf-bff:1.1.0",
+                  path: "1.1.0",
+                  name: "Carica allegato pratica",
+                  method: "POST",
+                  usesSessionVar: "Session Token",
+                  call: {
+                    method: "POST",
+                    url: "{{baseUrl}}/v2/mailbot/cases/:caseId/attachments",
+                    query: [],
+                    path_variables: [{ key: "caseId", value: "{{lastCaseId}}" }],
+                    headers: [{ key: "TransactionId", value: "tx-20261222-att001", enabled: true }],
+                    body: {
+                      mode: "formdata",
+                      raw: "",
+                      form: [{ key: "fileName", value: "fattura-novembre.pdf", enabled: true }],
+                    },
+                    auth: { type: "bearer", token: "{{Session Token}}" },
+                  },
                 },
-                auth: { type: "bearer", token: "{{Session Token}}" },
-              },
+                {
+                  kind: "call",
+                  id: "wf-bff:1.1.1",
+                  path: "1.1.1",
+                  name: "Elenco allegati",
+                  method: "GET",
+                  usesSessionVar: "Session Token",
+                  call: {
+                    method: "GET",
+                    url: "{{baseUrl}}/v2/mailbot/cases/:caseId/attachments",
+                    query: [],
+                    path_variables: [{ key: "caseId", value: "PR-2026-009184" }],
+                    headers: [],
+                    body: { mode: "none", raw: "", form: [] },
+                    auth: { type: "bearer", token: "{{Session Token}}" },
+                  },
+                },
+              ],
             },
           ],
         },
@@ -234,32 +286,63 @@ export function createCollections(): CollectionDoc[] {
               },
             },
             {
-              kind: "call",
-              id: "wf-bff:2.1",
+              kind: "folder",
               path: "2.1",
-              name: "Verifica copertura FTTH",
-              method: "POST",
-              usesSessionVar: "dcc_access_token",
-              call: {
-                method: "POST",
-                url: "{{baseUrl}}/v1/dcc/coverage/ftth",
-                query: [],
-                path_variables: [],
-                headers: [
-                  { key: "Content-Type", value: "application/json", enabled: true },
-                  { key: "TransactionId", value: "tx-20261222-dcc918c2", enabled: true },
-                ],
-                body: {
-                  mode: "json",
-                  raw: JSON.stringify(
-                    { egonId: "380001294810", city: "MILANO", street: "VIA TORINO 14" },
-                    null,
-                    2,
-                  ),
-                  form: [],
+              name: "Copertura rete",
+              items: [
+                {
+                  kind: "folder",
+                  path: "2.1.0",
+                  name: "Fisso FTTH",
+                  items: [
+                    {
+                      kind: "call",
+                      id: "wf-bff:2.1.0.0",
+                      path: "2.1.0.0",
+                      name: "Verifica copertura FTTH",
+                      method: "POST",
+                      usesSessionVar: "dcc_access_token",
+                      call: {
+                        method: "POST",
+                        url: "{{baseUrl}}/v1/dcc/coverage/ftth",
+                        query: [],
+                        path_variables: [],
+                        headers: [
+                          { key: "Content-Type", value: "application/json", enabled: true },
+                          { key: "TransactionId", value: "tx-20261222-dcc918c2", enabled: true },
+                        ],
+                        body: {
+                          mode: "json",
+                          raw: JSON.stringify(
+                            { egonId: "380001294810", city: "MILANO", street: "VIA TORINO 14" },
+                            null,
+                            2,
+                          ),
+                          form: [],
+                        },
+                        auth: { type: "bearer", token: "{{dcc_access_token}}" },
+                      },
+                    },
+                    {
+                      kind: "call",
+                      id: "wf-bff:2.1.0.1",
+                      path: "2.1.0.1",
+                      name: "Dettaglio centrale OLT",
+                      method: "GET",
+                      usesSessionVar: "dcc_access_token",
+                      call: {
+                        method: "GET",
+                        url: "{{baseUrl}}/v1/dcc/coverage/olt/:oltId",
+                        query: [],
+                        path_variables: [{ key: "oltId", value: "MI-TORINO-04" }],
+                        headers: [],
+                        body: { mode: "none", raw: "", form: [] },
+                        auth: { type: "bearer", token: "{{dcc_access_token}}" },
+                      },
+                    },
+                  ],
                 },
-                auth: { type: "bearer", token: "{{dcc_access_token}}" },
-              },
+              ],
             },
           ],
         },
@@ -552,9 +635,10 @@ export function createLoginSessions(now: number): LoginSession[] {
 export function createInitialHistory(now: number): CallResultEntry[] {
   const cols = createCollections();
   const mailbotFolder = cols[0].items[1];
+  const praticheFolder = mailbotFolder.kind === "folder" ? mailbotFolder.items[0] : null;
   const postCase =
-    mailbotFolder.kind === "folder" && mailbotFolder.items[0].kind === "call"
-      ? mailbotFolder.items[0].call
+    praticheFolder && praticheFolder.kind === "folder" && praticheFolder.items[0].kind === "call"
+      ? praticheFolder.items[0].call
       : ({} as CallResultEntry["call"]);
   const dccFolder = cols[0].items[2];
   const getProfile =
@@ -572,7 +656,7 @@ export function createInitialHistory(now: number): CallResultEntry[] {
       id: 104,
       at: now - 95,
       collection: { id: "wf-bff", name: "Wonderful BFF" },
-      item: { path: "1.0", name: "Invia segnalazione cliente" },
+      item: { path: "1.0.0", name: "Invia segnalazione cliente" },
       postmanEnvironment: "EVO",
       destination: "collaudo",
       call: postCase,
@@ -753,7 +837,7 @@ export function createInitialHistory(now: number): CallResultEntry[] {
       id: 101,
       at: now - 1480,
       collection: { id: "wf-bff", name: "Wonderful BFF" },
-      item: { path: "1.1", name: "Stato pratica" },
+      item: { path: "1.0.1", name: "Stato pratica" },
       postmanEnvironment: "GREEN",
       destination: "produzione",
       call: {
@@ -854,7 +938,7 @@ export function scenarioDefaults(scenario: PrototypeScenario): ScenarioDefaults 
       return {
         envName: "GREEN",
         selectedCollectionId: "wf-bff",
-        selectedPath: "1.1",
+        selectedPath: "1.0.1",
         hasCollections: true,
         initialResultId: 101,
       };
@@ -879,7 +963,7 @@ export function scenarioDefaults(scenario: PrototypeScenario): ScenarioDefaults 
       return {
         envName: "EVO",
         selectedCollectionId: "wf-bff",
-        selectedPath: "1.0",
+        selectedPath: "1.0.0",
         hasCollections: true,
         initialResultId: 104,
       };

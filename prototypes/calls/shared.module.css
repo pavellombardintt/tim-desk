@@ -382,11 +382,58 @@
   color: var(--text);
 }
 
+.treeTools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.treeTools .searchBox {
+  flex: 1;
+  min-width: 0;
+}
+
+.treeIconAct {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.treeIconAct:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
 .treeList {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   overflow-y: auto;
+}
+
+.treeBranch {
+  display: flex;
+  flex-direction: column;
+}
+
+.treeChildren {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-left: 11px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+
+.treeChildren:hover {
+  border-left-color: var(--border-strong);
 }
 
 .treeGroupBtn,
@@ -394,10 +441,10 @@
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 8px;
+  gap: 6px;
+  padding: 5px 7px;
   border: none;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
   color: var(--text);
   font-size: 13px;
@@ -1325,6 +1372,58 @@
   background: var(--surface-2);
   padding: 4px 7px;
   border-radius: 6px;
+}
+
+.popIconBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.popIconBtn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.popConfirmBtn {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #ffffff;
+}
+
+.popConfirmBtn:hover {
+  filter: brightness(0.92);
+  background: var(--ok);
+  color: #ffffff;
+}
+
+.popCancelBtn {
+  background: #fde4e5;
+  border-color: #f09aa0;
+  color: #9e0f16;
+}
+
+.popCancelBtn:hover {
+  background: #fbd0d3;
+  color: #7d0a10;
+}
+
+:global(:root[data-theme="dark"]) .popCancelBtn {
+  background: #45181c;
+  border-color: #7a2c32;
+  color: #ff9fa4;
+}
+
+:global(:root[data-theme="dark"]) .popCancelBtn:hover {
+  background: #5a2026;
+  color: #ffc2c6;
 }
 
 .urlVarEnv {

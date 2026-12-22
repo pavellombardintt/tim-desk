@@ -884,7 +884,7 @@ export function useCallsPrototype(
       setPostmanEnvs(envs);
       setSelectedEnvName("EVO");
       setSessions(createLoginSessions(freshNow));
-      const found = findCallNode(cols, "wf-bff", "1.0");
+      const found = findCallNode(cols, "wf-bff", "1.0.0");
       if (found) {
         setSelectedRef({ collectionId: found.collection.id, path: found.node.path, name: found.node.name });
         setDraftCall(deepClone(found.node.call));
