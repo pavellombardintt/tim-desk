@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 
 import { useConfirmDialog } from "../../web/src/components/ConfirmDialog";
 import {
+  buildVarLookup,
   CallRequestTabs,
   CallUrlBar,
   CollectionTree,
@@ -58,7 +59,7 @@ export function VariantE({
   const [panelOpen, setPanelOpen] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 1320 : true,
   );
-  const [dockTab, setDockTab] = useState<DockTab>("history");
+  const [dockTab, setDockTab] = useState<DockTab>("vars");
   const [treeWidth, setTreeWidth] = useState(TREE_DEFAULT);
   const [draggingTree, setDraggingTree] = useState(false);
   const treeRef = useRef<HTMLElement | null>(null);
@@ -66,13 +67,10 @@ export function VariantE({
   const [paneWidth, setPaneWidth] = useState(PANE_DEFAULT);
   const [dragging, setDragging] = useState(false);
 
-  const knownVars = useMemo(() => {
-    const s = new Set<string>();
-    if (ctrl.selectedEnv) {
-      for (const v of ctrl.selectedEnv.variables) s.add(v.key);
-    }
-    return s;
-  }, [ctrl.selectedEnv]);
+  const varLookup = useMemo(
+    () => buildVarLookup(ctrl.selectedEnv, ctrl.draftCall, ctrl.varsRevealed),
+    [ctrl.selectedEnv, ctrl.draftCall, ctrl.varsRevealed],
+  );
 
   useEffect(() => {
     if (!draggingTree) return;
@@ -305,7 +303,7 @@ export function VariantE({
                     <CallUrlBar
                       method={ctrl.draftCall.method}
                       url={ctrl.draftCall.url}
-                      knownVars={knownVars}
+                      varLookup={varLookup}
                       onMethodChange={(m) => ctrl.updateCall((prev) => ({ ...prev, method: m }))}
                       onUrlChange={ctrl.updateUrl}
                     />
@@ -335,6 +333,7 @@ export function VariantE({
 
                   <CallRequestTabs
                     call={ctrl.draftCall}
+                    varLookup={varLookup}
                     onUpdateCall={ctrl.updateCall}
                     onUpdateQuery={ctrl.updateQuery}
                     onFormatJson={ctrl.formatJsonBody}
@@ -378,20 +377,20 @@ export function VariantE({
                     <button
                       type="button"
                       role="tab"
-                      aria-selected={dockTab === "history"}
-                      className={`${styles.segBtn} ${dockTab === "history" ? styles.segBtnActive : ""}`}
-                      onClick={() => setDockTab("history")}
-                    >
-                      Cronologia
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
                       aria-selected={dockTab === "vars"}
                       className={`${styles.segBtn} ${dockTab === "vars" ? styles.segBtnActive : ""}`}
                       onClick={() => setDockTab("vars")}
                     >
                       Valori
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={dockTab === "history"}
+                      className={`${styles.segBtn} ${dockTab === "history" ? styles.segBtnActive : ""}`}
+                      onClick={() => setDockTab("history")}
+                    >
+                      Cronologia
                     </button>
                   </div>
 

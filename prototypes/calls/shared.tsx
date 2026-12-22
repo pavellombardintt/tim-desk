@@ -30,7 +30,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { useConfirmDialog } from "../../web/src/components/ConfirmDialog";
 import styles from "./shared.module.css";
@@ -43,6 +44,7 @@ import type {
   HttpMethod,
   KvRow,
   LoginSequence,
+  PostmanEnvDoc,
   TimEnvironment,
   TreeNode,
 } from "./types";
@@ -337,15 +339,282 @@ export function CollectionTree({
   );
 }
 
+export interface ResolvedVarInfo {
+  name: string;
+  kind: "env" | "path";
+  found: boolean;
+  value: string;
+  sourceLabel: string;
+}
+
+export interface VarLookup {
+  envVars: Map<string, ResolvedVarInfo>;
+  pathVars: Map<string, ResolvedVarInfo>;
+}
+
+export function buildVarLookup(
+  env: PostmanEnvDoc | null,
+  call: CallDefinition | null,
+  revealed = false,
+): VarLookup {
+  const envVars = new Map<string, ResolvedVarInfo>();
+  if (env) {
+    for (const v of env.variables) {
+      const hasCurrent = v.current !== null && v.current !== "";
+      const hasInitial = v.initial !== null && v.initial !== "";
+      let value = "(vuota)";
+      let sourceLabel = "Valore iniziale (file)";
+      if (v.deskSecret) {
+        value = revealed ? `dal segreto ${v.deskSecret}` : `*** (segreto ${v.deskSecret})`;
+        sourceLabel = "Segreto del Desk";
+      } else if (hasCurrent) {
+        value = v.secret && !revealed ? "*** (valore corrente segreto)" : v.current!;
+        sourceLabel = "Valore corrente (Desk)";
+      } else if (hasInitial) {
+        value = v.secret && !revealed ? "*** (valore file segreto)" : v.initial!;
+        sourceLabel = "Valore iniziale (file)";
+      }
+      envVars.set(v.key, { name: v.key, kind: "env", found: true, value, sourceLabel });
+    }
+  }
+  const pathVars = new Map<string, ResolvedVarInfo>();
+  if (call) {
+    for (const pv of call.path_variables) {
+      pathVars.set(pv.key, {
+        name: pv.key,
+        kind: "path",
+        found: true,
+        value: pv.value || "(vuota)",
+        sourceLabel: "Variabile di percorso",
+      });
+    }
+  }
+  return { envVars, pathVars };
+}
+
+const EMPTY_VAR_LOOKUP: VarLookup = { envVars: new Map(), pathVars: new Map() };
+
+function renderVarTokens(text: string, lookup: VarLookup, includePathVars: boolean): ReactNode[] {
+  const tokenRe = includePathVars
+    ? /(\{\{[^{}]+\}\}|(?<=\/):[A-Za-z0-9_.-]+(?=\/|\?|$))/g
+    : /(\{\{[^{}]+\}\})/g;
+  const out: ReactNode[] = [];
+  let last = 0;
+  let idx = 0;
+  for (const m of text.matchAll(tokenRe)) {
+    const start = m.index ?? 0;
+    if (start > last) out.push(text.slice(last, start));
+    const tok = m[0];
+    if (tok.startsWith("{{")) {
+      const varName = tok.slice(2, -2);
+      const defined = lookup.envVars.has(varName);
+      out.push(
+        <span
+          key={idx++}
+          data-var-kind="env"
+          data-var-name={varName}
+          className={defined ? styles.urlVarEnv : styles.urlVarMissing}
+        >
+          {tok}
+        </span>,
+      );
+    } else {
+      const varName = tok.slice(1);
+      out.push(
+        <span
+          key={idx++}
+          data-var-kind="path"
+          data-var-name={varName}
+          className={styles.urlVarPath}
+        >
+          {tok}
+        </span>,
+      );
+    }
+    last = start + tok.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+interface HoveredVarState {
+  info: ResolvedVarInfo;
+  x: number;
+  y: number;
+}
+
+function VarHoverPopover({ hovered }: { hovered: HoveredVarState | null }) {
+  if (!hovered || typeof document === "undefined") return null;
+  const { info, x, y } = hovered;
+  return createPortal(
+    <div className={styles.varPopover} style={{ left: x, top: y }} role="tooltip">
+      <div className={styles.varPopoverHead}>
+        <span className={styles.varPopoverName}>
+          {info.kind === "env" ? `{{${info.name}}}` : `:${info.name}`}
+        </span>
+        <span className={`${styles.varPopoverSource} ${!info.found ? styles.varPopoverSourceBad : ""}`}>
+          {info.sourceLabel}
+        </span>
+      </div>
+      <div className={styles.varPopoverVal}>{info.value}</div>
+    </div>,
+    document.body,
+  );
+}
+
+function useVarHoverDetector(backdropRef: React.RefObject<HTMLDivElement | null>, lookup: VarLookup) {
+  const [hovered, setHovered] = useState<HoveredVarState | null>(null);
+
+  const onMouseMove = (e: ReactMouseEvent) => {
+    const el = backdropRef.current;
+    if (!el) return;
+    const spans = el.querySelectorAll<HTMLElement>("[data-var-name]");
+    for (const span of spans) {
+      const r = span.getBoundingClientRect();
+      if (e.clientX >= r.left - 2 && e.clientX <= r.right + 2 && e.clientY >= r.top - 2 && e.clientY <= r.bottom + 2) {
+        const kind = span.dataset.varKind === "path" ? "path" : "env";
+        const name = span.dataset.varName ?? "";
+        const info: ResolvedVarInfo =
+          kind === "path"
+            ? lookup.pathVars.get(name) ?? {
+                name,
+                kind: "path",
+                found: false,
+                value: "(vuota)",
+                sourceLabel: "Variabile di percorso",
+              }
+            : lookup.envVars.get(name) ?? {
+                name,
+                kind: "env",
+                found: false,
+                value: "Non definita nell'ambiente selezionato",
+                sourceLabel: "Non definita",
+              };
+        setHovered({ info, x: Math.round((r.left + r.right) / 2), y: Math.round(r.top) });
+        return;
+      }
+    }
+    if (hovered) setHovered(null);
+  };
+
+  const onMouseLeave = () => {
+    if (hovered) setHovered(null);
+  };
+
+  return { hovered, onMouseMove, onMouseLeave };
+}
+
+export function VarHighlightInput({
+  value,
+  onChange,
+  lookup = EMPTY_VAR_LOOKUP,
+  includePathVars = false,
+  variant = "kv",
+  placeholder,
+  ariaLabel,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  lookup?: VarLookup;
+  includePathVars?: boolean;
+  variant?: "url" | "kv" | "single";
+  placeholder?: string;
+  ariaLabel?: string;
+}) {
+  const [scrollLeft, setScrollLeft] = useState(0);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const tokens = useMemo(() => renderVarTokens(value, lookup, includePathVars), [value, lookup, includePathVars]);
+  const { hovered, onMouseMove, onMouseLeave } = useVarHoverDetector(backdropRef, lookup);
+
+  const wrapCls =
+    variant === "url" ? styles.urlFieldWrap : variant === "single" ? styles.singleFieldWrap : styles.kvFieldWrap;
+  const backCls =
+    variant === "url" ? styles.urlBackdrop : variant === "single" ? styles.singleBackdrop : styles.kvBackdrop;
+  const inpCls =
+    variant === "url" ? styles.urlInputOverlay : variant === "single" ? styles.singleInputOverlay : styles.kvInputOverlay;
+
+  return (
+    <div className={wrapCls}>
+      <div
+        ref={backdropRef}
+        className={backCls}
+        aria-hidden="true"
+        style={{ transform: `translateX(${-scrollLeft}px)` }}
+      >
+        {value ? tokens : <span style={{ color: "var(--muted)", opacity: 0.65 }}>{placeholder}</span>}
+      </div>
+      <input
+        type="text"
+        className={inpCls}
+        aria-label={ariaLabel}
+        placeholder={placeholder}
+        spellCheck={false}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
+        onMouseMove={onMouseMove}
+        onMouseLeave={onMouseLeave}
+      />
+      <VarHoverPopover hovered={hovered} />
+    </div>
+  );
+}
+
+export function VarHighlightTextarea({
+  value,
+  onChange,
+  lookup = EMPTY_VAR_LOOKUP,
+  rows = 9,
+  ariaLabel,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  lookup?: VarLookup;
+  rows?: number;
+  ariaLabel?: string;
+}) {
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const tokens = useMemo(() => renderVarTokens(value, lookup, false), [value, lookup]);
+  const { hovered, onMouseMove, onMouseLeave } = useVarHoverDetector(backdropRef, lookup);
+
+  return (
+    <div className={styles.areaWrap}>
+      <div ref={backdropRef} className={styles.areaBackdrop} aria-hidden="true">
+        {tokens}
+        {"\n"}
+      </div>
+      <textarea
+        className={styles.areaInputOverlay}
+        rows={rows}
+        spellCheck={false}
+        aria-label={ariaLabel}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onScroll={(e) => {
+          if (backdropRef.current) {
+            backdropRef.current.scrollTop = e.currentTarget.scrollTop;
+            backdropRef.current.scrollLeft = e.currentTarget.scrollLeft;
+          }
+        }}
+        onMouseMove={onMouseMove}
+        onMouseLeave={onMouseLeave}
+      />
+      <VarHoverPopover hovered={hovered} />
+    </div>
+  );
+}
+
 /* Editable key-value table */
 function KvTable({
   rows,
   onChange,
+  lookup = EMPTY_VAR_LOOKUP,
   keyPlaceholder = "chiave",
   valPlaceholder = "valore",
 }: {
   rows: KvRow[];
   onChange: (next: KvRow[]) => void;
+  lookup?: VarLookup;
   keyPlaceholder?: string;
   valPlaceholder?: string;
 }) {
@@ -394,13 +663,13 @@ function KvTable({
                   />
                 </td>
                 <td>
-                  <input
-                    type="text"
-                    className={styles.kvInput}
+                  <VarHighlightInput
+                    variant="kv"
                     value={row.value}
+                    lookup={lookup}
                     placeholder={valPlaceholder}
-                    spellCheck={false}
-                    onChange={(e) => patch(i, { value: e.target.value })}
+                    ariaLabel={`Valore ${row.key || `riga ${i + 1}`}`}
+                    onChange={(val) => patch(i, { value: val })}
                   />
                 </td>
                 <td className={styles.kvAct}>
@@ -429,11 +698,13 @@ function KvTable({
 /* Request editor sub-tabs (Params / Header / Body / Auth) */
 export function CallRequestTabs({
   call,
+  varLookup = EMPTY_VAR_LOOKUP,
   onUpdateCall,
   onUpdateQuery,
   onFormatJson,
 }: {
   call: CallDefinition;
+  varLookup?: VarLookup;
   onUpdateCall: (updater: (prev: CallDefinition) => CallDefinition) => void;
   onUpdateQuery: (next: KvRow[]) => void;
   onFormatJson: () => void;
@@ -488,7 +759,13 @@ export function CallRequestTabs({
 
       {tab === "params" ? (
         <div>
-          <KvTable rows={call.query} onChange={onUpdateQuery} keyPlaceholder="parametro" valPlaceholder="valore" />
+          <KvTable
+            rows={call.query}
+            lookup={varLookup}
+            onChange={onUpdateQuery}
+            keyPlaceholder="parametro"
+            valPlaceholder="valore"
+          />
           {call.path_variables.length > 0 ? (
             <>
               <div className={styles.sectionMiniLabel}>Variabili di percorso</div>
@@ -500,14 +777,13 @@ export function CallRequestTabs({
                         <code className="mono">:{pv.key}</code>
                       </td>
                       <td>
-                        <input
-                          type="text"
-                          className={styles.kvInput}
+                        <VarHighlightInput
+                          variant="kv"
                           value={pv.value}
+                          lookup={varLookup}
                           placeholder="valore"
-                          spellCheck={false}
-                          onChange={(e) => {
-                            const val = e.target.value;
+                          ariaLabel={`Valore variabile di percorso ${pv.key}`}
+                          onChange={(val) => {
                             onUpdateCall((prev) => ({
                               ...prev,
                               path_variables: prev.path_variables.map((row, idx) =>
@@ -529,6 +805,7 @@ export function CallRequestTabs({
       {tab === "headers" ? (
         <KvTable
           rows={call.headers}
+          lookup={varLookup}
           onChange={(next) => onUpdateCall((prev) => ({ ...prev, headers: next }))}
           keyPlaceholder="Header"
           valPlaceholder="valore"
@@ -560,17 +837,17 @@ export function CallRequestTabs({
           </div>
 
           {call.body.mode === "json" || call.body.mode === "raw" ? (
-            <textarea
-              className={styles.textarea}
+            <VarHighlightTextarea
               rows={9}
-              spellCheck={false}
-              aria-label="Corpo della chiamata"
+              lookup={varLookup}
+              ariaLabel="Corpo della chiamata"
               value={call.body.raw}
-              onChange={(e) => onUpdateCall((prev) => ({ ...prev, body: { ...prev.body, raw: e.target.value } }))}
+              onChange={(val) => onUpdateCall((prev) => ({ ...prev, body: { ...prev.body, raw: val } }))}
             />
           ) : call.body.mode === "urlencoded" || call.body.mode === "formdata" ? (
             <KvTable
               rows={call.body.form}
+              lookup={varLookup}
               onChange={(next) => onUpdateCall((prev) => ({ ...prev, body: { ...prev.body, form: next } }))}
               keyPlaceholder="campo"
               valPlaceholder="valore"
@@ -603,18 +880,16 @@ export function CallRequestTabs({
               ))}
             </select>
             {call.auth.type === "bearer" ? (
-              <input
-                type="text"
-                className={`${styles.input} mono`}
-                style={{ flex: 1, minWidth: 200 }}
+              <VarHighlightInput
+                variant="single"
+                lookup={varLookup}
                 placeholder="es. {{Session Token}}"
-                aria-label="Bearer token"
-                spellCheck={false}
+                ariaLabel="Bearer token"
                 value={call.auth.token}
-                onChange={(e) =>
+                onChange={(val) =>
                   onUpdateCall((prev) => ({
                     ...prev,
-                    auth: { ...prev.auth, token: e.target.value },
+                    auth: { ...prev.auth, token: val },
                   }))
                 }
               />
@@ -1537,52 +1812,20 @@ export function CompactHistoryPane({
   );
 }
 
-/* Custom Radix Method Dropdown + Live-highlighted URL Composer ({{envVar}} and :pathVar) */
+/* Custom Radix Method Dropdown + Live-highlighted URL Composer ({{envVar}} and :pathVar + hover preview) */
 export function CallUrlBar({
   method,
   url,
-  knownVars,
+  varLookup = EMPTY_VAR_LOOKUP,
   onMethodChange,
   onUrlChange,
 }: {
   method: HttpMethod;
   url: string;
-  knownVars: Set<string>;
+  varLookup?: VarLookup;
   onMethodChange: (next: HttpMethod) => void;
   onUrlChange: (next: string) => void;
 }) {
-  const [scrollLeft, setScrollLeft] = useState(0);
-
-  const highlighted = useMemo(() => {
-    const tokenRe = /(\{\{[^{}]+\}\}|(?<=\/):[A-Za-z0-9_.-]+(?=\/|\?|$))/g;
-    const out: ReactNode[] = [];
-    let last = 0;
-    let idx = 0;
-    for (const m of url.matchAll(tokenRe)) {
-      const start = m.index ?? 0;
-      if (start > last) out.push(url.slice(last, start));
-      const tok = m[0];
-      if (tok.startsWith("{{")) {
-        const varName = tok.slice(2, -2);
-        const defined = knownVars.has(varName);
-        out.push(
-          <span key={idx++} className={defined ? styles.urlVarEnv : styles.urlVarMissing}>
-            {tok}
-          </span>,
-        );
-      } else {
-        out.push(
-          <span key={idx++} className={styles.urlVarPath}>
-            {tok}
-          </span>,
-        );
-      }
-      last = start + tok.length;
-    }
-    if (last < url.length) out.push(url.slice(last));
-    return out;
-  }, [url, knownVars]);
-
   return (
     <div className={styles.urlComposer}>
       <DropdownMenu.Root>
@@ -1616,24 +1859,14 @@ export function CallUrlBar({
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
 
-      <div className={styles.urlFieldWrap}>
-        <div
-          className={styles.urlBackdrop}
-          aria-hidden="true"
-          style={{ transform: `translateX(${-scrollLeft}px)` }}
-        >
-          {highlighted}
-        </div>
-        <input
-          type="text"
-          className={styles.urlInputOverlay}
-          aria-label="URL della chiamata"
-          spellCheck={false}
-          value={url}
-          onChange={(e) => onUrlChange(e.target.value)}
-          onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
-        />
-      </div>
+      <VarHighlightInput
+        variant="url"
+        value={url}
+        lookup={varLookup}
+        includePathVars
+        ariaLabel="URL della chiamata"
+        onChange={onUrlChange}
+      />
     </div>
   );
 }

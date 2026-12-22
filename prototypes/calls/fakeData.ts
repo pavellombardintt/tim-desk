@@ -151,6 +151,8 @@ export function createCollections(): CollectionDoc[] {
                     {
                       customerId: "CF-88410293",
                       lineNumber: "0655443322",
+                      previousCaseId: "{{lastCaseId}}",
+                      clientId: "{{mailbot_client_id}}",
                       category: "FATTURAZIONE_DUPLICATA",
                       priority: "NORMAL",
                       attachments: [],
