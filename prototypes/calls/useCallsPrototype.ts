@@ -847,7 +847,7 @@ export function useCallsPrototype(
       ),
     );
     setSessions((prev) => prev.filter((s) => s.postmanEnvironment !== selectedEnvName));
-    onToast?.(`Valori correnti di ${selectedEnvName} azzerati`);
+    onToast?.(`Valori correnti di ${selectedEnvName} svuotati`);
   }, [selectedEnvName, onToast]);
 
   const saveLoginSequence = useCallback(

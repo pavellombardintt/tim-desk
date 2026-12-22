@@ -29,6 +29,7 @@ import {
   LoginSequencesPanel,
   LoginStatusIcon,
   METHODS,
+  PostmanEnvDropdown,
   ResponseInspector,
 } from "./shared";
 import type { HttpMethod } from "./types";
@@ -109,29 +110,11 @@ export function VariantE({
 
   return (
     <section className={styles.root} aria-label="Chiamate — Variante E">
-      {/* Header: Title + Env + Login Dropdown (B) + Import */}
+      {/* Header: Title + Env Dropdown + Login Dropdown (B) + Import */}
       <div className={styles.header}>
         <h1 className={styles.title}>Chiamate</h1>
 
-        <div className={styles.envControl}>
-          <label htmlFor="ve-env" className={styles.envLabel}>
-            Variabili d&apos;ambiente
-          </label>
-          <select
-            id="ve-env"
-            className={styles.envSelect}
-            value={ctrl.selectedEnvName}
-            onChange={(e) => ctrl.selectEnv(e.target.value)}
-          >
-            <option value="">nessuna</option>
-            {ctrl.postmanEnvs.map((e) => (
-              <option key={e.name} value={e.name}>
-                {e.name}
-              </option>
-            ))}
-          </select>
-          {ctrl.selectedEnv ? <EnvBadge env={ctrl.selectedEnv.targetEnvironment} /> : null}
-        </div>
+        <PostmanEnvDropdown ctrl={ctrl} />
 
         <LoginDropdownSelector
           ctrl={ctrl}
@@ -374,7 +357,7 @@ export function VariantE({
                       className={`${styles.segBtn} ${dockTab === "sequences" ? styles.segBtnActive : ""}`}
                       onClick={() => setDockTab("sequences")}
                     >
-                      Sequenze
+                      Login
                     </button>
                   </div>
 
@@ -404,7 +387,7 @@ export function VariantE({
                   ) : dockTab === "vars" ? (
                     <CompactCurrentValuesPane ctrl={ctrl} />
                   ) : (
-                    <LoginSequencesPanel ctrl={ctrl} />
+                    <LoginSequencesPanel ctrl={ctrl} compact />
                   )}
                 </div>
               </div>

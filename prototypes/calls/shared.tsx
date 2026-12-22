@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   AlertTriangle,
   ArrowRight,
@@ -14,7 +15,9 @@ import {
   Folder,
   FolderOpen,
   KeyRound,
+  Layers,
   Lock,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -855,9 +858,9 @@ export function CurrentValuesPanel({ ctrl }: { ctrl: CallsPrototypeController })
 
   const handleReset = async () => {
     const ok = await ask({
-      title: `Azzerare i valori correnti di ${ctrl.selectedEnv!.name}?`,
+      title: `Svuotare i valori correnti di ${ctrl.selectedEnv!.name}?`,
       body: "Restano i valori iniziali del file; i token scritti dagli script vanno rifatti con i login.",
-      confirmLabel: "Azzera",
+      confirmLabel: "Svuota",
       danger: true,
     });
     if (ok) ctrl.resetEnvCurrentVars();
@@ -874,7 +877,7 @@ export function CurrentValuesPanel({ ctrl }: { ctrl: CallsPrototypeController })
           {ctrl.varsRevealed ? "Nascondi segreti" : "Mostra segreti"}
         </button>
         <button type="button" className={`${styles.smallBtn} ${styles.smallBtnDanger}`} onClick={() => void handleReset()}>
-          Azzera i valori correnti
+          Svuota i valori correnti
         </button>
       </div>
       <p className={styles.hint} style={{ marginTop: 0 }}>
@@ -965,7 +968,7 @@ export function CurrentValuesPanel({ ctrl }: { ctrl: CallsPrototypeController })
                         setEditVal(hide ? "" : v.current ?? v.initial ?? "");
                       }}
                     >
-                      Cambia
+                      Modifica
                     </button>
                   )}
                 </td>
@@ -978,10 +981,16 @@ export function CurrentValuesPanel({ ctrl }: { ctrl: CallsPrototypeController })
   );
 }
 
-/* Login Sequences Configuration Panel */
-export function LoginSequencesPanel({ ctrl }: { ctrl: CallsPrototypeController }) {
+/* Login Sequences Configuration Panel (full page & compact right-panel mode, with edit + live session status) */
+export function LoginSequencesPanel({
+  ctrl,
+  compact = false,
+}: {
+  ctrl: CallsPrototypeController;
+  compact?: boolean;
+}) {
   const allCalls = useMemo(() => listAllCalls(ctrl.collections), [ctrl.collections]);
-  const [adding, setAdding] = useState(false);
+  const [formMode, setFormMode] = useState<{ kind: "new" } | { kind: "edit"; id: string } | null>(null);
   const [name, setName] = useState("");
   const [sessionVariable, setSessionVariable] = useState("");
   const [durationMin, setDurationMin] = useState("");
@@ -989,13 +998,29 @@ export function LoginSequencesPanel({ ctrl }: { ctrl: CallsPrototypeController }
     allCalls[0] ? `${allCalls[0].collectionId}::${allCalls[0].path}` : "",
   );
 
-  const handleAdd = () => {
-    if (!name.trim() || !sessionVariable.trim() || !selectedCallKey) return;
+  const openNew = () => {
+    setFormMode({ kind: "new" });
+    setName("");
+    setSessionVariable("");
+    setDurationMin("");
+    setSelectedCallKey(allCalls[0] ? `${allCalls[0].collectionId}::${allCalls[0].path}` : "");
+  };
+
+  const openEdit = (seq: LoginSequence) => {
+    setFormMode({ kind: "edit", id: seq.id });
+    setName(seq.name);
+    setSessionVariable(seq.sessionVariable);
+    setDurationMin(seq.durationSeconds !== null ? String(Math.round(seq.durationSeconds / 60)) : "");
+    setSelectedCallKey(`${seq.collectionId}::${seq.callPaths[0] ?? ""}`);
+  };
+
+  const handleSave = () => {
+    if (!formMode || !name.trim() || !sessionVariable.trim() || !selectedCallKey) return;
     const [collectionId, callPath] = selectedCallKey.split("::");
     const picked = allCalls.find((c) => c.collectionId === collectionId && c.path === callPath);
     const parsedMin = Number(durationMin);
     const seq: LoginSequence = {
-      id: `seq-${Date.now()}`,
+      id: formMode.kind === "edit" ? formMode.id : `seq-${Date.now()}`,
       name: name.trim(),
       collectionId,
       callPaths: [callPath],
@@ -1004,26 +1029,65 @@ export function LoginSequencesPanel({ ctrl }: { ctrl: CallsPrototypeController }
       durationSeconds: Number.isFinite(parsedMin) && parsedMin > 0 ? Math.round(parsedMin * 60) : null,
     };
     ctrl.saveLoginSequence(seq);
-    setName("");
-    setSessionVariable("");
-    setDurationMin("");
-    setAdding(false);
+    setFormMode(null);
+  };
+
+  const sessionBySeq = useMemo(() => {
+    const map = new Map<string, LoginSessionView>();
+    for (const sv of ctrl.sessionViews) map.set(sv.sequence.id, sv);
+    return map;
+  }, [ctrl.sessionViews]);
+
+  const statusPillClass = (status: LoginSessionView["status"]) => {
+    switch (status) {
+      case "valid":
+        return styles.seqStatusOk;
+      case "expiring":
+        return styles.seqStatusWarn;
+      case "expired":
+        return styles.seqStatusBad;
+      default:
+        return styles.seqStatusMuted;
+    }
+  };
+
+  const statusText = (sv: LoginSessionView) => {
+    const parts = sv.summaryLine.split(" · ");
+    const tail = parts.slice(2).join(" · ");
+    if (sv.status === "valid" || sv.status === "expiring") return `attivo · ${tail}`;
+    return tail || "mai eseguito";
   };
 
   return (
     <div className={styles.seqList}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <p className={styles.hint} style={{ margin: 0, flex: 1 }}>
-          Salvate nella configurazione condivisa. Due sequenze che scrivono la stessa variabile si escludono a vicenda; nessun rinnovo automatico.
-        </p>
-        <button type="button" className={`${styles.smallBtn} ${styles.smallBtnPrimary}`} onClick={() => setAdding((v) => !v)}>
+        {compact ? (
+          <span style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", flex: 1 }}>
+            {ctrl.selectedEnvName ? `Ambiente ${ctrl.selectedEnvName}` : "Nessun ambiente"}
+          </span>
+        ) : (
+          <p className={styles.hint} style={{ margin: 0, flex: 1 }}>
+            Salvate nella configurazione condivisa. Due sequenze che scrivono la stessa variabile si escludono a vicenda; nessun rinnovo automatico.
+          </p>
+        )}
+        <button
+          type="button"
+          className={`${styles.smallBtn} ${styles.smallBtnPrimary}`}
+          onClick={() => (formMode ? setFormMode(null) : openNew())}
+        >
           <Plus size={14} aria-hidden="true" />
-          Nuova sequenza di login
+          {compact ? "Nuova" : "Nuova sequenza di login"}
         </button>
       </div>
 
-      {adding ? (
-        <div className={styles.seqForm}>
+      {formMode ? (
+        <div
+          className={styles.seqForm}
+          style={compact ? { gridTemplateColumns: "1fr", padding: 10, gap: 8 } : undefined}
+        >
+          <div className={styles.fieldFull} style={{ fontSize: 12.5, fontWeight: 700 }}>
+            {formMode.kind === "edit" ? "Modifica sequenza di login" : "Nuova sequenza di login"}
+          </div>
           <label className={styles.field}>
             <span className={styles.fieldLabel}>Nome sequenza</span>
             <input
@@ -1045,7 +1109,7 @@ export function LoginSequencesPanel({ ctrl }: { ctrl: CallsPrototypeController }
             />
           </label>
           <label className={styles.field}>
-            <span className={styles.fieldLabel}>Chiamata della collection (in ordine)</span>
+            <span className={styles.fieldLabel}>Chiamata della collection</span>
             <select
               className={styles.select}
               value={selectedCallKey}
@@ -1064,17 +1128,17 @@ export function LoginSequencesPanel({ ctrl }: { ctrl: CallsPrototypeController }
               type="number"
               min={1}
               className={styles.input}
-              placeholder="vuoto = expires_in o JWT exp"
+              placeholder="vuoto = expires_in / JWT exp"
               value={durationMin}
               onChange={(e) => setDurationMin(e.target.value)}
             />
           </label>
-          <div className={styles.fieldFull} style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <button type="button" className={styles.smallBtn} onClick={() => setAdding(false)}>
+          <div className={styles.fieldFull} style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
+            <button type="button" className={styles.smallBtn} onClick={() => setFormMode(null)}>
               Annulla
             </button>
-            <button type="button" className={`${styles.smallBtn} ${styles.smallBtnPrimary}`} onClick={handleAdd}>
-              Salva sequenza
+            <button type="button" className={`${styles.smallBtn} ${styles.smallBtnPrimary}`} onClick={handleSave}>
+              Salva
             </button>
           </div>
         </div>
@@ -1082,49 +1146,92 @@ export function LoginSequencesPanel({ ctrl }: { ctrl: CallsPrototypeController }
 
       {ctrl.sequences.map((seq) => {
         const peers = ctrl.sequences.filter((o) => o.id !== seq.id && o.sessionVariable === seq.sessionVariable);
+        const sv = sessionBySeq.get(seq.id) ?? null;
+        const busy = ctrl.runningLoginId === seq.id;
+        const isExpired = sv?.status === "expired";
+        const isSuperseded = sv?.status === "superseded";
         return (
-          <div key={seq.id} className={styles.seqCard}>
-            <div className={styles.seqHeader}>
-              <KeyRound size={15} aria-hidden="true" />
-              <strong>{seq.name}</strong>
-              <code className="mono" style={{ fontSize: 12, color: "var(--accent-text)" }}>
+          <div
+            key={seq.id}
+            className={`${styles.seqCard} ${compact ? styles.seqCardCompact : ""} ${
+              isExpired ? styles.seqCardExpired : ""
+            } ${isSuperseded ? styles.seqCardSuperseded : ""}`}
+          >
+            <div className={styles.seqTopRow}>
+              <div className={styles.seqTitleGroup}>
+                {sv ? (
+                  <LoginStatusIcon status={sv.status} size={15} />
+                ) : (
+                  <KeyRound size={15} aria-hidden="true" />
+                )}
+                <span className={styles.seqName} title={seq.name}>
+                  {seq.name}
+                </span>
+              </div>
+
+              <div className={styles.seqActions}>
+                <button
+                  type="button"
+                  className={`${styles.smallBtn} ${isExpired ? styles.smallBtnPrimary : ""}`}
+                  style={compact ? { height: 26, padding: "0 8px", fontSize: 11.5 } : undefined}
+                  disabled={!ctrl.selectedEnvName || busy}
+                  onClick={() => ctrl.runLoginSequence(seq.id)}
+                >
+                  <RefreshCw size={12} className={busy ? "spin" : undefined} aria-hidden="true" />
+                  Rifai login
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.smallBtn} ${styles.smallBtnQuiet}`}
+                  style={{ height: compact ? 26 : 30, padding: "0 7px" }}
+                  title={`Modifica ${seq.name}`}
+                  aria-label={`Modifica ${seq.name}`}
+                  onClick={() => openEdit(seq)}
+                >
+                  <Pencil size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.smallBtn} ${styles.smallBtnQuiet} ${styles.smallBtnDanger}`}
+                  style={{ height: compact ? 26 : 30, padding: "0 7px" }}
+                  title={`Elimina ${seq.name}`}
+                  aria-label={`Elimina ${seq.name}`}
+                  onClick={() => ctrl.deleteLoginSequence(seq.id)}
+                >
+                  <Trash2 size={13} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className={styles.seqBadgesRow}>
+              {sv ? (
+                <span className={`${styles.seqStatusPill} ${statusPillClass(sv.status)}`}>
+                  {statusText(sv)}
+                </span>
+              ) : null}
+              <code className="mono" style={{ fontSize: 11.5, color: "var(--accent-text)" }}>
                 {seq.sessionVariable}
               </code>
               {peers.length > 0 ? (
                 <span className={styles.conflictChip}>
-                  <ShieldAlert size={12} aria-hidden="true" />
+                  <ShieldAlert size={11} aria-hidden="true" />
                   esclude {peers.map((p) => p.name).join(", ")}
                 </span>
               ) : null}
-              <span className={styles.grow} />
-              <button
-                type="button"
-                className={styles.smallBtn}
-                disabled={!ctrl.selectedEnvName || ctrl.runningLoginId === seq.id}
-                onClick={() => ctrl.runLoginSequence(seq.id)}
-              >
-                <RefreshCw size={13} className={ctrl.runningLoginId === seq.id ? "spin" : undefined} aria-hidden="true" />
-                Rifai login
-              </button>
-              <button
-                type="button"
-                className={`${styles.smallBtn} ${styles.smallBtnQuiet} ${styles.smallBtnDanger}`}
-                aria-label={`Elimina ${seq.name}`}
-                onClick={() => ctrl.deleteLoginSequence(seq.id)}
-              >
-                <Trash2 size={14} aria-hidden="true" />
-              </button>
             </div>
-            <div className={styles.seqMeta}>
-              <span>Chiamate: {seq.callLabels.join(" → ")}</span>
-              <span>·</span>
-              <span>
-                Scadenza:{" "}
-                {seq.durationSeconds !== null
-                  ? `${Math.round(seq.durationSeconds / 60)} min (configurata)`
-                  : "da expires_in, JWT exp o ora del login"}
-              </span>
-            </div>
+
+            {!compact ? (
+              <div className={styles.seqMeta}>
+                <span>Chiamate: {seq.callLabels.join(" → ")}</span>
+                <span>·</span>
+                <span>
+                  Scadenza:{" "}
+                  {seq.durationSeconds !== null
+                    ? `${Math.round(seq.durationSeconds / 60)} min (configurata)`
+                    : "da expires_in, JWT exp o ora del login"}
+                </span>
+              </div>
+            ) : null}
           </div>
         );
       })}
@@ -1430,6 +1537,84 @@ export function CompactHistoryPane({
   );
 }
 
+/* Custom Radix Dropdown for Postman Environment (Variabili d'ambiente) */
+export function PostmanEnvDropdown({ ctrl }: { ctrl: CallsPrototypeController }) {
+  const active = ctrl.selectedEnv;
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button
+          type="button"
+          className={styles.envTrigger}
+          aria-label={`Variabili d'ambiente: ${active ? active.name : "nessuna"}`}
+        >
+          <Layers size={15} style={{ color: "var(--muted)" }} aria-hidden="true" />
+          <span className={styles.envTriggerLabel}>Variabili d&apos;ambiente</span>
+          {active ? (
+            <>
+              <span
+                className={`${styles.envDot} ${
+                  active.targetEnvironment === "produzione" ? styles.envDotProduzione : styles.envDotCollaudo
+                }`}
+                aria-hidden="true"
+              />
+              <span className={styles.envTriggerVal}>{active.name}</span>
+              <EnvBadge env={active.targetEnvironment} />
+            </>
+          ) : (
+            <span className={styles.envTriggerVal}>nessuna</span>
+          )}
+          <ChevronDown size={14} style={{ color: "var(--muted)" }} aria-hidden="true" />
+        </button>
+      </DropdownMenu.Trigger>
+
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className={styles.envMenuContent} align="start" sideOffset={8}>
+          <DropdownMenu.Label className={styles.envMenuLabel}>
+            Variabili d&apos;ambiente
+          </DropdownMenu.Label>
+
+          <DropdownMenu.RadioGroup value={ctrl.selectedEnvName} onValueChange={(v) => ctrl.selectEnv(v)}>
+            {ctrl.postmanEnvs.map((env) => (
+              <DropdownMenu.RadioItem key={env.name} value={env.name} className={styles.envMenuItem}>
+                <span className={styles.envMenuCheck}>
+                  <DropdownMenu.ItemIndicator>
+                    <Check size={14} aria-hidden="true" />
+                  </DropdownMenu.ItemIndicator>
+                </span>
+                <div className={styles.envMenuMain}>
+                  <div className={styles.envMenuTop}>
+                    <span className={styles.envMenuName}>{env.name}</span>
+                    <EnvBadge env={env.targetEnvironment} />
+                  </div>
+                  <span className={styles.envMenuFile} title={env.file}>
+                    {env.file.split("›").pop()?.trim() ?? env.file}
+                  </span>
+                </div>
+              </DropdownMenu.RadioItem>
+            ))}
+
+            <DropdownMenu.Separator className={styles.envMenuSep} />
+
+            <DropdownMenu.RadioItem value="" className={styles.envMenuItem}>
+              <span className={styles.envMenuCheck}>
+                <DropdownMenu.ItemIndicator>
+                  <Check size={14} aria-hidden="true" />
+                </DropdownMenu.ItemIndicator>
+              </span>
+              <div className={styles.envMenuMain}>
+                <span className={styles.envMenuName} style={{ color: "var(--muted)" }}>
+                  Nessuna variabile d&apos;ambiente
+                </span>
+              </div>
+            </DropdownMenu.RadioItem>
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
 /* Compact Current Values view for collapsible right panel */
 export function CompactCurrentValuesPane({ ctrl }: { ctrl: CallsPrototypeController }) {
   const ask = useConfirmDialog();
@@ -1442,64 +1627,82 @@ export function CompactCurrentValuesPane({ ctrl }: { ctrl: CallsPrototypeControl
 
   const handleReset = async () => {
     const ok = await ask({
-      title: `Azzerare i valori correnti di ${ctrl.selectedEnv!.name}?`,
+      title: `Svuotare i valori correnti di ${ctrl.selectedEnv!.name}?`,
       body: "Restano i valori iniziali del file; i token scritti dagli script vanno rifatti con i login.",
-      confirmLabel: "Azzera",
+      confirmLabel: "Svuota",
       danger: true,
     });
     if (ok) ctrl.resetEnvCurrentVars();
   };
 
   return (
-    <div className={styles.compactStack}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-        <strong>{ctrl.selectedEnv.name}</strong>
+    <div className={styles.compactStack} style={{ gap: 6 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 2 }}>
+        <strong style={{ fontSize: 13 }}>{ctrl.selectedEnv.name}</strong>
         <EnvBadge env={ctrl.selectedEnv.targetEnvironment} />
         <span className={styles.grow} />
-        <button type="button" className={styles.smallBtn} aria-pressed={ctrl.varsRevealed} onClick={ctrl.toggleVarsReveal}>
-          {ctrl.varsRevealed ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
+        <button
+          type="button"
+          className={styles.smallBtn}
+          style={{ height: 26, padding: "0 8px", fontSize: 11.5 }}
+          aria-pressed={ctrl.varsRevealed}
+          onClick={ctrl.toggleVarsReveal}
+        >
+          {ctrl.varsRevealed ? <EyeOff size={12} aria-hidden="true" /> : <Eye size={12} aria-hidden="true" />}
           {ctrl.varsRevealed ? "Nascondi" : "Mostra"}
         </button>
-        <button type="button" className={`${styles.smallBtn} ${styles.smallBtnDanger}`} onClick={() => void handleReset()}>
-          Azzera
+        <button
+          type="button"
+          className={`${styles.smallBtn} ${styles.smallBtnDanger}`}
+          style={{ height: 26, padding: "0 8px", fontSize: 11.5 }}
+          onClick={() => void handleReset()}
+        >
+          Svuota
         </button>
       </div>
 
       {ctrl.selectedEnv.variables.map((v) => {
         const hide = !ctrl.varsRevealed && v.secret;
         const shownCurrent = v.current !== null ? (hide && v.current ? "***" : v.current) : null;
-        const shownInit = v.initial ? (hide ? "***" : v.initial) : "—";
+        const shownInit = v.initial ? (hide ? "***" : v.initial) : null;
         const isEditing = editingKey === v.key;
         return (
           <div key={v.key} className={styles.compactVarRow}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <code className="mono" style={{ fontSize: 12.5, fontWeight: 700, flex: 1 }}>
+            <div className={styles.compactVarTop}>
+              <code
+                className="mono"
+                style={{ fontSize: 12, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                title={v.key}
+              >
                 {v.key}
               </code>
+              {v.deskSecret ? (
+                <span className={styles.secretBadge} style={{ marginTop: 0, flexShrink: 0 }} title={`dal segreto ${v.deskSecret}`}>
+                  <Lock size={10} aria-hidden="true" />
+                  segreto
+                </span>
+              ) : null}
+              <span className={styles.grow} />
               {!isEditing ? (
                 <button
                   type="button"
                   className={`${styles.smallBtn} ${styles.smallBtnQuiet}`}
+                  style={{ height: 24, padding: "0 7px", fontSize: 11.5 }}
                   onClick={() => {
                     setEditingKey(v.key);
                     setEditVal(hide ? "" : v.current ?? v.initial ?? "");
                   }}
                 >
-                  Cambia
+                  Modifica
                 </button>
               ) : null}
             </div>
-            {v.deskSecret ? (
-              <span className={styles.secretBadge} style={{ alignSelf: "flex-start", marginTop: 0 }}>
-                <Lock size={11} aria-hidden="true" />
-                dal segreto {v.deskSecret}
-              </span>
-            ) : null}
             {isEditing ? (
-              <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
+              <div style={{ display: "flex", gap: 5, marginTop: 3 }}>
                 <input
                   type="text"
                   className={styles.kvInput}
+                  style={{ padding: "4px 7px", fontSize: 12 }}
                   value={editVal}
                   autoFocus
                   spellCheck={false}
@@ -1516,6 +1719,7 @@ export function CompactCurrentValuesPane({ ctrl }: { ctrl: CallsPrototypeControl
                 <button
                   type="button"
                   className={`${styles.smallBtn} ${styles.smallBtnPrimary}`}
+                  style={{ height: 26, padding: "0 9px", fontSize: 11.5 }}
                   onClick={() => {
                     ctrl.setVarCurrent(v.key, editVal);
                     setEditingKey(null);
@@ -1525,17 +1729,18 @@ export function CompactCurrentValuesPane({ ctrl }: { ctrl: CallsPrototypeControl
                 </button>
               </div>
             ) : (
-              <div style={{ fontSize: 12, color: "var(--muted)", display: "flex", flexDirection: "column", gap: 2 }}>
-                <div>
-                  <span>Corrente: </span>
-                  <code className={styles.valCode} style={{ color: "var(--text)" }}>
-                    {shownCurrent ?? "—"}
-                  </code>
-                </div>
-                <div>
-                  <span>File: </span>
-                  <code className={styles.valCode}>{shownInit}</code>
-                </div>
+              <div className={styles.compactVarVals}>
+                {shownCurrent !== null ? (
+                  <span>
+                    Corrente: <code className={styles.valCode} style={{ color: "var(--text)", fontSize: 11.5 }}>{shownCurrent}</code>
+                  </span>
+                ) : shownInit ? (
+                  <span>
+                    File: <code className={styles.valCode} style={{ fontSize: 11.5 }}>{shownInit}</code>
+                  </span>
+                ) : (
+                  <span>—</span>
+                )}
               </div>
             )}
           </div>
