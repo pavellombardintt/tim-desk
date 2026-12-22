@@ -9,6 +9,8 @@ export const VARIANT_LIST: Array<{ key: PrototypeVariant; label: string }> = [
   { key: "a", label: "A · Banco di lavoro + Striscia Login" },
   { key: "b", label: "B · Split 3 colonne + Selettore Login" },
   { key: "c", label: "C · Sotto-viste + Scheda Login" },
+  { key: "d", label: "D · Barra Postman destra + Espandi" },
+  { key: "e", label: "E · Tab in alto + Pannello destro" },
 ];
 
 export const SCENARIO_LIST: Array<{ key: PrototypeScenario; label: string }> = [

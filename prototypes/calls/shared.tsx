@@ -17,7 +17,9 @@ import {
   Lock,
   Plus,
   RefreshCw,
+  RotateCcw,
   Route,
+  Save,
   Search,
   ShieldAlert,
   Sparkles,
@@ -25,7 +27,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useConfirmDialog } from "../../web/src/components/ConfirmDialog";
 import styles from "./shared.module.css";
@@ -1207,6 +1209,457 @@ export function FeedbackBanner({
       <button type="button" className={`${styles.smallBtn} ${styles.smallBtnQuiet}`} aria-label="Chiudi avviso" onClick={onClose}>
         <X size={14} aria-hidden="true" />
       </button>
+    </div>
+  );
+}
+
+/* Reusable Login Dropdown Selector (from Variant B) */
+export function LoginDropdownSelector({
+  ctrl,
+  onOpenSequences,
+}: {
+  ctrl: CallsPrototypeController;
+  onOpenSequences: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  if (!ctrl.selectedEnvName || ctrl.collections.length === 0) return null;
+
+  const expiredCount = ctrl.sessionViews.filter((s) => s.status === "expired").length;
+  const activeCount = ctrl.sessionViews.filter(
+    (s) => s.status === "valid" || s.status === "expiring" || s.status === "unknown",
+  ).length;
+
+  return (
+    <div className={styles.loginPopoverWrap} ref={wrapRef}>
+      <button
+        type="button"
+        className={`${styles.loginTrigger} ${expiredCount > 0 ? styles.loginTriggerAlert : ""}`}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {expiredCount > 0 ? <AlertTriangle size={14} aria-hidden="true" /> : <KeyRound size={14} aria-hidden="true" />}
+        <span>
+          Login: {activeCount} {activeCount === 1 ? "attivo" : "attivi"}
+          {expiredCount > 0 ? ` · ${expiredCount} scadut${expiredCount === 1 ? "o" : "i"}` : ""}
+        </span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </button>
+
+      {open ? (
+        <div className={styles.loginPopover} role="dialog" aria-label="Sessioni di login">
+          <div className={styles.popoverHead}>
+            <span>Login · {ctrl.selectedEnvName}</span>
+            <button
+              type="button"
+              className="btn quiet"
+              style={{ height: 28, padding: "0 10px", fontSize: 12 }}
+              onClick={() => {
+                setOpen(false);
+                onOpenSequences();
+              }}
+            >
+              Configura sequenze…
+            </button>
+          </div>
+
+          {ctrl.sessionViews.map((sv) => {
+            const busy = ctrl.runningLoginId === sv.sequence.id;
+            const expired = sv.status === "expired";
+            const superseded = sv.status === "superseded";
+            return (
+              <div
+                key={sv.sequence.id}
+                className={`${styles.sessionRow} ${expired ? styles.sessionRowExpired : ""} ${
+                  superseded ? styles.sessionRowSuperseded : ""
+                }`}
+              >
+                <LoginStatusIcon status={sv.status} size={16} />
+                <div className={styles.sessionRowInfo}>
+                  <span className={styles.sessionRowLine}>{sv.summaryLine}</span>
+                  <span className={styles.sessionRowSub}>
+                    Variabile <code className="mono">{sv.sequence.sessionVariable}</code>
+                    {sv.conflictsWith.length > 0
+                      ? ` · esclude ${sv.conflictsWith.map((c) => c.name).join(", ")}`
+                      : ""}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={`btn ${expired ? "danger solid" : ""}`}
+                  style={{ height: 30, padding: "0 11px", fontSize: 12 }}
+                  disabled={busy}
+                  onClick={() => ctrl.runLoginSequence(sv.sequence.id)}
+                >
+                  <RefreshCw size={12} className={busy ? "spin" : undefined} aria-hidden="true" />
+                  Rifai login
+                </button>
+              </div>
+            );
+          })}
+
+          <div className={styles.popoverFoot}>
+            Nessun rinnovo automatico. All&apos;invio con login scaduto il Desk chiede conferma.
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* Compact History view for collapsible right panel */
+export function CompactHistoryPane({
+  ctrl,
+  onOpenTransaction,
+  onReopened,
+}: {
+  ctrl: CallsPrototypeController;
+  onOpenTransaction?: (txId: string) => void;
+  onReopened?: () => void;
+}) {
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const selected = selectedId !== null ? ctrl.filteredHistory.find((h) => h.id === selectedId) ?? null : null;
+
+  return (
+    <div className={styles.compactStack}>
+      <div className={styles.compactFilterGrid}>
+        <input
+          type="text"
+          className={`${styles.compactInput} ${styles.compactFilterFull}`}
+          placeholder="Filtra per transaction id…"
+          aria-label="Filtra cronologia per transaction id"
+          value={ctrl.historyFilter.transaction}
+          onChange={(e) => ctrl.setHistoryFilter({ transaction: e.target.value })}
+        />
+        <input
+          type="text"
+          className={styles.compactInput}
+          placeholder="percorso (/token)"
+          aria-label="Filtra cronologia per percorso"
+          value={ctrl.historyFilter.path}
+          onChange={(e) => ctrl.setHistoryFilter({ path: e.target.value })}
+        />
+        <input
+          type="text"
+          className={styles.compactInput}
+          placeholder="stato (200, 4xx)"
+          aria-label="Filtra cronologia per stato"
+          value={ctrl.historyFilter.status}
+          onChange={(e) => ctrl.setHistoryFilter({ status: e.target.value })}
+        />
+      </div>
+
+      <span className={styles.hint} style={{ marginTop: 0 }}>
+        {ctrl.filteredHistory.length} chiamate · restano 30 giorni
+      </span>
+
+      {ctrl.filteredHistory.map((h) => {
+        const isOpen = selected?.id === h.id;
+        return (
+          <div key={h.id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <button
+              type="button"
+              className={`${styles.compactHistCard} ${isOpen ? styles.compactHistCardSelected : ""}`}
+              onClick={() => setSelectedId(isOpen ? null : h.id)}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--muted)" }}>
+                <HttpStatusBadge status={h.response?.status ?? null} />
+                <span className="mono">{formatHhMmSs(h.at)}</span>
+                <span className={styles.grow} />
+                <span>{h.postmanEnvironment}</span>
+              </div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <span className="mono">{h.sent?.method ?? h.call.method}</span> {h.item.name}
+              </div>
+              {h.transaction ? (
+                <div className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>
+                  {h.transaction}
+                </div>
+              ) : null}
+            </button>
+
+            {isOpen && selected ? (
+              <div className={styles.compactHistDetail}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className={`${styles.smallBtn} ${styles.smallBtnPrimary}`}
+                    onClick={() => {
+                      ctrl.reopenFromHistory(selected.id);
+                      onReopened?.();
+                    }}
+                  >
+                    <RotateCcw size={12} aria-hidden="true" />
+                    Riapri nell&apos;editor
+                  </button>
+                  <button type="button" className={styles.smallBtn} onClick={() => ctrl.saveFromHistory(selected.id)}>
+                    <Save size={12} aria-hidden="true" />
+                    Salva nella collection
+                  </button>
+                </div>
+                <ResponseInspector
+                  entry={selected}
+                  revealed={ctrl.resultRevealed}
+                  onToggleReveal={ctrl.toggleResultReveal}
+                  onOpenTransaction={onOpenTransaction}
+                />
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+      {ctrl.filteredHistory.length === 0 ? <p className={styles.hint}>Nessuna chiamata con questi filtri.</p> : null}
+    </div>
+  );
+}
+
+/* Compact Current Values view for collapsible right panel */
+export function CompactCurrentValuesPane({ ctrl }: { ctrl: CallsPrototypeController }) {
+  const ask = useConfirmDialog();
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [editVal, setEditVal] = useState("");
+
+  if (!ctrl.selectedEnv) {
+    return <p className={styles.hint}>Scegli le variabili d&apos;ambiente in alto.</p>;
+  }
+
+  const handleReset = async () => {
+    const ok = await ask({
+      title: `Azzerare i valori correnti di ${ctrl.selectedEnv!.name}?`,
+      body: "Restano i valori iniziali del file; i token scritti dagli script vanno rifatti con i login.",
+      confirmLabel: "Azzera",
+      danger: true,
+    });
+    if (ok) ctrl.resetEnvCurrentVars();
+  };
+
+  return (
+    <div className={styles.compactStack}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <strong>{ctrl.selectedEnv.name}</strong>
+        <EnvBadge env={ctrl.selectedEnv.targetEnvironment} />
+        <span className={styles.grow} />
+        <button type="button" className={styles.smallBtn} aria-pressed={ctrl.varsRevealed} onClick={ctrl.toggleVarsReveal}>
+          {ctrl.varsRevealed ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
+          {ctrl.varsRevealed ? "Nascondi" : "Mostra"}
+        </button>
+        <button type="button" className={`${styles.smallBtn} ${styles.smallBtnDanger}`} onClick={() => void handleReset()}>
+          Azzera
+        </button>
+      </div>
+
+      {ctrl.selectedEnv.variables.map((v) => {
+        const hide = !ctrl.varsRevealed && v.secret;
+        const shownCurrent = v.current !== null ? (hide && v.current ? "***" : v.current) : null;
+        const shownInit = v.initial ? (hide ? "***" : v.initial) : "—";
+        const isEditing = editingKey === v.key;
+        return (
+          <div key={v.key} className={styles.compactVarRow}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <code className="mono" style={{ fontSize: 12.5, fontWeight: 700, flex: 1 }}>
+                {v.key}
+              </code>
+              {!isEditing ? (
+                <button
+                  type="button"
+                  className={`${styles.smallBtn} ${styles.smallBtnQuiet}`}
+                  onClick={() => {
+                    setEditingKey(v.key);
+                    setEditVal(hide ? "" : v.current ?? v.initial ?? "");
+                  }}
+                >
+                  Cambia
+                </button>
+              ) : null}
+            </div>
+            {v.deskSecret ? (
+              <span className={styles.secretBadge} style={{ alignSelf: "flex-start", marginTop: 0 }}>
+                <Lock size={11} aria-hidden="true" />
+                dal segreto {v.deskSecret}
+              </span>
+            ) : null}
+            {isEditing ? (
+              <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
+                <input
+                  type="text"
+                  className={styles.kvInput}
+                  value={editVal}
+                  autoFocus
+                  spellCheck={false}
+                  onChange={(e) => setEditVal(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      ctrl.setVarCurrent(v.key, editVal);
+                      setEditingKey(null);
+                    } else if (e.key === "Escape") {
+                      setEditingKey(null);
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className={`${styles.smallBtn} ${styles.smallBtnPrimary}`}
+                  onClick={() => {
+                    ctrl.setVarCurrent(v.key, editVal);
+                    setEditingKey(null);
+                  }}
+                >
+                  Salva
+                </button>
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, color: "var(--muted)", display: "flex", flexDirection: "column", gap: 2 }}>
+                <div>
+                  <span>Corrente: </span>
+                  <code className={styles.valCode} style={{ color: "var(--text)" }}>
+                    {shownCurrent ?? "—"}
+                  </code>
+                </div>
+                <div>
+                  <span>File: </span>
+                  <code className={styles.valCode}>{shownInit}</code>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* Full-page Master-Detail History View (shared by D and E full-page mode) */
+export function FullHistoryView({
+  ctrl,
+  onOpenTransaction,
+  onReopenedToEditor,
+}: {
+  ctrl: CallsPrototypeController;
+  onOpenTransaction?: (txId: string) => void;
+  onReopenedToEditor: () => void;
+}) {
+  const [selectedId, setSelectedId] = useState<number | null>(() => ctrl.history[0]?.id ?? null);
+  const active = ctrl.filteredHistory.find((h) => h.id === selectedId) ?? ctrl.filteredHistory[0] ?? null;
+
+  return (
+    <div className={styles.historyView}>
+      <div className={styles.historyFilters}>
+        <input
+          type="text"
+          className={styles.filterInput}
+          placeholder="transaction id"
+          aria-label="Filtra per transaction id"
+          value={ctrl.historyFilter.transaction}
+          onChange={(e) => ctrl.setHistoryFilter({ transaction: e.target.value })}
+        />
+        <input
+          type="text"
+          className={styles.filterInput}
+          placeholder="percorso, es. /token"
+          aria-label="Filtra per percorso"
+          value={ctrl.historyFilter.path}
+          onChange={(e) => ctrl.setHistoryFilter({ path: e.target.value })}
+        />
+        <input
+          type="text"
+          className={styles.filterInput}
+          style={{ minWidth: 150 }}
+          placeholder="stato: 200, 4xx, errore"
+          aria-label="Filtra per stato"
+          value={ctrl.historyFilter.status}
+          onChange={(e) => ctrl.setHistoryFilter({ status: e.target.value })}
+        />
+        <span className={styles.grow} />
+        <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
+          {ctrl.filteredHistory.length} chiamate · restano 30 giorni
+        </span>
+      </div>
+
+      <div className={styles.masterDetail}>
+        <div className={styles.masterList} role="listbox" aria-label="Cronologia chiamate">
+          {ctrl.filteredHistory.map((h) => {
+            const sel = active?.id === h.id;
+            return (
+              <button
+                key={h.id}
+                type="button"
+                role="option"
+                aria-selected={sel}
+                className={`${styles.masterItem} ${sel ? styles.masterItemSelected : ""}`}
+                onClick={() => setSelectedId(h.id)}
+              >
+                <div className={styles.masterTop}>
+                  <span className="mono">{formatHhMmSs(h.at)}</span>
+                  <HttpStatusBadge status={h.response?.status ?? null} />
+                  <EnvBadge env={h.destination} />
+                  <span className={styles.grow} />
+                  <span>{h.postmanEnvironment}</span>
+                </div>
+                <div className={styles.masterUrl}>
+                  <strong>{h.sent?.method ?? h.call.method}</strong> {h.sent?.url ?? h.call.url}
+                </div>
+                {h.transaction ? (
+                  <div className="mono" style={{ fontSize: 11.5, color: "var(--muted)" }}>
+                    {h.transaction}
+                  </div>
+                ) : null}
+              </button>
+            );
+          })}
+          {ctrl.filteredHistory.length === 0 ? (
+            <p style={{ padding: 18, color: "var(--muted)", fontSize: 13.5 }}>Nessuna chiamata con questi filtri.</p>
+          ) : null}
+        </div>
+
+        {active ? (
+          <div className={styles.fullCard}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 14, fontWeight: 700 }}>
+                {active.collection.name} › {active.item.name}
+              </span>
+              <span className={styles.grow} />
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  ctrl.reopenFromHistory(active.id);
+                  onReopenedToEditor();
+                }}
+              >
+                <RotateCcw size={14} aria-hidden="true" />
+                Riapri nell&apos;editor
+              </button>
+              <button type="button" className="btn" onClick={() => ctrl.saveFromHistory(active.id)}>
+                <Save size={14} aria-hidden="true" />
+                Salva nella collection
+              </button>
+            </div>
+            <ResponseInspector
+              entry={active}
+              revealed={ctrl.resultRevealed}
+              onToggleReveal={ctrl.toggleResultReveal}
+              onOpenTransaction={onOpenTransaction}
+            />
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

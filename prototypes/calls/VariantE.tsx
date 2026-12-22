@@ -1,0 +1,430 @@
+import {
+  FileCode2,
+  History,
+  KeyRound,
+  Maximize2,
+  PanelRightClose,
+  PanelRightOpen,
+  Save,
+  Send,
+  SlidersHorizontal,
+  Upload,
+} from "lucide-react";
+import { useEffect, useState, type KeyboardEvent, type PointerEvent } from "react";
+
+import { useConfirmDialog } from "../../web/src/components/ConfirmDialog";
+import {
+  CallRequestTabs,
+  CollectionTree,
+  CompactCurrentValuesPane,
+  CompactHistoryPane,
+  CurrentValuesPanel,
+  EmptyCollectionsState,
+  EnvBadge,
+  ExpiredLoginDialog,
+  FeedbackBanner,
+  FullHistoryView,
+  LoginDropdownSelector,
+  LoginSequencesPanel,
+  LoginStatusIcon,
+  METHODS,
+  ResponseInspector,
+} from "./shared";
+import type { HttpMethod } from "./types";
+import type { CallsPrototypeController } from "./useCallsPrototype";
+import styles from "./VariantE.module.css";
+
+type SubView = "editor" | "history" | "vars" | "sequences";
+type DockTab = "history" | "vars" | "sequences";
+
+const PANE_MIN = 310;
+const PANE_MAX = 600;
+const PANE_DEFAULT = 360;
+
+export function VariantE({
+  ctrl,
+  onOpenTransaction,
+}: {
+  ctrl: CallsPrototypeController;
+  onOpenTransaction?: (txId: string) => void;
+}) {
+  const ask = useConfirmDialog();
+  const [subView, setSubView] = useState<SubView>("editor");
+  const [panelOpen, setPanelOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 1320 : true,
+  );
+  const [dockTab, setDockTab] = useState<DockTab>("history");
+  const [paneWidth, setPaneWidth] = useState(PANE_DEFAULT);
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    if (!dragging) return;
+    const onMove = (ev: globalThis.PointerEvent) => {
+      const fromRight = window.innerWidth - ev.clientX - 28;
+      setPaneWidth(Math.max(PANE_MIN, Math.min(PANE_MAX, Math.round(fromRight))));
+    };
+    const onUp = () => {
+      setDragging(false);
+      document.body.style.userSelect = "";
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [dragging]);
+
+  const startResize = (ev: PointerEvent<HTMLDivElement>) => {
+    ev.preventDefault();
+    setDragging(true);
+    document.body.style.userSelect = "none";
+  };
+
+  const onResizeKey = (ev: KeyboardEvent<HTMLDivElement>) => {
+    if (ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      setPaneWidth((w) => Math.min(PANE_MAX, w + 24));
+    } else if (ev.key === "ArrowRight") {
+      ev.preventDefault();
+      setPaneWidth((w) => Math.max(PANE_MIN, w - 24));
+    }
+  };
+
+  const handleSelectCall = async (colId: string, path: string) => {
+    if (ctrl.dirty) {
+      const ok = await ask({
+        title: "Lasciare le modifiche?",
+        body: "La chiamata aperta ha modifiche non salvate nella collection.",
+        confirmLabel: "Lascia",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    ctrl.selectCall(colId, path);
+  };
+
+  const expiredCount = ctrl.sessionViews.filter((s) => s.status === "expired").length;
+
+  return (
+    <section className={styles.root} aria-label="Chiamate — Variante E">
+      {/* Header: Title + Env + Login Dropdown (B) + Import */}
+      <div className={styles.header}>
+        <h1 className={styles.title}>Chiamate</h1>
+
+        <div className={styles.envControl}>
+          <label htmlFor="ve-env" className={styles.envLabel}>
+            Variabili d&apos;ambiente
+          </label>
+          <select
+            id="ve-env"
+            className={styles.envSelect}
+            value={ctrl.selectedEnvName}
+            onChange={(e) => ctrl.selectEnv(e.target.value)}
+          >
+            <option value="">nessuna</option>
+            {ctrl.postmanEnvs.map((e) => (
+              <option key={e.name} value={e.name}>
+                {e.name}
+              </option>
+            ))}
+          </select>
+          {ctrl.selectedEnv ? <EnvBadge env={ctrl.selectedEnv.targetEnvironment} /> : null}
+        </div>
+
+        <LoginDropdownSelector
+          ctrl={ctrl}
+          onOpenSequences={() => {
+            if (subView === "editor" && panelOpen) {
+              setDockTab("sequences");
+            } else {
+              setSubView("sequences");
+            }
+          }}
+        />
+
+        <span className={styles.grow} />
+
+        <button type="button" className="btn" onClick={ctrl.importMockFile}>
+          <Upload size={15} aria-hidden="true" />
+          Importa…
+        </button>
+      </div>
+
+      {/* Top Underlined Tabs (from C) + Right Panel Toggle when in Editor */}
+      <div className={styles.navRow}>
+        <div className={styles.navTabs} role="tablist" aria-label="Sezioni di Chiamate">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === "editor"}
+            className={`${styles.navTab} ${subView === "editor" ? styles.navTabActive : ""}`}
+            onClick={() => setSubView("editor")}
+          >
+            <FileCode2 size={15} aria-hidden="true" />
+            Editor
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === "history"}
+            className={`${styles.navTab} ${subView === "history" ? styles.navTabActive : ""}`}
+            onClick={() => setSubView("history")}
+          >
+            <History size={15} aria-hidden="true" />
+            Cronologia
+            <span className={styles.pillCount}>{ctrl.history.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === "vars"}
+            className={`${styles.navTab} ${subView === "vars" ? styles.navTabActive : ""}`}
+            onClick={() => setSubView("vars")}
+          >
+            <SlidersHorizontal size={15} aria-hidden="true" />
+            Valori correnti
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === "sequences"}
+            className={`${styles.navTab} ${subView === "sequences" ? styles.navTabActive : ""}`}
+            onClick={() => setSubView("sequences")}
+          >
+            <KeyRound size={15} aria-hidden="true" />
+            Sequenze di login
+            {expiredCount > 0 ? (
+              <span className={`${styles.pillCount} ${styles.pillCountBad}`} title="Login scaduti">
+                {expiredCount}
+              </span>
+            ) : null}
+          </button>
+        </div>
+
+        <span className={styles.grow} />
+
+        {subView === "editor" && ctrl.collections.length > 0 ? (
+          <button
+            type="button"
+            className="btn quiet"
+            style={{ marginBottom: 4, height: 32, padding: "0 12px", fontSize: 12.5 }}
+            aria-expanded={panelOpen}
+            onClick={() => setPanelOpen((v) => !v)}
+          >
+            {panelOpen ? (
+              <PanelRightClose size={15} aria-hidden="true" />
+            ) : (
+              <PanelRightOpen size={15} aria-hidden="true" />
+            )}
+            {panelOpen ? "Nascondi pannello" : "Pannello laterale"}
+          </button>
+        ) : null}
+      </div>
+
+      <FeedbackBanner banner={ctrl.banner} onClose={ctrl.clearBanner} />
+
+      {ctrl.collections.length === 0 ? (
+        <EmptyCollectionsState onImport={ctrl.importMockFile} />
+      ) : null}
+
+      {/* SUB-VIEW 1: Editor + Optional Resizable Right Panel */}
+      {ctrl.collections.length > 0 && subView === "editor" ? (
+        <div className={`${styles.editorGrid} ${panelOpen ? "" : styles.editorGridNoPanel}`}>
+          <aside className={styles.treeAside} aria-label="Collection Postman">
+            <span className={styles.railHeading}>Collection</span>
+            <CollectionTree
+              collections={ctrl.collections}
+              selectedCollectionId={ctrl.selectedRef?.collectionId ?? null}
+              selectedPath={ctrl.selectedRef?.path ?? null}
+              dirty={ctrl.dirty}
+              onSelect={(c, p) => void handleSelectCall(c, p)}
+            />
+          </aside>
+
+          <div className={styles.centerCol}>
+            <div className={styles.card}>
+              {ctrl.draftCall && ctrl.selectedRef ? (
+                <>
+                  <div className={styles.callHeader}>
+                    <h2 className={styles.callTitle}>{ctrl.selectedRef.name}</h2>
+                    {ctrl.dirty ? <span className={styles.dirtyBadge}>modificata</span> : null}
+                    <span className={styles.grow} />
+                    {ctrl.activeCallSession ? (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5 }}>
+                        <LoginStatusIcon status={ctrl.activeCallSession.status} size={14} />
+                        <span>{ctrl.activeCallSession.summaryLine}</span>
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className={styles.urlRow}>
+                    <select
+                      className={styles.methodSelect}
+                      aria-label="Metodo HTTP"
+                      value={ctrl.draftCall.method}
+                      onChange={(e) =>
+                        ctrl.updateCall((prev) => ({ ...prev, method: e.target.value as HttpMethod }))
+                      }
+                    >
+                      {METHODS.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+
+                    <input
+                      type="text"
+                      className={styles.urlInput}
+                      aria-label="URL della chiamata"
+                      spellCheck={false}
+                      value={ctrl.draftCall.url}
+                      onChange={(e) => ctrl.updateUrl(e.target.value)}
+                    />
+
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={ctrl.sending}
+                      onClick={ctrl.requestSend}
+                    >
+                      <Send size={15} aria-hidden="true" />
+                      {ctrl.sending ? "Invio…" : "Invia"}
+                    </button>
+
+                    <button type="button" className="btn" onClick={ctrl.saveDraft}>
+                      <Save size={15} aria-hidden="true" />
+                      Salva
+                    </button>
+                  </div>
+
+                  {ctrl.destination ? (
+                    <div className={styles.destRow}>
+                      <EnvBadge env={ctrl.destination.destination} />
+                      <code className={styles.destUrl}>{ctrl.destination.url}</code>
+                    </div>
+                  ) : null}
+
+                  <CallRequestTabs
+                    call={ctrl.draftCall}
+                    onUpdateCall={ctrl.updateCall}
+                    onUpdateQuery={ctrl.updateQuery}
+                    onFormatJson={ctrl.formatJsonBody}
+                  />
+                </>
+              ) : (
+                <p style={{ color: "var(--muted)" }}>Scegli una chiamata da una collection.</p>
+              )}
+            </div>
+
+            {ctrl.activeResult ? (
+              <div className={styles.card}>
+                <ResponseInspector
+                  entry={ctrl.activeResult}
+                  revealed={ctrl.resultRevealed}
+                  onToggleReveal={ctrl.toggleResultReveal}
+                  onOpenTransaction={onOpenTransaction}
+                />
+              </div>
+            ) : null}
+          </div>
+
+          {panelOpen ? (
+            <aside className={styles.sidePanelWrap} aria-label="Pannello laterale rapido">
+              <div
+                className={`${styles.resizeHandle} ${dragging ? styles.resizeHandleActive : ""}`}
+                role="separator"
+                tabIndex={0}
+                aria-orientation="vertical"
+                aria-label="Larghezza pannello laterale (trascina o ← →)"
+                aria-valuemin={PANE_MIN}
+                aria-valuemax={PANE_MAX}
+                aria-valuenow={paneWidth}
+                onPointerDown={startResize}
+                onDoubleClick={() => setPaneWidth(PANE_DEFAULT)}
+                onKeyDown={onResizeKey}
+              />
+              <div className={styles.sidePanelInner} style={{ width: paneWidth }}>
+                <div className={styles.sidePanelHead}>
+                  <div className={styles.segBar} role="tablist" aria-label="Vista pannello laterale">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={dockTab === "history"}
+                      className={`${styles.segBtn} ${dockTab === "history" ? styles.segBtnActive : ""}`}
+                      onClick={() => setDockTab("history")}
+                    >
+                      Cronologia
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={dockTab === "vars"}
+                      className={`${styles.segBtn} ${dockTab === "vars" ? styles.segBtnActive : ""}`}
+                      onClick={() => setDockTab("vars")}
+                    >
+                      Valori
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={dockTab === "sequences"}
+                      className={`${styles.segBtn} ${dockTab === "sequences" ? styles.segBtnActive : ""}`}
+                      onClick={() => setDockTab("sequences")}
+                    >
+                      Sequenze
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn icon"
+                    title="Apri a tutta pagina"
+                    aria-label="Apri questa sezione a tutta pagina"
+                    onClick={() => setSubView(dockTab)}
+                  >
+                    <Maximize2 size={15} aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className={styles.sidePanelBody}>
+                  {dockTab === "history" ? (
+                    <CompactHistoryPane ctrl={ctrl} onOpenTransaction={onOpenTransaction} />
+                  ) : dockTab === "vars" ? (
+                    <CompactCurrentValuesPane ctrl={ctrl} />
+                  ) : (
+                    <LoginSequencesPanel ctrl={ctrl} />
+                  )}
+                </div>
+              </div>
+            </aside>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* FULL-PAGE SUB-VIEWS (matching Variant C) */}
+      {ctrl.collections.length > 0 && subView === "history" ? (
+        <FullHistoryView
+          ctrl={ctrl}
+          onOpenTransaction={onOpenTransaction}
+          onReopenedToEditor={() => setSubView("editor")}
+        />
+      ) : null}
+
+      {ctrl.collections.length > 0 && subView === "vars" ? (
+        <div className={styles.card}>
+          <CurrentValuesPanel ctrl={ctrl} />
+        </div>
+      ) : null}
+
+      {ctrl.collections.length > 0 && subView === "sequences" ? (
+        <div className={styles.card}>
+          <LoginSequencesPanel ctrl={ctrl} />
+        </div>
+      ) : null}
+
+      <ExpiredLoginDialog ctrl={ctrl} />
+    </section>
+  );
+}

@@ -163,7 +163,7 @@ export interface CallResultEntry {
   error: string | null;
 }
 
-export type PrototypeVariant = "a" | "b" | "c";
+export type PrototypeVariant = "a" | "b" | "c" | "d" | "e";
 export type PrototypeScenario = "normal" | "produzione" | "expired" | "empty";
 
 export interface SelectedCallRef {

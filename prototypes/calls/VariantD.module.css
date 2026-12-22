@@ -1,0 +1,386 @@
+/* Variant D — Barra icone Postman a destra (richiudibile + ridimensionabile) + Espandi a tutta pagina */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.topBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.title {
+  font-size: var(--h1);
+  font-weight: var(--h1w);
+  letter-spacing: -0.02em;
+  margin-right: 4px;
+}
+
+.grow {
+  flex: 1;
+}
+
+.envControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 3px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--pill-r);
+  background: var(--surface);
+}
+
+.envLabel {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.envSelect {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 700;
+  padding: 3px 4px;
+  cursor: pointer;
+}
+
+/* Full-page view bar (when a right-panel section is expanded to full page) */
+.fullPageHeader {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.fullPageTitle {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.fullPageSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.switchBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.switchBtnActive {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+/* Main Workbench: Left Collection Rail | Center Editor+Response | Right Collapsible Panel + Postman Icon Strip */
+.workbench {
+  display: grid;
+  grid-template-columns: 256px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 1120px) {
+  .workbench {
+    grid-template-columns: 220px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+}
+
+.collectionRail {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  max-height: calc(100vh - 180px);
+  position: sticky;
+  top: 76px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.railHeading {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  padding: 0 2px;
+}
+
+.centerCol {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.card {
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.callHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.callTitle {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.dirtyBadge {
+  padding: 2px 8px;
+  border-radius: var(--pill-r);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.urlRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.methodSelect {
+  width: 106px;
+  height: var(--ctl);
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.urlInput {
+  flex: 1;
+  min-width: 0;
+  height: var(--ctl);
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.destRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 12.5px;
+}
+
+.destUrl {
+  font-family: var(--mono);
+  color: var(--muted);
+  word-break: break-all;
+}
+
+/* Right Postman-style dock: [Resizable Utility Panel] + [48px Vertical Icon Rail] */
+.rightDock {
+  display: flex;
+  align-items: stretch;
+  position: sticky;
+  top: 76px;
+  max-height: calc(100vh - 180px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: visible;
+}
+
+.resizeHandle {
+  width: 6px;
+  cursor: col-resize;
+  background: transparent;
+  border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+  transition: background 0.15s;
+}
+
+.resizeHandle:hover,
+.resizeHandleActive {
+  background: var(--accent);
+}
+
+.utilityPane {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+  min-width: 0;
+  max-height: calc(100vh - 180px);
+}
+
+.utilityHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.utilityTitle {
+  font-size: 13.5px;
+  font-weight: 700;
+  flex: 1;
+}
+
+.utilityBody {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+}
+
+@media (max-width: 1280px) {
+  .utilityPane {
+    position: fixed;
+    top: 64px;
+    right: 68px;
+    bottom: 64px;
+    z-index: 55;
+    max-height: none;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+  }
+  .resizeHandle {
+    display: none;
+  }
+}
+.iconRail {
+  width: 48px;
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.railIconBtn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.railIconBtn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.railIconBtnActive {
+  background: var(--accent-soft);
+  border-color: var(--border-strong);
+  color: var(--accent-text);
+}
+
+.railBadge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 9.5px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  line-height: 1;
+}
+
+.railBadgeBad {
+  background: var(--bad-solid);
+  border-color: var(--bad-solid);
+  color: #ffffff;
+}
+
+/* Custom flyout tooltip on the left of the right icon rail */
+.railTip {
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #0b1f3a;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+  box-shadow: var(--shadow-lg);
+  z-index: 40;
+}
+
+.railIconBtn:hover .railTip,
+.railIconBtn:focus-visible .railTip {
+  opacity: 1;
+}
+
+/* Vertical Icon Rail (48px, Postman-style) */

@@ -11,11 +11,14 @@ import { useCallsPrototype } from "./useCallsPrototype";
 import { VariantA } from "./VariantA";
 import { VariantB } from "./VariantB";
 import { VariantC } from "./VariantC";
+import { VariantD } from "./VariantD";
+import { VariantE } from "./VariantE";
 
 function readSearchParams(): { variant: PrototypeVariant; theme: Theme; scenario: PrototypeScenario } {
   const sp = new URLSearchParams(window.location.search);
-  const rawV = (sp.get("variant") ?? "a").toLowerCase();
-  const variant: PrototypeVariant = rawV === "b" || rawV === "c" ? rawV : "a";
+  const rawV = (sp.get("variant") ?? "d").toLowerCase();
+  const variant: PrototypeVariant =
+    rawV === "a" || rawV === "b" || rawV === "c" || rawV === "d" || rawV === "e" ? rawV : "d";
   const rawT = (sp.get("theme") ?? "").toLowerCase();
   const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
   const theme: Theme = rawT === "light" || rawT === "dark" ? rawT : systemDark ? "dark" : "light";
@@ -66,6 +69,8 @@ export function CallsPrototypeSection({
       {variant === "a" ? <VariantA ctrl={ctrl} onOpenTransaction={openTransaction} /> : null}
       {variant === "b" ? <VariantB ctrl={ctrl} onOpenTransaction={openTransaction} /> : null}
       {variant === "c" ? <VariantC ctrl={ctrl} onOpenTransaction={openTransaction} /> : null}
+      {variant === "d" ? <VariantD ctrl={ctrl} onOpenTransaction={openTransaction} /> : null}
+      {variant === "e" ? <VariantE ctrl={ctrl} onOpenTransaction={openTransaction} /> : null}
     </div>
   );
 }
