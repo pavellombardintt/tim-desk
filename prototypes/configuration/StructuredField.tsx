@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   Folder,
+  FolderOpen,
   Globe,
   HelpCircle,
+  Network,
   Plus,
   Server,
   Shield,
@@ -22,18 +24,23 @@ const CLUSTER_PART_RE = /^[a-z0-9][a-z0-9-]*$/;
 const CLUSTER_FULL_RE = /^[a-z0-9][a-z0-9-]*=[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*$/;
 const HOSTNAME_SIMPLE_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?$/i;
 
-const BROWSER_PRESETS = [
-  { value: "", label: "Browser predefinito di Windows" },
-  { value: "msedge.exe", label: "Microsoft Edge (msedge.exe)" },
-  { value: "chrome.exe", label: "Google Chrome (chrome.exe)" },
-  { value: "firefox.exe", label: "Mozilla Firefox (firefox.exe)" },
-];
+const SAMPLE_PICKED_FOLDERS: Record<string, string[]> = {
+  "personal.postman_folders": [
+    "C:\\Users\\palombar\\Postman\\dcc-collections",
+    "C:\\Users\\palombar\\Postman\\crm-evo",
+    "C:\\Users\\palombar\\Postman\\shared-team",
+  ],
+  "personal.chat_folders": [
+    "C:\\Users\\palombar\\Projects\\wf-bff-crm",
+    "C:\\Users\\palombar\\Projects\\wf-gateway",
+    "C:\\Users\\palombar\\Projects\\tim-desk",
+  ],
+};
 
-const MODEL_PRESETS = [
-  { value: "", label: "Predefinito del Desk" },
-  { value: "claude-sonnet-4.5", label: "claude-sonnet-4.5" },
-  { value: "claude-opus-4.5", label: "claude-opus-4.5" },
-  { value: "gpt-5.3-codex", label: "gpt-5.3-codex" },
+const SAMPLE_PICKED_BROWSERS = [
+  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
 ];
 
 function splitLines(raw: string): string[] {
@@ -100,6 +107,7 @@ interface StructuredFieldProps {
   value: string;
   dirty?: boolean;
   error?: string;
+  hostHelperPresent?: boolean;
   onChange: (value: string) => void;
   idPrefix?: string;
 }
@@ -109,6 +117,7 @@ export function StructuredField({
   value,
   dirty,
   error,
+  hostHelperPresent = true,
   onChange,
   idPrefix = "sf",
 }: StructuredFieldProps) {
@@ -120,15 +129,8 @@ export function StructuredField({
   const [clusterLocation, setClusterLocation] = useState("");
   const [clusterId, setClusterId] = useState("");
   const [localErr, setLocalErr] = useState<string | null>(null);
-  const [customPickerOpen, setCustomPickerOpen] = useState<boolean>(() => {
-    if (field.path === "personal.browser") {
-      return value !== "" && !BROWSER_PRESETS.some((p) => p.value === value);
-    }
-    if (field.path === "personal.chat_model") {
-      return value !== "" && !MODEL_PRESETS.some((p) => p.value === value);
-    }
-    return false;
-  });
+  const [pickIndex, setPickIndex] = useState(0);
+  const [browserMode, setBrowserMode] = useState<"default" | "custom">(() => (value.trim() ? "custom" : "default"));
 
   const inputId = `${idPrefix}-${field.path}`;
   const items = splitLines(value);
@@ -198,41 +200,77 @@ export function StructuredField({
     );
   }
 
-  // 2. Browser guided picker (Personal)
+  // 2. Browser: Default vs Custom executable (via Windows file picker through host-helper.ps1)
   if (field.path === "personal.browser") {
-    const presetVal = customPickerOpen ? "__custom__" : BROWSER_PRESETS.some((p) => p.value === value) ? value : "__custom__";
+    const isCustom = browserMode === "custom" || value.trim().length > 0;
+    const simulatePickExe = () => {
+      const next = SAMPLE_PICKED_BROWSERS[pickIndex % SAMPLE_PICKED_BROWSERS.length]!;
+      setPickIndex((n) => n + 1);
+      setBrowserMode("custom");
+      onChange(next);
+    };
+
     return (
       <div className={styles.field}>
         {renderHeader()}
         <div className={styles.subControl}>
-          <select
-            id={inputId}
-            className={styles.select}
-            value={presetVal}
-            onChange={(e) => {
-              if (e.target.value === "__custom__") {
-                setCustomPickerOpen(true);
-              } else {
-                setCustomPickerOpen(false);
-                onChange(e.target.value);
-              }
-            }}
-          >
-            {BROWSER_PRESETS.map((p) => (
-              <option key={p.value || "default"} value={p.value}>
-                {p.label}
-              </option>
-            ))}
-            <option value="__custom__">Percorso eseguibile personalizzato…</option>
-          </select>
-          {presetVal === "__custom__" ? (
-            <input
-              type="text"
-              className={`${styles.input} ${styles.inputMono}`}
-              placeholder="C:\Program Files\...\browser.exe"
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-            />
+          <div className={styles.segmented} role="radiogroup" aria-label="Browser della pagina">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!isCustom}
+              className={`${styles.segBtn} ${!isCustom ? styles.segBtnActive : ""}`}
+              onClick={() => {
+                setBrowserMode("default");
+                onChange("");
+              }}
+            >
+              Predefinito di Windows
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={isCustom}
+              className={`${styles.segBtn} ${isCustom ? styles.segBtnActive : ""}`}
+              onClick={() => setBrowserMode("custom")}
+            >
+              Personalizzato (.exe)
+            </button>
+          </div>
+
+          {isCustom ? (
+            <>
+              <div className={styles.browseRow}>
+                <input
+                  id={inputId}
+                  type="text"
+                  className={`${styles.input} ${styles.inputMono}`}
+                  placeholder="Seleziona o incolla il percorso di un eseguibile (.exe)"
+                  value={value}
+                  spellCheck={false}
+                  onChange={(e) => onChange(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!hostHelperPresent}
+                  title={
+                    hostHelperPresent
+                      ? "Apre la finestra di Windows per scegliere il file .exe (via host-helper.ps1)"
+                      : "Richiede l'aiutante sull'host attivo: puoi comunque scrivere il percorso a mano"
+                  }
+                  onClick={simulatePickExe}
+                >
+                  <FolderOpen size={14} aria-hidden="true" />
+                  <span>Sfoglia .exe…</span>
+                </button>
+              </div>
+              {!hostHelperPresent ? (
+                <div className={styles.helperOffHint}>
+                  Aiutante sull&apos;host offline: Sfoglia non disponibile, inserisci il percorso a mano.
+                </div>
+              ) : null}
+            </>
           ) : null}
         </div>
         {renderHintAndError()}
@@ -240,49 +278,7 @@ export function StructuredField({
     );
   }
 
-  // 3. Chat model guided picker (Personal)
-  if (field.path === "personal.chat_model") {
-    const presetVal = customPickerOpen ? "__custom__" : MODEL_PRESETS.some((p) => p.value === value) ? value : "__custom__";
-    return (
-      <div className={styles.field}>
-        {renderHeader()}
-        <div className={styles.subControl}>
-          <select
-            id={inputId}
-            className={styles.select}
-            value={presetVal}
-            onChange={(e) => {
-              if (e.target.value === "__custom__") {
-                setCustomPickerOpen(true);
-              } else {
-                setCustomPickerOpen(false);
-                onChange(e.target.value);
-              }
-            }}
-          >
-            {MODEL_PRESETS.map((p) => (
-              <option key={p.value || "default"} value={p.value}>
-                {p.label}
-              </option>
-            ))}
-            <option value="__custom__">Altro modello…</option>
-          </select>
-          {presetVal === "__custom__" ? (
-            <input
-              type="text"
-              className={`${styles.input} ${styles.inputMono}`}
-              placeholder="Nome esatto del modello"
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-            />
-          ) : null}
-        </div>
-        {renderHintAndError()}
-      </div>
-    );
-  }
-
-  // 4. Domains & CIDR Networks -> interactive chip list with instant validation
+  // 3. Domains & CIDR Networks -> clean aligned list rows (no pill cloud)
   if (field.kind === "domains" || field.kind === "networks") {
     const isNet = field.kind === "networks";
     const addTokens = () => {
@@ -321,21 +317,30 @@ export function StructuredField({
         {renderHeader()}
         <div className={`${styles.structuredBox} ${localErr || error ? styles.structuredBoxInvalid : ""}`}>
           {items.length > 0 ? (
-            <div className={styles.chipList}>
+            <div className={styles.compactGrid}>
               {items.map((item, idx) => {
                 const invalid = isNet ? validateCidr(item) !== null : !DOMAIN_RE.test(normalizeDomainToken(item));
                 return (
-                  <span key={`${item}-${idx}`} className={`${styles.chip} ${invalid ? styles.chipInvalid : ""}`}>
-                    <span>{item}</span>
+                  <div key={`${item}-${idx}`} className={`${styles.itemRow} ${invalid ? styles.itemRowInvalid : ""}`}>
+                    {isNet ? (
+                      <Network size={14} className={styles.itemIcon} aria-hidden="true" />
+                    ) : (
+                      <Globe size={14} className={styles.itemIcon} aria-hidden="true" />
+                    )}
+                    <div className={styles.itemMain}>
+                      <span className={styles.monoText} title={item}>
+                        {item}
+                      </span>
+                    </div>
                     <button
                       type="button"
                       className={styles.chipRemove}
                       aria-label={`Rimuovi ${item}`}
                       onClick={() => removeIndex(idx)}
                     >
-                      <X size={12} aria-hidden="true" />
+                      <X size={13} aria-hidden="true" />
                     </button>
-                  </span>
+                  </div>
                 );
               })}
             </div>
@@ -615,9 +620,10 @@ export function StructuredField({
     );
   }
 
-  // 7. Certificate pins & Local folders (structured list rows instead of free textarea)
+  // 7. Certificate pins & Local folders (folders have native Windows "Sfoglia…" via host-helper.ps1)
   if (field.kind === "list") {
     const isPin = field.path === "shared.level2.pins";
+    const isFolder = field.path === "personal.postman_folders" || field.path === "personal.chat_folders";
     const addListItem = () => {
       const v = draftInput.trim();
       if (!v) return;
@@ -628,6 +634,15 @@ export function StructuredField({
       const next = Array.from(new Set([...items, v]));
       onChange(next.join("\n"));
       setDraftInput("");
+      setLocalErr(null);
+    };
+
+    const simulatePickFolder = () => {
+      const pool = SAMPLE_PICKED_FOLDERS[field.path] ?? ["C:\\Users\\palombar\\NuovaCartella"];
+      const picked = pool.find((p) => !items.includes(p)) ?? pool[pickIndex % pool.length]!;
+      setPickIndex((n) => n + 1);
+      const next = Array.from(new Set([...items, picked]));
+      onChange(next.join("\n"));
       setLocalErr(null);
     };
 
@@ -667,11 +682,33 @@ export function StructuredField({
           )}
 
           <div className={styles.addRow}>
+            {isFolder ? (
+              <button
+                type="button"
+                className={`btn primary ${styles.addBtn}`}
+                disabled={!hostHelperPresent}
+                title={
+                  hostHelperPresent
+                    ? "Apre la finestra di Windows per scegliere una cartella (via host-helper.ps1)"
+                    : "Aiutante sull'host offline: inserisci il percorso a mano nel campo accanto"
+                }
+                onClick={simulatePickFolder}
+              >
+                <FolderOpen size={13} aria-hidden="true" />
+                <span>Sfoglia…</span>
+              </button>
+            ) : null}
             <input
               id={inputId}
               type="text"
               className={styles.miniInput}
-              placeholder={isPin ? "pin-sha256:…" : field.placeholder ?? "Percorso cartella su questo PC…"}
+              placeholder={
+                isPin
+                  ? "pin-sha256:…"
+                  : isFolder
+                    ? "Oppure incolla un percorso cartella e premi Invio"
+                    : field.placeholder ?? "Valore…"
+              }
               value={draftInput}
               spellCheck={false}
               onChange={(e) => {
@@ -690,6 +727,11 @@ export function StructuredField({
               <span>Aggiungi</span>
             </button>
           </div>
+          {isFolder && !hostHelperPresent ? (
+            <div className={styles.helperOffHint}>
+              Aiutante sull&apos;host offline: Sfoglia non disponibile, incolla il percorso a mano.
+            </div>
+          ) : null}
         </div>
         {renderHintAndError()}
       </div>

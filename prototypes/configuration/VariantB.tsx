@@ -110,6 +110,7 @@ export function VariantB({ state }: VariantBProps) {
   const searchResults = useMemo(() => {
     if (!normalizedQuery) return null;
     const fields = FIELDS.filter((f) => {
+      if (f.path === "personal.chat_model") return false;
       const hay = `${f.label} ${GROUP_LABELS[f.group]} ${f.path} ${state.draft[f.path] ?? ""}`.toLowerCase();
       return hay.includes(normalizedQuery);
     });
@@ -391,7 +392,8 @@ export function VariantB({ state }: VariantBProps) {
   };
 
   const renderGroupCard = (group: ConfigGroup, spanFull = false) => {
-    const fields = FIELDS.filter((f) => f.group === group);
+    // personal.chat_model belongs to the Desk chat section (#36), not Configuration.
+    const fields = FIELDS.filter((f) => f.group === group && f.path !== "personal.chat_model");
     return (
       <section key={group} className={`${styles.surfaceCard} ${spanFull ? styles.cardSpanFull : ""}`}>
         <div className={styles.cardHead}>
@@ -402,12 +404,22 @@ export function VariantB({ state }: VariantBProps) {
         </div>
         <div className={styles.twoColFields}>
           {fields.map((f) => (
-            <div key={f.path} className={f.kind !== "text" && f.kind !== "language" ? styles.fullWidth : ""}>
+            <div
+              key={f.path}
+              className={
+                f.kind !== "text" && f.kind !== "language"
+                  ? styles.fullWidth
+                  : f.path === "personal.browser"
+                    ? styles.fullWidth
+                    : ""
+              }
+            >
               <StructuredField
                 field={f}
                 value={state.draft[f.path] ?? ""}
                 dirty={(state.draft[f.path] ?? "") !== (state.savedValues[f.path] ?? "")}
                 error={state.fieldErrors[f.path]}
+                hostHelperPresent={state.hostHelperPresent}
                 onChange={(val) => state.updateDraft(f.path, val)}
                 idPrefix="vb"
               />
@@ -685,6 +697,7 @@ export function VariantB({ state }: VariantBProps) {
                             value={state.draft[f.path] ?? ""}
                             dirty={(state.draft[f.path] ?? "") !== (state.savedValues[f.path] ?? "")}
                             error={state.fieldErrors[f.path]}
+                            hostHelperPresent={state.hostHelperPresent}
                             onChange={(val) => state.updateDraft(f.path, val)}
                             idPrefix="vbs"
                           />
