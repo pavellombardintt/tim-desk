@@ -98,9 +98,16 @@ _Avoid_: timeline, trace, cronologia (that is the call history)
 
 **Desk chat**:
 A conversation with the agent on the page, tied to at most one transaction, for diagnosis only: it looks at the
-logs, the TIM services and the code at the deployed version, and changes nothing; fixing goes on in the user's editor.
-Meant for developers and for application maintenance alike. Page label: "chat".
+logs, the TIM services, Kubernetes and the code at the deployed version, and changes nothing without the user's
+confirmation; fixing goes on after a hand-over. Meant for developers and for application maintenance alike. Page
+label: "chat".
 _Avoid_: assistant, bot
+
+**Hand-over**:
+Moving a Desk chat, with what it found, to an agent on the user's local copy of the repo, which has the usual coding
+tools: either the same conversation goes on there, or that agent gets a report of it. Page label: "Continua in
+locale" / "Continue locally".
+_Avoid_: local session (session on its own is taken), export, Continua in VS Code
 
 **Call**:
 One HTTP request the user prepares and sends from the page to a TIM service, as they would from Postman; sending
