@@ -1,0 +1,230 @@
+/* Unified 56 px sticky top bar + floating dev prototype bar for Activity (#31) */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-width: 0;
+}
+
+.topBar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  height: 56px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.topLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.title {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.streamPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.streamLive {
+  background: #e6f5ec;
+  color: #086632;
+}
+
+.streamPaused {
+  background: #fff3e0;
+  color: #8f4100;
+}
+
+:global(:root[data-theme="dark"]) .streamLive {
+  background: rgb(92 207 143 / 0.16);
+  color: #7ee2a8;
+}
+
+:global(:root[data-theme="dark"]) .streamPaused {
+  background: rgb(242 184 92 / 0.16);
+  color: #f6c473;
+}
+
+.arrivalChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.arrivalClose {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.arrivalClose:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.topRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.langMenu {
+  z-index: 40;
+  width: 170px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
+
+.langItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  cursor: pointer;
+  outline: none;
+}
+
+.langItem:hover,
+.langItem[data-highlighted] {
+  background: var(--hover);
+}
+
+.checkSlot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--accent-text);
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Visually distinct floating prototype bar */
+.switcher {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: #111827;
+  color: #f9fafb;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.38);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.swArrow {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.1);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.swArrow:hover {
+  background: rgb(255 255 255 / 0.22);
+}
+
+.swLabel {
+  padding: 0 6px;
+  font-weight: 700;
+  min-width: 175px;
+  text-align: center;
+}
+
+.swSep {
+  width: 1px;
+  height: 18px;
+  background: rgb(255 255 255 / 0.2);
+  margin: 0 2px;
+}
+
+.swSelectWrap {
+  display: inline-flex;
+}
+
+.swSelect {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.22);
+  background: #1f2937;
+  color: #f9fafb;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.swBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid rgb(255 255 255 / 0.22);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  color: #f9fafb;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.swBtn:hover {
+  background: rgb(255 255 255 / 0.2);
+}
