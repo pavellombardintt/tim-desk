@@ -191,7 +191,7 @@ export function buildScenario(id: ProtoScenarioId, nowSec: number): ConnectionPr
           { id: 21, at: t(40), level: "warn", source: "openconnect", text: "Server returned auth challenge: Invalid username or password (code 1004)" },
           { id: 22, at: t(40), level: "error", source: "openconnect", text: "Failed to complete authentication on 2nd level (password rejected)" },
         ],
-        logOpen: true,
+        logOpen: false,
         busy: false,
       };
 

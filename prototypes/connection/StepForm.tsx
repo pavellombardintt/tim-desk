@@ -11,7 +11,7 @@ interface StepFormProps {
 }
 
 export function StepForm({ step, controller, density = "default" }: StepFormProps) {
-  const { state, submitPsk, submitOtp1, submitLevel2, submitGcloud, skipGcloud } = controller;
+  const { state, submitPsk, submitOtp1, submitLevel2, submitGcloud, skipGcloud, cancelStep } = controller;
   const [psk, setPsk] = useState("");
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
@@ -66,6 +66,9 @@ export function StepForm({ step, controller, density = "default" }: StepFormProp
           <button type="submit" className="btn primary" disabled={state.busy || !psk.trim()}>
             Salva e continua
           </button>
+          <button type="button" className="btn" onClick={cancelStep} disabled={state.busy}>
+            Annulla
+          </button>
         </div>
       </form>
     );
@@ -93,6 +96,9 @@ export function StepForm({ step, controller, density = "default" }: StepFormProp
           <button type="submit" className="btn primary" disabled={state.busy || !otp.trim()}>
             {state.busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : null}
             Connetti
+          </button>
+          <button type="button" className="btn" onClick={cancelStep} disabled={state.busy}>
+            Annulla
           </button>
         </div>
         <p className={styles.micro}>Suggerimento prototipo: scrivi <code className="mono">000000</code> per simulare un rifiuto.</p>
@@ -161,6 +167,9 @@ export function StepForm({ step, controller, density = "default" }: StepFormProp
             >
               {state.busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : null}
               Connetti
+            </button>
+            <button type="button" className="btn" onClick={cancelStep} disabled={state.busy}>
+              Annulla
             </button>
           </div>
           <p className={styles.micro}>Usa una OTP nuova (non quella del 1° livello). Scrivi <code className="mono">000000</code> per simulare un errore.</p>

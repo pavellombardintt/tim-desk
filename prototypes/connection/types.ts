@@ -81,6 +81,8 @@ export interface ConnectionProtoController {
   submitLevel2: (otp: string, password?: string) => void;
   submitGcloud: (code: string) => void;
   skipGcloud: () => void;
+  cancelStep: () => void;
+  clearLogs: () => void;
   disconnectStep: (level: LevelKey) => void;
   disconnectAll: () => void;
 }

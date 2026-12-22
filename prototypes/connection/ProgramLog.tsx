@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, ChevronDown, ChevronRight, Copy, Search, Terminal, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, Copy, Search, Terminal, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { formatClock } from "./scenarios";
@@ -9,10 +9,11 @@ interface ProgramLogProps {
   lines: LogLine[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onClear?: () => void;
   mode: "accordion" | "drawer" | "sidepanel";
 }
 
-export function ProgramLog({ lines, open, onOpenChange, mode }: ProgramLogProps) {
+export function ProgramLog({ lines, open, onOpenChange, onClear, mode }: ProgramLogProps) {
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
@@ -159,6 +160,18 @@ export function ProgramLog({ lines, open, onOpenChange, mode }: ProgramLogProps)
               {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
               {copied ? "Copiato" : "Copia"}
             </button>
+
+            {onClear ? (
+              <button
+                type="button"
+                className={styles.clearBtn}
+                onClick={onClear}
+                disabled={lines.length === 0}
+              >
+                <Trash2 size={13} aria-hidden="true" />
+                Pulisci
+              </button>
+            ) : null}
           </div>
 
           <div className={styles.terminal} ref={preRef} role="log" aria-live="polite">

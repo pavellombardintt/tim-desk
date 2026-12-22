@@ -178,6 +178,30 @@
   cursor: not-allowed;
 }
 
+.clearBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--bad);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clearBtn:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.clearBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Readable light code surface in light theme, graphite dark surface in dark theme (WCAG AA). */
 .terminal {
   flex: 1;

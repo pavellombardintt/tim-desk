@@ -185,7 +185,6 @@ export function useConnectionProto(): ConnectionProtoController {
               "Il 1° livello ha rifiutato il login: OTP sbagliata, oppure il tuo utente è già collegato da un'altra parte (per esempio con FortiClient).",
             levels: { ...prev.levels, level1: { state: "down", since: null } },
             logs: [...prev.logs, ...errLogs],
-            logOpen: true,
           }));
           return;
         }
@@ -244,7 +243,6 @@ export function useConnectionProto(): ConnectionProtoController {
             step: { name: "level2", passwordNeeded: !prev.savedPassword2 },
             levels: { ...prev.levels, level2: { state: "down", since: null } },
             logs: [...prev.logs, ...errLogs],
-            logOpen: true,
           }));
           return;
         }
@@ -306,6 +304,24 @@ export function useConnectionProto(): ConnectionProtoController {
       ...prev,
       step: null,
       errorText: null,
+    }));
+  }, []);
+
+  const cancelStep = useCallback(() => {
+    setState((prev) => {
+      if (prev.busy) return prev;
+      return {
+        ...prev,
+        step: null,
+        errorText: null,
+      };
+    });
+  }, []);
+
+  const clearLogs = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      logs: [],
     }));
   }, []);
 
@@ -433,6 +449,8 @@ export function useConnectionProto(): ConnectionProtoController {
     submitLevel2,
     submitGcloud,
     skipGcloud,
+    cancelStep,
+    clearLogs,
     disconnectStep,
     disconnectAll,
   };

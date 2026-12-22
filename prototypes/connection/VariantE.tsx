@@ -258,7 +258,7 @@ export function VariantE({ controller }: VariantProps) {
             <div>
               <h2>Rete TIM collegata</h2>
               <p className={styles.spotText}>
-                1° livello ({state.levels.level1.address}), 2° livello e gcloud ({state.levels.gcloud.account}) attivi.
+                Tutti e tre i livelli sono attivi: puoi lavorare su servizi, GitLab, Kubernetes e console di Google Cloud.
               </p>
             </div>
           </div>
@@ -395,6 +395,7 @@ export function VariantE({ controller }: VariantProps) {
         lines={state.logs}
         open={state.logOpen}
         onOpenChange={setLogOpen}
+        onClear={controller.clearLogs}
         mode="accordion"
       />
     </div>

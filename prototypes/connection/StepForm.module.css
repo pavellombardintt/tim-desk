@@ -85,8 +85,12 @@
   font-size: 20px;
 }
 
-.spotlight .row :global(.btn.primary) {
+.spotlight .row :global(.btn) {
   height: 44px;
+  padding: 0 18px;
+}
+
+.spotlight .row :global(.btn.primary) {
   padding: 0 22px;
 }
 
