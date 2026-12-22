@@ -28,6 +28,7 @@ import {
 } from "react";
 
 import { CATALOG, formatMessage, t, type MessageCode } from "../../web/src/i18n";
+import { HttpCode, JsonCode } from "./CodeHighlight";
 import {
   CONFIRMATION_WAIT_SECONDS,
   countdownColor,
@@ -167,7 +168,7 @@ function RequestInspector({ item, onCopyText }: RequestInspectorProps) {
                   <Copy size={12} aria-hidden="true" /> Copia
                 </button>
               </div>
-              <pre className={styles.codeBlock}>{req.body}</pre>
+              <JsonCode text={req.body} />
             </div>
           ) : (
             <p className={styles.noData}>Questa richiesta non ha un corpo.</p>
@@ -203,7 +204,7 @@ function RequestInspector({ item, onCopyText }: RequestInspectorProps) {
                 <Copy size={12} aria-hidden="true" /> Copia
               </button>
             </div>
-            <pre className={styles.codeBlock}>{formatRawHttp(item)}</pre>
+            <HttpCode item={item} />
           </div>
         ) : null}
       </div>
