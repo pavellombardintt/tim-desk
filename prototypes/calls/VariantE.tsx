@@ -14,7 +14,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import {
   buildVarLookup,
@@ -114,14 +114,22 @@ export function VariantE({
     activeEl?.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
   }, [ctrl.activeTabId, ctrl.openTabs.length]);
 
-  const onTabsWheel = (ev: WheelEvent<HTMLDivElement>) => {
+  // Native non-passive wheel listener so wheel-scrolling open tabs NEVER scrolls the outer page.
+  useEffect(() => {
     const el = tabsBarRef.current;
-    if (!el || el.scrollWidth <= el.clientWidth) return;
-    if (Math.abs(ev.deltaY) > 0 || Math.abs(ev.deltaX) > 0) {
-      ev.preventDefault();
-      el.scrollLeft += ev.deltaY !== 0 ? ev.deltaY : ev.deltaX;
-    }
-  };
+    if (!el) return;
+    const onWheel = (ev: globalThis.WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      const delta = Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? ev.deltaY : ev.deltaX;
+      if (delta !== 0) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        el.scrollLeft += delta;
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [ctrl.openTabs.length, subView]);
 
   const scrollTabsBy = (delta: number) => {
     tabsBarRef.current?.scrollBy({ left: delta, behavior: "smooth" });
@@ -371,7 +379,6 @@ export function VariantE({
                   className={styles.callTabsBar}
                   role="tablist"
                   aria-label="Chiamate aperte"
-                  onWheel={onTabsWheel}
                   onScroll={updateTabsScroll}
                 >
                   {ctrl.openTabs.map((tab) => {
