@@ -1,4 +1,7 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import {
+  ChevronLeft,
+  ChevronRight,
   FileCode2,
   History,
   KeyRound,
@@ -11,9 +14,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 
-import { useConfirmDialog } from "../../web/src/components/ConfirmDialog";
 import {
   buildVarLookup,
   CallRequestTabs,
@@ -56,7 +58,6 @@ export function VariantE({
   ctrl: CallsPrototypeController;
   onOpenTransaction?: (txId: string) => void;
 }) {
-  const ask = useConfirmDialog();
   const [subView, setSubView] = useState<SubView>("editor");
   const [panelOpen, setPanelOpen] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 1320 : true,
@@ -68,6 +69,49 @@ export function VariantE({
 
   const [paneWidth, setPaneWidth] = useState(PANE_DEFAULT);
   const [dragging, setDragging] = useState(false);
+
+  // Open tabs bar scroll state (wheel scroll + auto left/right arrows)
+  const tabsBarRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const [closingDirtyTab, setClosingDirtyTab] = useState<OpenCallTab | null>(null);
+
+  const updateTabsScroll = useCallback(() => {
+    const el = tabsBarRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 2);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }, []);
+
+  useEffect(() => {
+    updateTabsScroll();
+    const el = tabsBarRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(updateTabsScroll);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ctrl.openTabs.length, panelOpen, treeWidth, paneWidth, updateTabsScroll]);
+
+  // Keep newly active tab scrolled smoothly into view.
+  useEffect(() => {
+    const el = tabsBarRef.current;
+    if (!el || !ctrl.activeTabId) return;
+    const activeEl = el.querySelector<HTMLElement>('[aria-selected="true"]');
+    activeEl?.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
+  }, [ctrl.activeTabId, ctrl.openTabs.length]);
+
+  const onTabsWheel = (ev: WheelEvent<HTMLDivElement>) => {
+    const el = tabsBarRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    if (Math.abs(ev.deltaY) > 0 || Math.abs(ev.deltaX) > 0) {
+      ev.preventDefault();
+      el.scrollLeft += ev.deltaY !== 0 ? ev.deltaY : ev.deltaX;
+    }
+  };
+
+  const scrollTabsBy = (delta: number) => {
+    tabsBarRef.current?.scrollBy({ left: delta, behavior: "smooth" });
+  };
 
   const varLookup = useMemo(
     () =>
@@ -155,15 +199,10 @@ export function VariantE({
     ctrl.openCallInTab(colId, path);
   };
 
-  const handleCloseTab = async (tab: OpenCallTab) => {
+  const handleCloseTab = (tab: OpenCallTab) => {
     if (ctrl.isTabDirty(tab)) {
-      const ok = await ask({
-        title: `Chiudere «${tab.ref.name}» senza salvare?`,
-        body: "Le modifiche fatte in questa scheda non sono state salvate nella collection.",
-        confirmLabel: "Chiudi senza salvare",
-        danger: true,
-      });
-      if (!ok) return;
+      setClosingDirtyTab(tab);
+      return;
     }
     ctrl.closeTab(tab.id);
   };
@@ -300,55 +339,91 @@ export function VariantE({
 
           <div className={styles.centerCol}>
             {ctrl.openTabs.length > 0 ? (
-              <div className={styles.callTabsBar} role="tablist" aria-label="Chiamate aperte">
-                {ctrl.openTabs.map((tab) => {
-                  const isActive = tab.id === ctrl.activeTabId;
-                  const tabDirty = ctrl.isTabDirty(tab);
-                  const tabTitle = tab.fromHistoryAt
-                    ? `${tab.ref.name} (${formatHhMmSs(tab.fromHistoryAt)})`
-                    : tab.ref.name;
-                  return (
-                    <div
-                      key={tab.id}
-                      role="tab"
-                      tabIndex={0}
-                      aria-selected={isActive}
-                      className={`${styles.callTab} ${isActive ? styles.callTabActive : ""}`}
-                      title={tabTitle}
-                      onClick={() => ctrl.activateTab(tab.id)}
-                      onMouseDown={(ev) => {
-                        if (ev.button === 1) {
-                          ev.preventDefault();
-                          void handleCloseTab(tab);
-                        }
-                      }}
-                      onKeyDown={(ev) => {
-                        if (ev.key === "Enter" || ev.key === " ") {
-                          ev.preventDefault();
-                          ctrl.activateTab(tab.id);
-                        }
-                      }}
-                    >
-                      <MethodBadge method={tab.draftCall.method} />
-                      <span className={styles.callTabName}>{tabTitle}</span>
-                      {tabDirty ? (
-                        <span className={styles.callTabDirty} title="Modificata (non salvata)" aria-label="Modificata" />
-                      ) : null}
-                      <button
-                        type="button"
-                        className={styles.callTabClose}
-                        aria-label={`Chiudi ${tabTitle}`}
-                        title="Chiudi scheda"
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          void handleCloseTab(tab);
+              <div className={styles.callTabsShell}>
+                {canScrollLeft ? (
+                  <button
+                    type="button"
+                    className={styles.tabScrollBtn}
+                    aria-label="Scorri schede a sinistra"
+                    onClick={() => scrollTabsBy(-220)}
+                  >
+                    <ChevronLeft size={15} aria-hidden="true" />
+                  </button>
+                ) : null}
+
+                <div
+                  ref={tabsBarRef}
+                  className={styles.callTabsBar}
+                  role="tablist"
+                  aria-label="Chiamate aperte"
+                  onWheel={onTabsWheel}
+                  onScroll={updateTabsScroll}
+                >
+                  {ctrl.openTabs.map((tab) => {
+                    const isActive = tab.id === ctrl.activeTabId;
+                    const tabDirty = ctrl.isTabDirty(tab);
+                    const tabTitle = tab.fromHistoryAt
+                      ? `${tab.ref.name} (${formatHhMmSs(tab.fromHistoryAt)})`
+                      : tab.ref.name;
+                    return (
+                      <div
+                        key={tab.id}
+                        role="tab"
+                        tabIndex={0}
+                        aria-selected={isActive}
+                        className={`${styles.callTab} ${isActive ? styles.callTabActive : ""}`}
+                        title={tabTitle}
+                        onClick={() => ctrl.activateTab(tab.id)}
+                        onMouseDown={(ev) => {
+                          if (ev.button === 1) {
+                            ev.preventDefault();
+                          }
+                        }}
+                        onAuxClick={(ev) => {
+                          if (ev.button === 1) {
+                            ev.preventDefault();
+                            handleCloseTab(tab);
+                          }
+                        }}
+                        onKeyDown={(ev) => {
+                          if (ev.key === "Enter" || ev.key === " ") {
+                            ev.preventDefault();
+                            ctrl.activateTab(tab.id);
+                          }
                         }}
                       >
-                        <X size={13} aria-hidden="true" />
-                      </button>
-                    </div>
-                  );
-                })}
+                        <MethodBadge method={tab.draftCall.method} />
+                        <span className={styles.callTabName}>{tabTitle}</span>
+                        {tabDirty ? (
+                          <span className={styles.callTabDirty} title="Modificata (non salvata)" aria-label="Modificata" />
+                        ) : null}
+                        <button
+                          type="button"
+                          className={styles.callTabClose}
+                          aria-label={`Chiudi ${tabTitle}`}
+                          title="Chiudi scheda (click medio)"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            handleCloseTab(tab);
+                          }}
+                        >
+                          <X size={13} aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {canScrollRight ? (
+                  <button
+                    type="button"
+                    className={styles.tabScrollBtn}
+                    aria-label="Scorri schede a destra"
+                    onClick={() => scrollTabsBy(220)}
+                  >
+                    <ChevronRight size={15} aria-hidden="true" />
+                  </button>
+                ) : null}
               </div>
             ) : null}
 
@@ -517,6 +592,61 @@ export function VariantE({
       ) : null}
 
       <ExpiredLoginDialog ctrl={ctrl} />
+
+      {/* 3-way Save / Discard / Cancel dialog when closing a dirty tab */}
+      <Dialog.Root
+        open={closingDirtyTab !== null}
+        onOpenChange={(open) => {
+          if (!open) setClosingDirtyTab(null);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className={styles.closeDialogOverlay}>
+            <Dialog.Content className={styles.closeDialogContent}>
+              <Dialog.Title className={styles.closeDialogTitle}>
+                Salvare le modifiche a «{closingDirtyTab?.ref.name}»?
+              </Dialog.Title>
+              <Dialog.Description className={styles.closeDialogBody}>
+                Questa scheda contiene modifiche non salvate nella collection. Puoi salvarle prima di chiudere oppure
+                scartarle.
+              </Dialog.Description>
+              <div className={styles.closeDialogActions}>
+                <button
+                  type="button"
+                  className="btn quiet"
+                  onClick={() => setClosingDirtyTab(null)}
+                >
+                  Annulla
+                </button>
+                <button
+                  type="button"
+                  className="btn danger"
+                  onClick={() => {
+                    if (closingDirtyTab) ctrl.closeTab(closingDirtyTab.id);
+                    setClosingDirtyTab(null);
+                  }}
+                >
+                  Scarta modifiche
+                </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => {
+                    if (closingDirtyTab) {
+                      ctrl.saveTabById(closingDirtyTab.id);
+                      ctrl.closeTab(closingDirtyTab.id);
+                    }
+                    setClosingDirtyTab(null);
+                  }}
+                >
+                  <Save size={14} aria-hidden="true" />
+                  Salva e chiudi
+                </button>
+              </div>
+            </Dialog.Content>
+          </Dialog.Overlay>
+        </Dialog.Portal>
+      </Dialog.Root>
     </section>
   );
 }

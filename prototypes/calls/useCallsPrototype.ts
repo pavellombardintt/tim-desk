@@ -171,6 +171,7 @@ export interface CallsPrototypeController {
   openCallInTab: (collectionId: string, path: string) => void;
   activateTab: (tabId: string) => void;
   closeTab: (tabId: string) => void;
+  saveTabById: (tabId: string) => void;
   isTabDirty: (tab: OpenCallTab) => boolean;
   selectCall: (collectionId: string, path: string, force?: boolean) => void;
   updateCall: (updater: (prev: CallDefinition) => CallDefinition) => void;
@@ -497,24 +498,35 @@ export function useCallsPrototype(
     });
   }, [patchActiveTab]);
 
+  const saveTabById = useCallback(
+    (tabId: string) => {
+      const target = openTabs.find((t) => t.id === tabId);
+      if (!target) return;
+      const updatedCall = deepClone(target.draftCall);
+      const updateTree = (nodes: TreeNode[]): TreeNode[] =>
+        nodes.map((n) => {
+          if (n.kind === "call" && n.path === target.ref.path) {
+            return { ...n, method: updatedCall.method, call: updatedCall };
+          }
+          if (n.kind === "folder") return { ...n, items: updateTree(n.items) };
+          return n;
+        });
+      setCollections((prev) =>
+        prev.map((c) => (c.id === target.ref.collectionId ? { ...c, items: updateTree(c.items) } : c)),
+      );
+      setOpenTabs((prev) =>
+        prev.map((t) => (t.id === tabId ? { ...t, savedSnapshot: JSON.stringify(updatedCall) } : t)),
+      );
+      setBanner({ kind: "ok", text: `«${target.ref.name}» salvata nella collection.` });
+      onToast?.(`«${target.ref.name}» salvata nella collection`);
+    },
+    [openTabs, onToast],
+  );
+
   const saveDraft = useCallback(() => {
-    if (!selectedRef || !draftCall) return;
-    const updatedCall = deepClone(draftCall);
-    const updateTree = (nodes: TreeNode[]): TreeNode[] =>
-      nodes.map((n) => {
-        if (n.kind === "call" && n.path === selectedRef.path) {
-          return { ...n, method: updatedCall.method, call: updatedCall };
-        }
-        if (n.kind === "folder") return { ...n, items: updateTree(n.items) };
-        return n;
-      });
-    setCollections((prev) =>
-      prev.map((c) => (c.id === selectedRef.collectionId ? { ...c, items: updateTree(c.items) } : c)),
-    );
-    patchActiveTab((t) => ({ ...t, savedSnapshot: JSON.stringify(updatedCall) }));
-    setBanner({ kind: "ok", text: `«${selectedRef.name}» salvata nella collection.` });
-    onToast?.("Chiamata salvata nella collection");
-  }, [selectedRef, draftCall, patchActiveTab, onToast]);
+    if (!activeTab) return;
+    saveTabById(activeTab.id);
+  }, [activeTab, saveTabById]);
 
   // Resolve URL against selected Postman environment variables + path variables.
   const destination = useMemo<ResolvedDestination | null>(() => {
@@ -1051,6 +1063,7 @@ export function useCallsPrototype(
     openCallInTab,
     activateTab: setActiveTabId,
     closeTab,
+    saveTabById,
     isTabDirty: isTabDirtyFn,
     selectCall,
     updateCall,
