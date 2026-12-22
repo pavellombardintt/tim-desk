@@ -1,7 +1,6 @@
-// Throwaway UI prototype for #33 ("Prototype: Configuration section").
-// Three structurally distinct variants of the Configuration section, switchable via ?variant=a|b|c on #/configuration.
+// Three variants (plus refined D) of the Configuration section, switchable via ?variant=a|b|c|d on #/configuration.
 
-export type VariantKey = "a" | "b" | "c";
+export type VariantKey = "a" | "b" | "c" | "d";
 
 export type ScenarioKey = "normale" | "attenzioni" | "primo-uso" | "senza-aiutante";
 

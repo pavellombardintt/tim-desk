@@ -11,6 +11,7 @@ export const VARIANTS: readonly { key: VariantKey; name: string; subtitle: strin
   { key: "a", name: "Sezioni a tab", subtitle: "4 schede per compito + barra Salva in basso" },
   { key: "b", name: "Indice + Ricerca", subtitle: "Indice laterale, ricerca globale e matrice segreti" },
   { key: "c", name: "Panoramica + Pannello", subtitle: "Riepilogo compatto + modifica contestuale a destra" },
+  { key: "d", name: "Indice accessibile (B+)", subtitle: "B rifinita: indice comprimibile, scope espliciti, matrice responsiva, barra Salva" },
 ];
 
 export const GROUP_LABELS: Record<ConfigGroup, string> = {

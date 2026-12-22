@@ -25,6 +25,7 @@ import { useConfigPrototypeState } from "./useConfigPrototypeState";
 import { VariantA } from "./VariantA";
 import { VariantB } from "./VariantB";
 import { VariantC } from "./VariantC";
+import { VariantD } from "./VariantD";
 import styles from "./ConfigurationPrototype.module.css";
 
 function readSearchParam(name: string): string | null {
@@ -43,7 +44,7 @@ function updateSearchParams(patch: Record<string, string>) {
 
 function parseVariant(raw: string | null): VariantKey {
   const lower = (raw ?? "a").toLowerCase();
-  return lower === "b" || lower === "c" ? lower : "a";
+  return lower === "b" || lower === "c" || lower === "d" ? lower : "a";
 }
 
 function parseScenario(raw: string | null): ScenarioKey {
@@ -214,6 +215,7 @@ export function ConfigurationPrototype({ onOpenConfirmations }: ConfigurationPro
         {variant === "a" ? <VariantA state={state} /> : null}
         {variant === "b" ? <VariantB state={state} /> : null}
         {variant === "c" ? <VariantC state={state} /> : null}
+        {variant === "d" ? <VariantD state={state} /> : null}
       </main>
 
       {/* Throwaway prototype switcher bar (hidden in production builds) */}
