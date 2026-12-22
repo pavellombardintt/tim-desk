@@ -21,8 +21,13 @@ export const VARIANT_META: Record<
   },
   d: {
     key: "d",
-    name: "D · Sintesi",
-    subtitle: "Percorso verticale, nessun doppione in alto, Scollega tutto in basso, corsie copiabili e Log ad accordion",
+    name: "D · Sintesi verticale",
+    subtitle: "Base A: percorso verticale, zero doppioni, Scollega tutto in basso, corsie copiabili e Log ad accordion",
+  },
+  e: {
+    key: "e",
+    name: "E · Sintesi orizzontale",
+    subtitle: "Base B: striscia orizzontale + focus fisso al centro, zero doppioni, Scollega tutto in basso, corsie copiabili e Log ad accordion",
   },
 };
 

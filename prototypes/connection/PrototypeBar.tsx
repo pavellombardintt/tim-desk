@@ -5,7 +5,7 @@ import { SCENARIO_LIST, VARIANT_META } from "./scenarios";
 import type { ConnectionProtoController, ProtoScenarioId, ProtoVariantId } from "./types";
 import styles from "./PrototypeBar.module.css";
 
-const ORDER: ProtoVariantId[] = ["a", "b", "c", "d"];
+const ORDER: ProtoVariantId[] = ["a", "b", "c", "d", "e"];
 
 interface PrototypeBarProps {
   controller: ConnectionProtoController;
