@@ -15,6 +15,7 @@ import type {
   KvRow,
   LoginSequence,
   LoginSession,
+  OpenCallTab,
   PostmanEnvDoc,
   PrototypeScenario,
   SelectedCallRef,
@@ -164,6 +165,13 @@ export interface CallsPrototypeController {
   selectedCallNode: TreeCallNode | null;
   draftCall: CallDefinition | null;
   dirty: boolean;
+  openTabs: OpenCallTab[];
+  activeTabId: string | null;
+  dirtyCallKeys: Set<string>;
+  openCallInTab: (collectionId: string, path: string) => void;
+  activateTab: (tabId: string) => void;
+  closeTab: (tabId: string) => void;
+  isTabDirty: (tab: OpenCallTab) => boolean;
   selectCall: (collectionId: string, path: string, force?: boolean) => void;
   updateCall: (updater: (prev: CallDefinition) => CallDefinition) => void;
   updateUrl: (nextUrl: string) => void;
@@ -208,6 +216,33 @@ export interface CallsPrototypeController {
   clearBanner: () => void;
 }
 
+function isTabDirtyFn(tab: OpenCallTab): boolean {
+  return tab.savedSnapshot === null || JSON.stringify(tab.draftCall) !== tab.savedSnapshot;
+}
+
+function buildInitialTabs(
+  scenario: PrototypeScenario,
+  cols: CollectionDoc[],
+  hist: CallResultEntry[],
+): OpenCallTab[] {
+  const d = scenarioDefaults(scenario);
+  if (!d.hasCollections || !d.selectedCollectionId || !d.selectedPath) return [];
+  const found = findCallNode(cols, d.selectedCollectionId, d.selectedPath);
+  if (!found) return [];
+  const cloned = deepClone(found.node.call);
+  const initialRes = d.initialResultId !== null ? hist.find((h) => h.id === d.initialResultId) ?? null : null;
+  return [
+    {
+      id: `${found.collection.id}:${found.node.path}`,
+      ref: { collectionId: found.collection.id, path: found.node.path, name: found.node.name },
+      draftCall: cloned,
+      savedSnapshot: JSON.stringify(cloned),
+      activeResult: initialRes,
+      resultRevealed: false,
+    },
+  ];
+}
+
 export function useCallsPrototype(
   scenario: PrototypeScenario,
   onTransactionChange?: (txId: string, env: "collaudo" | "produzione") => void,
@@ -221,23 +256,6 @@ export function useCallsPrototype(
     scenarioDefaults(scenario).hasCollections ? createPostmanEnvs() : [],
   );
   const [selectedEnvName, setSelectedEnvName] = useState<string>(() => scenarioDefaults(scenario).envName);
-  const [selectedRef, setSelectedRef] = useState<SelectedCallRef | null>(() => {
-    const d = scenarioDefaults(scenario);
-    if (!d.hasCollections || !d.selectedCollectionId || !d.selectedPath) return null;
-    const found = findCallNode(createCollections(), d.selectedCollectionId, d.selectedPath);
-    return found
-      ? { collectionId: found.collection.id, path: found.node.path, name: found.node.name }
-      : null;
-  });
-  const [draftCall, setDraftCall] = useState<CallDefinition | null>(() => {
-    const d = scenarioDefaults(scenario);
-    if (!d.hasCollections || !d.selectedCollectionId || !d.selectedPath) return null;
-    const found = findCallNode(createCollections(), d.selectedCollectionId, d.selectedPath);
-    return found ? deepClone(found.node.call) : null;
-  });
-  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(() =>
-    draftCall ? JSON.stringify(draftCall) : null,
-  );
 
   const [sequences, setSequences] = useState<LoginSequence[]>(() => createLoginSequences());
   const [sessions, setSessions] = useState<LoginSession[]>(() =>
@@ -247,14 +265,19 @@ export function useCallsPrototype(
     const d = scenarioDefaults(scenario);
     return d.hasCollections ? createInitialHistory(Math.floor(Date.now() / 1000)) : [];
   });
-  const [activeResult, setActiveResult] = useState<CallResultEntry | null>(() => {
+
+  const [openTabs, setOpenTabs] = useState<OpenCallTab[]>(() => {
     const d = scenarioDefaults(scenario);
-    if (!d.hasCollections || d.initialResultId === null) return null;
-    const initial = createInitialHistory(Math.floor(Date.now() / 1000));
-    return initial.find((h) => h.id === d.initialResultId) ?? null;
+    const cols = d.hasCollections ? createCollections() : [];
+    const hist = d.hasCollections ? createInitialHistory(Math.floor(Date.now() / 1000)) : [];
+    return buildInitialTabs(scenario, cols, hist);
+  });
+  const [activeTabId, setActiveTabId] = useState<string | null>(() => {
+    const d = scenarioDefaults(scenario);
+    if (!d.hasCollections || !d.selectedCollectionId || !d.selectedPath) return null;
+    return `${d.selectedCollectionId}:${d.selectedPath}`;
   });
 
-  const [resultRevealed, setResultRevealed] = useState(false);
   const [varsRevealed, setVarsRevealed] = useState(false);
   const [historyFilter, setHistoryFilterState] = useState({ transaction: "", path: "", status: "" });
   const [sending, setSending] = useState(false);
@@ -270,30 +293,19 @@ export function useCallsPrototype(
     const cols = d.hasCollections ? createCollections() : [];
     const envs = d.hasCollections ? createPostmanEnvs() : [];
     const hist = d.hasCollections ? createInitialHistory(freshNow) : [];
+    const tabs = buildInitialTabs(scenario, cols, hist);
     setCollections(cols);
     setPostmanEnvs(envs);
     setSelectedEnvName(d.envName);
     setSequences(createLoginSequences());
     setSessions(createLoginSessions(freshNow));
     setHistory(hist);
-    setResultRevealed(false);
+    setOpenTabs(tabs);
+    setActiveTabId(tabs[0]?.id ?? null);
     setVarsRevealed(false);
     setExpiredPrompt(null);
     setBanner(null);
     setHistoryFilterState({ transaction: "", path: "", status: "" });
-
-    const found = findCallNode(cols, d.selectedCollectionId, d.selectedPath);
-    if (found) {
-      const cloned = deepClone(found.node.call);
-      setSelectedRef({ collectionId: found.collection.id, path: found.node.path, name: found.node.name });
-      setDraftCall(cloned);
-      setSavedSnapshot(JSON.stringify(cloned));
-    } else {
-      setSelectedRef(null);
-      setDraftCall(null);
-      setSavedSnapshot(null);
-    }
-    setActiveResult(d.initialResultId !== null ? hist.find((h) => h.id === d.initialResultId) ?? null : null);
   }, [scenario]);
 
   // Live 1-second clock for login countdowns.
@@ -301,6 +313,47 @@ export function useCallsPrototype(
     const id = window.setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  const activeTab = useMemo(
+    () => openTabs.find((t) => t.id === activeTabId) ?? openTabs[0] ?? null,
+    [openTabs, activeTabId],
+  );
+
+  const selectedRef = activeTab?.ref ?? null;
+  const draftCall = activeTab?.draftCall ?? null;
+  const activeResult = activeTab?.activeResult ?? null;
+  const resultRevealed = activeTab?.resultRevealed ?? false;
+  const dirty = activeTab ? isTabDirtyFn(activeTab) : false;
+
+  const dirtyCallKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const tab of openTabs) {
+      if (isTabDirtyFn(tab)) set.add(`${tab.ref.collectionId}:${tab.ref.path}`);
+    }
+    return set;
+  }, [openTabs]);
+
+  const patchActiveTab = useCallback(
+    (updater: (tab: OpenCallTab) => OpenCallTab) => {
+      setOpenTabs((prev) => {
+        const targetId = activeTab?.id;
+        if (!targetId) return prev;
+        return prev.map((t) => (t.id === targetId ? updater(t) : t));
+      });
+    },
+    [activeTab?.id],
+  );
+
+  const setActiveResult = useCallback(
+    (entry: CallResultEntry | null) => {
+      patchActiveTab((t) => ({ ...t, activeResult: entry, resultRevealed: false }));
+    },
+    [patchActiveTab],
+  );
+
+  const toggleResultReveal = useCallback(() => {
+    patchActiveTab((t) => ({ ...t, resultRevealed: !t.resultRevealed }));
+  }, [patchActiveTab]);
 
   const selectedEnv = useMemo(
     () => postmanEnvs.find((e) => e.name === selectedEnvName) ?? null,
@@ -312,78 +365,137 @@ export function useCallsPrototype(
     return findCallNode(collections, selectedRef.collectionId, selectedRef.path)?.node ?? null;
   }, [collections, selectedRef]);
 
-  const dirty = useMemo(() => {
-    if (!draftCall) return false;
-    return savedSnapshot === null || JSON.stringify(draftCall) !== savedSnapshot;
-  }, [draftCall, savedSnapshot]);
+  // Multi-tab open: focuses existing tab if open, otherwise appends a new tab without touching other drafts.
+  const openCallInTab = useCallback(
+    (collectionId: string, path: string) => {
+      const tabId = `${collectionId}:${path}`;
+      const existing = openTabs.find((t) => t.id === tabId);
+      if (existing) {
+        setActiveTabId(existing.id);
+        setBanner(null);
+        return;
+      }
+      const found = findCallNode(collections, collectionId, path);
+      if (!found) return;
+      const cloned = deepClone(found.node.call);
+      const lastForItem = history.find((h) => h.collection.id === collectionId && h.item.path === path) ?? null;
+      const nextTab: OpenCallTab = {
+        id: tabId,
+        ref: { collectionId: found.collection.id, path: found.node.path, name: found.node.name },
+        draftCall: cloned,
+        savedSnapshot: JSON.stringify(cloned),
+        activeResult: lastForItem,
+        resultRevealed: false,
+      };
+      setOpenTabs((prev) => [...prev, nextTab]);
+      setActiveTabId(tabId);
+      setBanner(null);
+    },
+    [openTabs, collections, history],
+  );
 
+  const closeTab = useCallback(
+    (tabId: string) => {
+      setOpenTabs((prev) => {
+        const idx = prev.findIndex((t) => t.id === tabId);
+        if (idx === -1) return prev;
+        const next = prev.filter((t) => t.id !== tabId);
+        if (activeTabId === tabId) {
+          const fallback = next[Math.min(idx, next.length - 1)] ?? null;
+          setActiveTabId(fallback?.id ?? null);
+        }
+        return next;
+      });
+    },
+    [activeTabId],
+  );
+
+  // Single-call replace (kept for Variants A-D backwards compatibility).
   const selectCall = useCallback(
     (collectionId: string, path: string) => {
       const found = findCallNode(collections, collectionId, path);
       if (!found) return;
       const cloned = deepClone(found.node.call);
-      setSelectedRef({ collectionId: found.collection.id, path: found.node.path, name: found.node.name });
-      setDraftCall(cloned);
-      setSavedSnapshot(JSON.stringify(cloned));
-      setResultRevealed(false);
-      setBanner(null);
+      const tabId = `${collectionId}:${path}`;
       const lastForItem = history.find((h) => h.collection.id === collectionId && h.item.path === path) ?? null;
-      setActiveResult(lastForItem);
+      setOpenTabs([
+        {
+          id: tabId,
+          ref: { collectionId: found.collection.id, path: found.node.path, name: found.node.name },
+          draftCall: cloned,
+          savedSnapshot: JSON.stringify(cloned),
+          activeResult: lastForItem,
+          resultRevealed: false,
+        },
+      ]);
+      setActiveTabId(tabId);
+      setBanner(null);
     },
     [collections, history],
   );
 
-  const updateCall = useCallback((updater: (prev: CallDefinition) => CallDefinition) => {
-    setDraftCall((prev) => (prev ? updater(prev) : prev));
-  }, []);
+  const updateCall = useCallback(
+    (updater: (prev: CallDefinition) => CallDefinition) => {
+      patchActiveTab((t) => ({ ...t, draftCall: updater(t.draftCall) }));
+    },
+    [patchActiveTab],
+  );
 
-  const updateUrl = useCallback((nextUrl: string) => {
-    setDraftCall((prev) => {
-      if (!prev) return prev;
-      const parsed = parseQuery(nextUrl);
-      const nextQuery: KvRow[] = [];
-      let idx = 0;
-      for (const q of prev.query) {
-        if (!q.enabled) {
-          nextQuery.push(q);
-        } else if (idx < parsed.length) {
-          nextQuery.push(parsed[idx++]);
+  const updateUrl = useCallback(
+    (nextUrl: string) => {
+      patchActiveTab((t) => {
+        const prev = t.draftCall;
+        const parsed = parseQuery(nextUrl);
+        const nextQuery: KvRow[] = [];
+        let idx = 0;
+        for (const q of prev.query) {
+          if (!q.enabled) {
+            nextQuery.push(q);
+          } else if (idx < parsed.length) {
+            nextQuery.push(parsed[idx++]);
+          }
         }
-      }
-      while (idx < parsed.length) nextQuery.push(parsed[idx++]);
-      return {
-        ...prev,
-        url: nextUrl,
-        query: nextQuery,
-        path_variables: syncPathVars(nextUrl, prev.path_variables),
-      };
-    });
-  }, []);
+        while (idx < parsed.length) nextQuery.push(parsed[idx++]);
+        return {
+          ...t,
+          draftCall: {
+            ...prev,
+            url: nextUrl,
+            query: nextQuery,
+            path_variables: syncPathVars(nextUrl, prev.path_variables),
+          },
+        };
+      });
+    },
+    [patchActiveTab],
+  );
 
-  const updateQuery = useCallback((nextQuery: KvRow[]) => {
-    setDraftCall((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        query: nextQuery,
-        url: syncUrlFromQuery(prev.url, nextQuery),
-      };
-    });
-  }, []);
+  const updateQuery = useCallback(
+    (nextQuery: KvRow[]) => {
+      patchActiveTab((t) => ({
+        ...t,
+        draftCall: {
+          ...t.draftCall,
+          query: nextQuery,
+          url: syncUrlFromQuery(t.draftCall.url, nextQuery),
+        },
+      }));
+    },
+    [patchActiveTab],
+  );
 
   const formatJsonBody = useCallback(() => {
-    setDraftCall((prev) => {
-      if (!prev) return prev;
+    patchActiveTab((t) => {
       try {
-        const pretty = JSON.stringify(JSON.parse(prev.body.raw), null, 2);
+        const pretty = JSON.stringify(JSON.parse(t.draftCall.body.raw), null, 2);
         setBanner(null);
-        return { ...prev, body: { ...prev.body, raw: pretty } };
+        return { ...t, draftCall: { ...t.draftCall, body: { ...t.draftCall.body, raw: pretty } } };
       } catch (err) {
         setBanner({ kind: "err", text: `Il body non è JSON valido: ${(err as Error).message}` });
-        return prev;
+        return t;
       }
     });
-  }, []);
+  }, [patchActiveTab]);
 
   const saveDraft = useCallback(() => {
     if (!selectedRef || !draftCall) return;
@@ -399,10 +511,10 @@ export function useCallsPrototype(
     setCollections((prev) =>
       prev.map((c) => (c.id === selectedRef.collectionId ? { ...c, items: updateTree(c.items) } : c)),
     );
-    setSavedSnapshot(JSON.stringify(updatedCall));
+    patchActiveTab((t) => ({ ...t, savedSnapshot: JSON.stringify(updatedCall) }));
     setBanner({ kind: "ok", text: `«${selectedRef.name}» salvata nella collection.` });
     onToast?.("Chiamata salvata nella collection");
-  }, [selectedRef, draftCall, onToast]);
+  }, [selectedRef, draftCall, patchActiveTab, onToast]);
 
   // Resolve URL against selected Postman environment variables + path variables.
   const destination = useMemo<ResolvedDestination | null>(() => {
@@ -703,7 +815,6 @@ export function useCallsPrototype(
 
         setHistory((prev) => [entry, ...prev]);
         setActiveResult(entry);
-        setResultRevealed(false);
         setSending(false);
         if (destination.destination) {
           onTransactionChange?.(txId, destination.destination);
@@ -789,24 +900,37 @@ export function useCallsPrototype(
     (entryId: number) => {
       const entry = history.find((h) => h.id === entryId);
       if (!entry) return;
-      setSelectedRef({
-        collectionId: entry.collection.id,
-        path: entry.item.path,
-        name: entry.item.name,
-      });
-      setDraftCall(deepClone(entry.call));
-      setSavedSnapshot(null);
+      const tabId = `hist:${entry.id}`;
+      const existing = openTabs.find((t) => t.id === tabId);
+      if (existing) {
+        setActiveTabId(tabId);
+      } else {
+        const nextTab: OpenCallTab = {
+          id: tabId,
+          ref: {
+            collectionId: entry.collection.id,
+            path: entry.item.path,
+            name: entry.item.name,
+          },
+          draftCall: deepClone(entry.call),
+          savedSnapshot: null,
+          activeResult: entry,
+          resultRevealed: false,
+          fromHistoryAt: entry.at,
+        };
+        setOpenTabs((prev) => [...prev, nextTab]);
+        setActiveTabId(tabId);
+      }
       if (entry.postmanEnvironment) {
         setSelectedEnvName(entry.postmanEnvironment);
       }
-      setActiveResult(entry);
       setBanner({
         kind: "ok",
-        text: `Riaperta la chiamata delle ${formatHhMmSs(entry.at)}: Salva la scrive nella collection.`,
+        text: `Riaperta la chiamata delle ${formatHhMmSs(entry.at)} in una nuova scheda: Salva la scrive nella collection.`,
       });
-      onToast?.("Chiamata riaperta nell'editor");
+      onToast?.("Chiamata riaperta in una nuova scheda");
     },
-    [history, onToast],
+    [history, openTabs, onToast],
   );
 
   const saveFromHistory = useCallback(
@@ -886,9 +1010,19 @@ export function useCallsPrototype(
       setSessions(createLoginSessions(freshNow));
       const found = findCallNode(cols, "wf-bff", "1.0.0");
       if (found) {
-        setSelectedRef({ collectionId: found.collection.id, path: found.node.path, name: found.node.name });
-        setDraftCall(deepClone(found.node.call));
-        setSavedSnapshot(JSON.stringify(found.node.call));
+        const cloned = deepClone(found.node.call);
+        const tabId = `${found.collection.id}:${found.node.path}`;
+        setOpenTabs([
+          {
+            id: tabId,
+            ref: { collectionId: found.collection.id, path: found.node.path, name: found.node.name },
+            draftCall: cloned,
+            savedSnapshot: JSON.stringify(cloned),
+            activeResult: null,
+            resultRevealed: false,
+          },
+        ]);
+        setActiveTabId(tabId);
       }
       setBanner({ kind: "ok", text: "Importati e tenuti dal Desk: wonderful-bff.json, EVO.postman_environment.json" });
       onToast?.("Collection e variabili importate");
@@ -911,6 +1045,13 @@ export function useCallsPrototype(
     selectedCallNode,
     draftCall,
     dirty,
+    openTabs,
+    activeTabId,
+    dirtyCallKeys,
+    openCallInTab,
+    activateTab: setActiveTabId,
+    closeTab,
+    isTabDirty: isTabDirtyFn,
     selectCall,
     updateCall,
     updateUrl,
@@ -929,7 +1070,7 @@ export function useCallsPrototype(
     activeResult,
     setActiveResult,
     resultRevealed,
-    toggleResultReveal: () => setResultRevealed((v) => !v),
+    toggleResultReveal,
 
     history,
     historyFilter,

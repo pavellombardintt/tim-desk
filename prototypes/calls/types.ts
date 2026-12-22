@@ -171,3 +171,14 @@ export interface SelectedCallRef {
   path: string;
   name: string;
 }
+
+export interface OpenCallTab {
+  id: string;
+  ref: SelectedCallRef;
+  draftCall: CallDefinition;
+  savedSnapshot: string | null;
+  activeResult: CallResultEntry | null;
+  resultRevealed: boolean;
+  /** Optional subtitle when opened from a historical send. */
+  fromHistoryAt?: number;
+}

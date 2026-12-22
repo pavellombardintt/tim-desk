@@ -30,10 +30,12 @@ import {
   LoginDropdownSelector,
   LoginSequencesPanel,
   LoginStatusIcon,
+  MethodBadge,
   PostmanEnvDropdown,
   ResponseInspector,
 } from "./shared";
-import type { CallsPrototypeController } from "./useCallsPrototype";
+import type { OpenCallTab } from "./types";
+import { formatHhMmSs, type CallsPrototypeController } from "./useCallsPrototype";
 import styles from "./VariantE.module.css";
 
 type SubView = "editor" | "history" | "vars" | "sequences";
@@ -149,17 +151,21 @@ export function VariantE({
     }
   };
 
-  const handleSelectCall = async (colId: string, path: string) => {
-    if (ctrl.dirty) {
+  const handleSelectCall = (colId: string, path: string) => {
+    ctrl.openCallInTab(colId, path);
+  };
+
+  const handleCloseTab = async (tab: OpenCallTab) => {
+    if (ctrl.isTabDirty(tab)) {
       const ok = await ask({
-        title: "Lasciare le modifiche?",
-        body: "La chiamata aperta ha modifiche non salvate nella collection.",
-        confirmLabel: "Lascia",
+        title: `Chiudere «${tab.ref.name}» senza salvare?`,
+        body: "Le modifiche fatte in questa scheda non sono state salvate nella collection.",
+        confirmLabel: "Chiudi senza salvare",
         danger: true,
       });
       if (!ok) return;
     }
-    ctrl.selectCall(colId, path);
+    ctrl.closeTab(tab.id);
   };
 
   const expiredCount = ctrl.sessionViews.filter((s) => s.status === "expired").length;
@@ -273,7 +279,8 @@ export function VariantE({
                 selectedCollectionId={ctrl.selectedRef?.collectionId ?? null}
                 selectedPath={ctrl.selectedRef?.path ?? null}
                 dirty={ctrl.dirty}
-                onSelect={(c, p) => void handleSelectCall(c, p)}
+                dirtyKeys={ctrl.dirtyCallKeys}
+                onSelect={handleSelectCall}
               />
             </div>
             <div
@@ -292,6 +299,59 @@ export function VariantE({
           </aside>
 
           <div className={styles.centerCol}>
+            {ctrl.openTabs.length > 0 ? (
+              <div className={styles.callTabsBar} role="tablist" aria-label="Chiamate aperte">
+                {ctrl.openTabs.map((tab) => {
+                  const isActive = tab.id === ctrl.activeTabId;
+                  const tabDirty = ctrl.isTabDirty(tab);
+                  const tabTitle = tab.fromHistoryAt
+                    ? `${tab.ref.name} (${formatHhMmSs(tab.fromHistoryAt)})`
+                    : tab.ref.name;
+                  return (
+                    <div
+                      key={tab.id}
+                      role="tab"
+                      tabIndex={0}
+                      aria-selected={isActive}
+                      className={`${styles.callTab} ${isActive ? styles.callTabActive : ""}`}
+                      title={tabTitle}
+                      onClick={() => ctrl.activateTab(tab.id)}
+                      onMouseDown={(ev) => {
+                        if (ev.button === 1) {
+                          ev.preventDefault();
+                          void handleCloseTab(tab);
+                        }
+                      }}
+                      onKeyDown={(ev) => {
+                        if (ev.key === "Enter" || ev.key === " ") {
+                          ev.preventDefault();
+                          ctrl.activateTab(tab.id);
+                        }
+                      }}
+                    >
+                      <MethodBadge method={tab.draftCall.method} />
+                      <span className={styles.callTabName}>{tabTitle}</span>
+                      {tabDirty ? (
+                        <span className={styles.callTabDirty} title="Modificata (non salvata)" aria-label="Modificata" />
+                      ) : null}
+                      <button
+                        type="button"
+                        className={styles.callTabClose}
+                        aria-label={`Chiudi ${tabTitle}`}
+                        title="Chiudi scheda"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          void handleCloseTab(tab);
+                        }}
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+
             <div className={styles.card}>
               {ctrl.draftCall && ctrl.selectedRef ? (
                 <>

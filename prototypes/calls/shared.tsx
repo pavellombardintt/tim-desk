@@ -218,12 +218,14 @@ export function CollectionTree({
   selectedCollectionId,
   selectedPath,
   dirty,
+  dirtyKeys,
   onSelect,
 }: {
   collections: CollectionDoc[];
   selectedCollectionId: string | null;
   selectedPath: string | null;
   dirty: boolean;
+  dirtyKeys?: Set<string>;
   onSelect: (collectionId: string, path: string) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -305,6 +307,7 @@ export function CollectionTree({
         );
       }
       const isSelected = selectedCollectionId === colId && selectedPath === node.path;
+      const isNodeDirty = dirtyKeys ? dirtyKeys.has(`${colId}:${node.path}`) : isSelected && dirty;
       return (
         <button
           key={node.id}
@@ -316,7 +319,7 @@ export function CollectionTree({
         >
           <MethodBadge method={node.method} />
           <span className={styles.treeCallName}>{node.name}</span>
-          {isSelected && dirty ? <span className={styles.dirtyDot} title="Modificata" aria-label="Modificata" /> : null}
+          {isNodeDirty ? <span className={styles.dirtyDot} title="Modificata" aria-label="Modificata" /> : null}
         </button>
       );
     });
