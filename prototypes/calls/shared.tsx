@@ -228,9 +228,18 @@ export function CollectionTree({
 }) {
   const [query, setQuery] = useState("");
   const [closedMap, setClosedMap] = useState<Record<string, boolean>>({});
+  const [filterClosedMap, setFilterClosedMap] = useState<Record<string, boolean>>({});
   const q = query.trim().toLowerCase();
 
-  const toggle = (key: string) => setClosedMap((prev) => ({ ...prev, [key]: !prev[key] }));
+  const onQueryChange = (next: string) => {
+    setQuery(next);
+    setFilterClosedMap({});
+  };
+
+  const activeClosed = q ? filterClosedMap : closedMap;
+  const setActiveClosed = q ? setFilterClosedMap : setClosedMap;
+
+  const toggle = (key: string) => setActiveClosed((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const allFolderKeys = useMemo(() => {
     const keys: string[] = [];
@@ -249,11 +258,11 @@ export function CollectionTree({
     return keys;
   }, [collections]);
 
-  const expandAll = () => setClosedMap({});
+  const expandAll = () => setActiveClosed({});
   const collapseAll = () => {
     const next: Record<string, boolean> = {};
     for (const k of allFolderKeys) next[k] = true;
-    setClosedMap(next);
+    setActiveClosed(next);
   };
 
   const filterNodes = (nodes: TreeNode[]): TreeNode[] => {
@@ -278,7 +287,7 @@ export function CollectionTree({
     nodes.map((node) => {
       if (node.kind === "folder") {
         const key = `${colId}:${node.path}`;
-        const open = q ? true : !closedMap[key];
+        const open = !activeClosed[key];
         return (
           <div key={key} className={styles.treeBranch}>
             <button
@@ -323,14 +332,14 @@ export function CollectionTree({
             placeholder="Filtra chiamate…"
             aria-label="Filtra chiamate nelle collection"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => onQueryChange(e.target.value)}
           />
           {query ? (
             <button
               type="button"
               className={styles.searchClear}
               aria-label="Pulisci filtro"
-              onClick={() => setQuery("")}
+              onClick={() => onQueryChange("")}
             >
               <X size={13} aria-hidden="true" />
             </button>
@@ -360,7 +369,7 @@ export function CollectionTree({
         {collections.map((col) => {
           const items = filterNodes(col.items);
           if (q && items.length === 0) return null;
-          const open = q ? true : !closedMap[col.id];
+          const open = !activeClosed[col.id];
           return (
             <div key={col.id} className={styles.treeBranch}>
               <button
