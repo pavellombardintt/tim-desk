@@ -70,8 +70,9 @@ export function VariantE({
   const [paneWidth, setPaneWidth] = useState(PANE_DEFAULT);
   const [dragging, setDragging] = useState(false);
 
-  // Open tabs bar scroll state (wheel scroll + auto left/right arrows)
+  // Open tabs bar scroll state (wheel scroll + non-shifting left/right arrows)
   const tabsBarRef = useRef<HTMLDivElement | null>(null);
+  const [hasOverflow, setHasOverflow] = useState(false);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
   const [closingDirtyTab, setClosingDirtyTab] = useState<OpenCallTab | null>(null);
@@ -79,8 +80,10 @@ export function VariantE({
   const updateTabsScroll = useCallback(() => {
     const el = tabsBarRef.current;
     if (!el) return;
-    setCanScrollLeft(el.scrollLeft > 2);
-    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    const overflow = el.scrollWidth > el.clientWidth + 2;
+    setHasOverflow(overflow);
+    setCanScrollLeft(overflow && el.scrollLeft > 2);
+    setCanScrollRight(overflow && el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
   }, []);
 
   useEffect(() => {
@@ -340,10 +343,11 @@ export function VariantE({
           <div className={styles.centerCol}>
             {ctrl.openTabs.length > 0 ? (
               <div className={styles.callTabsShell}>
-                {canScrollLeft ? (
+                {hasOverflow ? (
                   <button
                     type="button"
                     className={styles.tabScrollBtn}
+                    disabled={!canScrollLeft}
                     aria-label="Scorri schede a sinistra"
                     onClick={() => scrollTabsBy(-220)}
                   >
@@ -414,10 +418,11 @@ export function VariantE({
                   })}
                 </div>
 
-                {canScrollRight ? (
+                {hasOverflow ? (
                   <button
                     type="button"
                     className={styles.tabScrollBtn}
+                    disabled={!canScrollRight}
                     aria-label="Scorri schede a destra"
                     onClick={() => scrollTabsBy(220)}
                   >
@@ -561,7 +566,11 @@ export function VariantE({
                   {dockTab === "history" ? (
                     <CompactHistoryPane ctrl={ctrl} onOpenTransaction={onOpenTransaction} />
                   ) : (
-                    <CompactCurrentValuesPane ctrl={ctrl} />
+                    <CompactCurrentValuesPane
+                      ctrl={ctrl}
+                      onlyUsedInActiveCall
+                      onOpenAll={() => setSubView("vars")}
+                    />
                   )}
                 </div>
               </div>

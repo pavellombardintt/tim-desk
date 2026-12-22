@@ -2267,15 +2267,81 @@ export function PostmanEnvDropdown({ ctrl }: { ctrl: CallsPrototypeController })
   );
 }
 
-/* Compact Current Values view for collapsible right panel */
-export function CompactCurrentValuesPane({ ctrl }: { ctrl: CallsPrototypeController }) {
+/* Extract {{envVar}} names referenced anywhere in a CallDefinition (order preserved, deduplicated). */
+function extractUsedEnvVars(call: CallDefinition | null): string[] {
+  if (!call) return [];
+  const texts: string[] = [call.url];
+  for (const q of call.query) {
+    if (q.enabled) texts.push(q.key, q.value);
+  }
+  for (const pv of call.path_variables) texts.push(pv.value);
+  for (const h of call.headers) {
+    if (h.enabled) texts.push(h.key, h.value);
+  }
+  if (call.body.mode === "json" || call.body.mode === "raw") {
+    texts.push(call.body.raw);
+  } else if (call.body.mode === "urlencoded" || call.body.mode === "formdata") {
+    for (const f of call.body.form) {
+      if (f.enabled) texts.push(f.key, f.value);
+    }
+  }
+  if (call.auth.type === "bearer") texts.push(call.auth.token);
+
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const re = /\{\{([^{}]+)\}\}/g;
+  for (const t of texts) {
+    for (const m of t.matchAll(re)) {
+      const name = m[1];
+      if (!seen.has(name)) {
+        seen.add(name);
+        out.push(name);
+      }
+    }
+  }
+  return out;
+}
+
+/* Compact Current Values view for collapsible right panel:
+   when `onlyUsedInActiveCall` is true, displays ONLY variables referenced by the active call. */
+export function CompactCurrentValuesPane({
+  ctrl,
+  onlyUsedInActiveCall = false,
+  onOpenAll,
+}: {
+  ctrl: CallsPrototypeController;
+  onlyUsedInActiveCall?: boolean;
+  onOpenAll?: () => void;
+}) {
   const ask = useConfirmDialog();
   const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [editingPathKey, setEditingPathKey] = useState<string | null>(null);
   const [editVal, setEditVal] = useState("");
+
+  const usedEnvKeys = useMemo(
+    () => (onlyUsedInActiveCall ? extractUsedEnvVars(ctrl.draftCall) : []),
+    [onlyUsedInActiveCall, ctrl.draftCall],
+  );
+
+  // Clear inline edit state when switching active call.
+  useEffect(() => {
+    setEditingKey(null);
+    setEditingPathKey(null);
+  }, [ctrl.activeTabId]);
 
   if (!ctrl.selectedEnv) {
     return <p className={styles.hint}>Scegli le variabili d&apos;ambiente in alto.</p>;
   }
+
+  const envMap = new Map(ctrl.selectedEnv.variables.map((v) => [v.key, v]));
+  const rowsToShow = onlyUsedInActiveCall
+    ? usedEnvKeys.map((key) => ({
+        key,
+        row: envMap.get(key) ?? null,
+      }))
+    : ctrl.selectedEnv.variables.map((v) => ({ key: v.key, row: v }));
+
+  const pathVars = onlyUsedInActiveCall ? ctrl.draftCall?.path_variables ?? [] : [];
 
   const handleReset = async () => {
     const ok = await ask({
@@ -2303,46 +2369,74 @@ export function CompactCurrentValuesPane({ ctrl }: { ctrl: CallsPrototypeControl
           {ctrl.varsRevealed ? <EyeOff size={12} aria-hidden="true" /> : <Eye size={12} aria-hidden="true" />}
           {ctrl.varsRevealed ? "Nascondi" : "Mostra"}
         </button>
-        <button
-          type="button"
-          className={`${styles.smallBtn} ${styles.smallBtnDanger}`}
-          style={{ height: 26, padding: "0 8px", fontSize: 11.5 }}
-          onClick={() => void handleReset()}
-        >
-          Svuota
-        </button>
+        {!onlyUsedInActiveCall ? (
+          <button
+            type="button"
+            className={`${styles.smallBtn} ${styles.smallBtnDanger}`}
+            style={{ height: 26, padding: "0 8px", fontSize: 11.5 }}
+            onClick={() => void handleReset()}
+          >
+            Svuota
+          </button>
+        ) : null}
       </div>
 
-      {ctrl.selectedEnv.variables.map((v) => {
-        const hide = !ctrl.varsRevealed && v.secret;
-        const shownCurrent = v.current !== null ? (hide && v.current ? "***" : v.current) : null;
-        const shownInit = v.initial ? (hide ? "***" : v.initial) : null;
-        const isEditing = editingKey === v.key;
+      {onlyUsedInActiveCall ? (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11.5, color: "var(--muted)" }}>
+          <span>Usate in questa chiamata ({rowsToShow.length + pathVars.length})</span>
+          {onOpenAll ? (
+            <button
+              type="button"
+              className={`${styles.smallBtn} ${styles.smallBtnQuiet}`}
+              style={{ height: 22, padding: "0 6px", fontSize: 11.5, color: "var(--accent-text)" }}
+              onClick={onOpenAll}
+            >
+              Tutte ({ctrl.selectedEnv.variables.length}) →
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {rowsToShow.length === 0 && pathVars.length === 0 ? (
+        <p className={styles.hint} style={{ marginTop: 4 }}>
+          Nessuna variabile usata in questa chiamata.
+        </p>
+      ) : null}
+
+      {rowsToShow.map(({ key, row: v }) => {
+        const hide = !ctrl.varsRevealed && Boolean(v?.secret);
+        const shownCurrent = v && v.current !== null ? (hide && v.current ? "***" : v.current) : null;
+        const shownInit = v && v.initial ? (hide ? "***" : v.initial) : null;
+        const isEditing = editingKey === key;
+        const missing = v === null;
         return (
-          <div key={v.key} className={styles.compactVarRow}>
+          <div key={key} className={styles.compactVarRow}>
             <div className={styles.compactVarTop}>
               <code
                 className="mono"
                 style={{ fontSize: 12, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                title={v.key}
+                title={key}
               >
-                {v.key}
+                {`{{${key}}}`}
               </code>
-              {v.deskSecret ? (
+              {v?.deskSecret ? (
                 <span className={styles.secretBadge} style={{ marginTop: 0, flexShrink: 0 }} title={`dal segreto ${v.deskSecret}`}>
                   <Lock size={10} aria-hidden="true" />
                   segreto
                 </span>
+              ) : missing ? (
+                <span className={`${styles.varPopoverSource} ${styles.varPopoverSourceBad}`}>non definita</span>
               ) : null}
               <span className={styles.grow} />
-              {!isEditing ? (
+              {!isEditing && !v?.deskSecret ? (
                 <button
                   type="button"
                   className={`${styles.smallBtn} ${styles.smallBtnQuiet}`}
                   style={{ height: 24, padding: "0 7px", fontSize: 11.5 }}
                   onClick={() => {
-                    setEditingKey(v.key);
-                    setEditVal(hide ? "" : v.current ?? v.initial ?? "");
+                    setEditingKey(key);
+                    setEditingPathKey(null);
+                    setEditVal(hide ? "" : v?.current ?? v?.initial ?? "");
                   }}
                 >
                   Modifica
@@ -2361,7 +2455,7 @@ export function CompactCurrentValuesPane({ ctrl }: { ctrl: CallsPrototypeControl
                   onChange={(e) => setEditVal(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
-                      ctrl.setVarCurrent(v.key, editVal);
+                      ctrl.setVarCurrent(key, editVal);
                       setEditingKey(null);
                     } else if (e.key === "Escape") {
                       setEditingKey(null);
@@ -2373,7 +2467,7 @@ export function CompactCurrentValuesPane({ ctrl }: { ctrl: CallsPrototypeControl
                   className={`${styles.smallBtn} ${styles.smallBtnPrimary}`}
                   style={{ height: 26, padding: "0 9px", fontSize: 11.5 }}
                   onClick={() => {
-                    ctrl.setVarCurrent(v.key, editVal);
+                    ctrl.setVarCurrent(key, editVal);
                     setEditingKey(null);
                   }}
                 >
@@ -2390,7 +2484,9 @@ export function CompactCurrentValuesPane({ ctrl }: { ctrl: CallsPrototypeControl
               </div>
             ) : (
               <div className={styles.compactVarVals}>
-                {shownCurrent !== null ? (
+                {v?.deskSecret ? (
+                  <span>dal segreto {v.deskSecret}</span>
+                ) : shownCurrent !== null ? (
                   <span>
                     Corrente: <code className={styles.valCode} style={{ color: "var(--text)", fontSize: 11.5 }}>{shownCurrent}</code>
                   </span>
@@ -2406,6 +2502,97 @@ export function CompactCurrentValuesPane({ ctrl }: { ctrl: CallsPrototypeControl
           </div>
         );
       })}
+
+      {pathVars.length > 0 ? (
+        <>
+          <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--muted)", marginTop: 4 }}>
+            Variabili di percorso
+          </div>
+          {pathVars.map((pv) => {
+            const isEditing = editingPathKey === pv.key;
+            return (
+              <div key={pv.key} className={styles.compactVarRow}>
+                <div className={styles.compactVarTop}>
+                  <code className="mono" style={{ fontSize: 12, fontWeight: 700, color: "var(--accent-text)" }}>
+                    :{pv.key}
+                  </code>
+                  <span className={styles.grow} />
+                  {!isEditing ? (
+                    <button
+                      type="button"
+                      className={`${styles.smallBtn} ${styles.smallBtnQuiet}`}
+                      style={{ height: 24, padding: "0 7px", fontSize: 11.5 }}
+                      onClick={() => {
+                        setEditingPathKey(pv.key);
+                        setEditingKey(null);
+                        setEditVal(pv.value);
+                      }}
+                    >
+                      Modifica
+                    </button>
+                  ) : null}
+                </div>
+                {isEditing ? (
+                  <div style={{ display: "flex", gap: 5, marginTop: 3 }}>
+                    <input
+                      type="text"
+                      className={styles.kvInput}
+                      style={{ padding: "4px 7px", fontSize: 12 }}
+                      value={editVal}
+                      autoFocus
+                      spellCheck={false}
+                      onChange={(e) => setEditVal(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          ctrl.updateCall((prev) => ({
+                            ...prev,
+                            path_variables: prev.path_variables.map((x) =>
+                              x.key === pv.key ? { ...x, value: editVal } : x,
+                            ),
+                          }));
+                          setEditingPathKey(null);
+                        } else if (e.key === "Escape") {
+                          setEditingPathKey(null);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className={`${styles.smallBtn} ${styles.smallBtnPrimary}`}
+                      style={{ height: 26, padding: "0 9px", fontSize: 11.5 }}
+                      onClick={() => {
+                        ctrl.updateCall((prev) => ({
+                          ...prev,
+                          path_variables: prev.path_variables.map((x) =>
+                            x.key === pv.key ? { ...x, value: editVal } : x,
+                          ),
+                        }));
+                        setEditingPathKey(null);
+                      }}
+                    >
+                      Salva
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.smallBtn} ${styles.smallBtnQuiet}`}
+                      style={{ height: 26, padding: "0 7px", fontSize: 11.5 }}
+                      onClick={() => setEditingPathKey(null)}
+                    >
+                      Annulla
+                    </button>
+                  </div>
+                ) : (
+                  <div className={styles.compactVarVals}>
+                    <code className={styles.valCode} style={{ color: "var(--text)", fontSize: 11.5 }}>
+                      {pv.value || "—"}
+                    </code>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </>
+      ) : null}
     </div>
   );
 }
