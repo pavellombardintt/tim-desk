@@ -6,21 +6,24 @@ import { useGuidedSetupState } from "./useGuidedSetupState";
 import { VariantA } from "./VariantA";
 import { VariantB } from "./VariantB";
 import { VariantC } from "./VariantC";
+import { VariantD } from "./VariantD";
 import styles from "./GuidedSetupPrototype.module.css";
 
-type VariantKey = "a" | "b" | "c";
+type VariantKey = "a" | "b" | "c" | "d";
 type ThemeMode = "light" | "dark";
 
 const VARIANTS: readonly { key: VariantKey; name: string }[] = [
   { key: "a", name: "Percorso laterale" },
   { key: "b", name: "Scheda centrata" },
   { key: "c", name: "Checklist interattiva" },
+  { key: "d", name: "Essenziale (B + A)" },
 ];
 
 function readSearchParams() {
   const params = new URLSearchParams(window.location.search);
   const rawVar = (params.get("variant") ?? "a").toLowerCase();
-  const variant: VariantKey = rawVar === "b" || rawVar === "c" ? rawVar : "a";
+  const variant: VariantKey =
+    rawVar === "b" || rawVar === "c" || rawVar === "d" ? rawVar : "a";
 
   const rawTheme = params.get("theme")?.toLowerCase();
   const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
@@ -107,8 +110,10 @@ export function GuidedSetupPrototype() {
         <VariantA ctrl={ctrl} />
       ) : variant === "b" ? (
         <VariantB ctrl={ctrl} />
-      ) : (
+      ) : variant === "c" ? (
         <VariantC ctrl={ctrl} />
+      ) : (
+        <VariantD ctrl={ctrl} />
       )}
 
       {ctrl.toast ? (

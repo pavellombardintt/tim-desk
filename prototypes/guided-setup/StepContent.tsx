@@ -30,7 +30,7 @@ import styles from "./StepContent.module.css";
 export interface StepRenderOptions {
   helpDisplay: "collapsible" | "inline" | "external";
   sharedChoiceStyle: "tiles" | "buttons";
-  levelStyle: "stepper" | "spotlight" | "compact";
+  levelStyle: "stepper" | "spotlight" | "spotlight-stepper" | "compact";
   showOptionalFastTrack?: boolean;
 }
 
@@ -494,8 +494,8 @@ export function StepBody({
   if (step === "level1") {
     const st = ctrl.stepStates.level1;
     const freeOk = ctrl.runtime.level1FreeCheck;
-    const showStepper = options.levelStyle === "stepper";
-    const isSpotlight = options.levelStyle === "spotlight";
+    const showStepper = options.levelStyle === "stepper" || options.levelStyle === "spotlight-stepper";
+    const isSpotlight = options.levelStyle === "spotlight" || options.levelStyle === "spotlight-stepper";
 
     const inner = ctrl.busy ? (
       <div className={styles.busyBanner} role="status" aria-live="polite">
@@ -628,8 +628,8 @@ export function StepBody({
     const pinTrusted = !serverPin || ctrl.config.level2Pins.includes(serverPin);
     const hasMismatch = Boolean(serverPin && !pinTrusted && ctrl.config.level2Pins.length > 0);
     const askPassword = !ctrl.secrets.password2.set || ctrl.password2Editing;
-    const showStepper = options.levelStyle === "stepper";
-    const isSpotlight = options.levelStyle === "spotlight";
+    const showStepper = options.levelStyle === "stepper" || options.levelStyle === "spotlight-stepper";
+    const isSpotlight = options.levelStyle === "spotlight" || options.levelStyle === "spotlight-stepper";
 
     const inner = ctrl.busy ? (
       <div className={styles.busyBanner} role="status" aria-live="polite">
