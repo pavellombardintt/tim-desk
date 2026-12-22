@@ -104,8 +104,7 @@ export function ProgramLog({ lines, open, onOpenChange, onClear, mode }: Program
             aria-expanded={open}
             onClick={() => onOpenChange(!open)}
           >
-            {open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
-            <Terminal size={15} aria-hidden="true" />
+            <Terminal size={15} className={styles.termIcon} aria-hidden="true" />
             <span className={styles.title}>Log</span>
             <span className={styles.meta}>strongSwan · openconnect · gcloud</span>
             <span className={styles.countChip}>{lines.length} righe</span>
@@ -115,6 +114,9 @@ export function ProgramLog({ lines, open, onOpenChange, onClear, mode }: Program
                 {issueCount}
               </span>
             ) : null}
+            <span className={styles.chevronEnd} aria-hidden="true">
+              {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            </span>
           </button>
         )}
       </div>
