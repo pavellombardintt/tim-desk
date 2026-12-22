@@ -1,4 +1,4 @@
-// Three structural variants of the Calls section (with Login sessions & sequences), switchable via ?variant=a|b|c, mounted on the TIM Desk /next shell.
+// Chosen Variant E of the Calls section (with Login sessions & sequences), mounted on the TIM Desk /next shell for final polish.
 import { useCallback, useEffect, useState } from "react";
 
 import { ConfirmDialogProvider } from "../../web/src/components/ConfirmDialog";
@@ -6,31 +6,24 @@ import { Shell } from "../../web/src/components/Shell";
 import { DeskProvider, useDesk } from "../../web/src/state/DeskContext";
 import type { StatusLightView, Theme, TransactionUnderReview } from "../../web/src/state/types";
 import { PrototypeSwitcher } from "./PrototypeSwitcher";
-import type { PrototypeScenario, PrototypeVariant } from "./types";
+import type { PrototypeScenario } from "./types";
 import { useCallsPrototype } from "./useCallsPrototype";
-import { VariantA } from "./VariantA";
-import { VariantB } from "./VariantB";
-import { VariantC } from "./VariantC";
-import { VariantD } from "./VariantD";
 import { VariantE } from "./VariantE";
 
-function readSearchParams(): { variant: PrototypeVariant; theme: Theme; scenario: PrototypeScenario } {
+function readSearchParams(): { theme: Theme; scenario: PrototypeScenario } {
   const sp = new URLSearchParams(window.location.search);
-  const rawV = (sp.get("variant") ?? "d").toLowerCase();
-  const variant: PrototypeVariant =
-    rawV === "a" || rawV === "b" || rawV === "c" || rawV === "d" || rawV === "e" ? rawV : "d";
   const rawT = (sp.get("theme") ?? "").toLowerCase();
   const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
   const theme: Theme = rawT === "light" || rawT === "dark" ? rawT : systemDark ? "dark" : "light";
   const rawS = (sp.get("scenario") ?? "normal").toLowerCase();
   const scenario: PrototypeScenario =
     rawS === "produzione" || rawS === "expired" || rawS === "empty" ? rawS : "normal";
-  return { variant, theme, scenario };
+  return { theme, scenario };
 }
 
-function writeSearchParams(variant: PrototypeVariant, theme: Theme, scenario: PrototypeScenario) {
+function writeSearchParams(theme: Theme, scenario: PrototypeScenario) {
   const url = new URL(window.location.href);
-  url.searchParams.set("variant", variant);
+  url.searchParams.set("variant", "e");
   url.searchParams.set("theme", theme);
   url.searchParams.set("scenario", scenario);
   window.history.replaceState(null, "", url.toString());
@@ -45,11 +38,9 @@ const FAKE_STATUS_LIGHTS: StatusLightView[] = [
 ];
 
 export function CallsPrototypeSection({
-  variant,
   scenario,
   onTransactionChange,
 }: {
-  variant: PrototypeVariant;
   scenario: PrototypeScenario;
   onTransactionChange: (txId: string, env: "collaudo" | "produzione") => void;
 }) {
@@ -66,11 +57,7 @@ export function CallsPrototypeSection({
 
   return (
     <div style={{ paddingBottom: 56 }}>
-      {variant === "a" ? <VariantA ctrl={ctrl} onOpenTransaction={openTransaction} /> : null}
-      {variant === "b" ? <VariantB ctrl={ctrl} onOpenTransaction={openTransaction} /> : null}
-      {variant === "c" ? <VariantC ctrl={ctrl} onOpenTransaction={openTransaction} /> : null}
-      {variant === "d" ? <VariantD ctrl={ctrl} onOpenTransaction={openTransaction} /> : null}
-      {variant === "e" ? <VariantE ctrl={ctrl} onOpenTransaction={openTransaction} /> : null}
+      <VariantE ctrl={ctrl} onOpenTransaction={openTransaction} />
     </div>
   );
 }
@@ -92,7 +79,7 @@ export function CallsPrototypeApp() {
   }, []);
 
   useEffect(() => {
-    writeSearchParams(state.variant, state.theme, state.scenario);
+    writeSearchParams(state.theme, state.scenario);
     document.documentElement.dataset.theme = state.theme;
   }, [state]);
 
@@ -117,17 +104,14 @@ export function CallsPrototypeApp() {
         <Shell
           callsContent={
             <CallsPrototypeSection
-              variant={state.variant}
               scenario={state.scenario}
               onTransactionChange={handleTxChange}
             />
           }
         />
         <PrototypeSwitcher
-          variant={state.variant}
           theme={state.theme}
           scenario={state.scenario}
-          onVariantChange={(variant) => setState((prev) => ({ ...prev, variant }))}
           onThemeChange={(theme) => setState((prev) => ({ ...prev, theme }))}
           onScenarioChange={(scenario) => setState((prev) => ({ ...prev, scenario }))}
         />

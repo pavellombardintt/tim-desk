@@ -114,21 +114,41 @@ export function VariantE({
     activeEl?.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
   }, [ctrl.activeTabId, ctrl.openTabs.length]);
 
-  // Native non-passive wheel listener so wheel-scrolling open tabs NEVER scrolls the outer page.
+  // Native non-passive wheel listener with rAF eased interpolation: silky-smooth horizontal scroll, zero page scroll.
   useEffect(() => {
     const el = tabsBarRef.current;
     if (!el) return;
-    const onWheel = (ev: globalThis.WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth + 1) return;
-      const delta = Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? ev.deltaY : ev.deltaX;
-      if (delta !== 0) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        el.scrollLeft += delta;
+    let rafId = 0;
+    let target = el.scrollLeft;
+
+    const animate = () => {
+      const diff = target - el.scrollLeft;
+      if (Math.abs(diff) < 0.75) {
+        el.scrollLeft = target;
+        rafId = 0;
+        return;
       }
+      el.scrollLeft += diff * 0.24;
+      rafId = window.requestAnimationFrame(animate);
     };
+
+    const onWheel = (ev: globalThis.WheelEvent) => {
+      const max = el.scrollWidth - el.clientWidth;
+      if (max <= 1) return;
+      const delta = Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? ev.deltaY : ev.deltaX;
+      if (delta === 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (rafId === 0) target = el.scrollLeft;
+      target = Math.max(0, Math.min(max, target + delta));
+      if (rafId === 0) rafId = window.requestAnimationFrame(animate);
+    };
+
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+    };
   }, [ctrl.openTabs.length, subView]);
 
   const scrollTabsBy = (delta: number) => {
