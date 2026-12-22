@@ -1,3 +1,4 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import {
   AlertCircle,
   AlertTriangle,
@@ -7,9 +8,12 @@ import {
   Globe,
   HelpCircle,
   Network,
+  Pencil,
   Plus,
   Server,
   Shield,
+  Terminal,
+  Trash2,
   X,
 } from "lucide-react";
 import { useState } from "react";
@@ -124,10 +128,14 @@ export function StructuredField({
   const [hintOpen, setHintOpen] = useState(false);
   const [draftInput, setDraftInput] = useState("");
   const [draftPath, setDraftPath] = useState("");
+  const [clusterDlgOpen, setClusterDlgOpen] = useState(false);
+  const [editingClusterIdx, setEditingClusterIdx] = useState<number | null>(null);
+  const [gcloudPaste, setGcloudPaste] = useState("");
   const [clusterName, setClusterName] = useState("");
   const [clusterProject, setClusterProject] = useState("");
   const [clusterLocation, setClusterLocation] = useState("");
   const [clusterId, setClusterId] = useState("");
+  const [clusterDlgErr, setClusterDlgErr] = useState<string | null>(null);
   const [localErr, setLocalErr] = useState<string | null>(null);
   const [pickIndex, setPickIndex] = useState(0);
   const [browserMode, setBrowserMode] = useState<"default" | "custom">(() => (value.trim() ? "custom" : "default"));
@@ -481,140 +489,309 @@ export function StructuredField({
     );
   }
 
-  // 6. Kubernetes clusters -> 4-field structured builder (no need to memorize nome=progetto/location/cluster!)
+  // 6. Kubernetes clusters -> 4-column table + Add/Edit Radix Dialog with gcloud command paste parser
   if (field.kind === "clusters") {
-    const addCluster = () => {
+    const parseClusterLine = (line: string) => {
+      const m = line.match(/^([^=]+)=([^/]+)\/([^/]+)\/(.+)$/);
+      if (!m) return null;
+      return { name: m[1]!, project: m[2]!, location: m[3]!, cluster: m[4]! };
+    };
+
+    const openClusterModal = (idx: number | null) => {
+      setEditingClusterIdx(idx);
+      setGcloudPaste("");
+      setClusterDlgErr(null);
+      if (idx !== null) {
+        const parsed = parseClusterLine(items[idx] ?? "");
+        setClusterName(parsed?.name ?? "");
+        setClusterProject(parsed?.project ?? "");
+        setClusterLocation(parsed?.location ?? "");
+        setClusterId(parsed?.cluster ?? "");
+      } else {
+        setClusterName("");
+        setClusterProject("");
+        setClusterLocation("");
+        setClusterId("");
+      }
+      setClusterDlgOpen(true);
+    };
+
+    const applyGcloudCommand = (cmd: string) => {
+      setGcloudPaste(cmd);
+      setClusterDlgErr(null);
+      const clMatch = cmd.match(/get-credentials\s+([a-z0-9][a-z0-9-]*)/i);
+      const locMatch = cmd.match(/--(?:region|zone|location)(?:=|\s+)([a-z0-9][a-z0-9-]*)/i);
+      const prjMatch = cmd.match(/--project(?:=|\s+)([a-z0-9][a-z0-9-]*)/i);
+      if (clMatch?.[1]) setClusterId(clMatch[1].toLowerCase());
+      if (locMatch?.[1]) setClusterLocation(locMatch[1].toLowerCase());
+      if (prjMatch?.[1]) setClusterProject(prjMatch[1].toLowerCase());
+      if (!clusterName && clMatch?.[1]) {
+        if (/evo|coll/i.test(clMatch[1])) setClusterName("collaudo");
+        else if (/prod|green/i.test(clMatch[1])) setClusterName("produzione");
+      }
+    };
+
+    const saveClusterModal = () => {
       const n = clusterName.trim().toLowerCase();
       const prj = clusterProject.trim().toLowerCase();
       const loc = clusterLocation.trim().toLowerCase();
       const cl = clusterId.trim().toLowerCase();
       if (!n || !prj || !loc || !cl) {
-        setLocalErr("Compila tutti e 4 i campi: nome, progetto, location e cluster.");
+        setClusterDlgErr("Compila tutti e 4 i campi: nome breve, progetto GCP, location e cluster GKE.");
         return;
       }
       for (const [label, val] of [
-        ["Nome", n],
-        ["Progetto", prj],
+        ["Nome breve", n],
+        ["Progetto GCP", prj],
         ["Location", loc],
-        ["Cluster", cl],
+        ["Cluster GKE", cl],
       ] as const) {
         if (!CLUSTER_PART_RE.test(val)) {
-          setLocalErr(`${label} "${val}": usa solo lettere minuscole, cifre e trattini.`);
+          setClusterDlgErr(`${label} "${val}": usa solo lettere minuscole, cifre e trattini.`);
           return;
         }
       }
       const encoded = `${n}=${prj}/${loc}/${cl}`;
-      const next = Array.from(new Set([...items, encoded]));
+      const next = [...items];
+      if (editingClusterIdx !== null) {
+        next[editingClusterIdx] = encoded;
+      } else {
+        if (!next.includes(encoded)) next.push(encoded);
+      }
       onChange(next.join("\n"));
-      setClusterName("");
-      setClusterProject("");
-      setClusterLocation("");
-      setClusterId("");
-      setLocalErr(null);
+      setClusterDlgOpen(false);
     };
 
     return (
       <div className={styles.field}>
         {renderHeader()}
-        <div className={`${styles.structuredBox} ${localErr || error ? styles.structuredBoxInvalid : ""}`}>
+
+        <div className={`${styles.clusterTableWrap} ${error ? styles.structuredBoxInvalid : ""}`}>
           {items.length > 0 ? (
-            <div className={styles.itemList}>
-              {items.map((line, idx) => {
-                const match = line.match(/^([^=]+)=([^/]+)\/([^/]+)\/(.+)$/);
-                const invalid = !CLUSTER_FULL_RE.test(line);
-                return (
-                  <div key={`${line}-${idx}`} className={`${styles.itemRow} ${invalid ? styles.itemRowInvalid : ""}`}>
-                    <Server size={14} className={styles.itemIcon} aria-hidden="true" />
-                    <div className={styles.itemMain}>
-                      {match ? (
-                        <>
-                          <span className={styles.ctxBadge}>tim-desk-{match[1]}</span>
-                          <span className={styles.clusterMeta}>
-                            {match[2]} / {match[3]} / <strong>{match[4]}</strong>
-                          </span>
-                        </>
-                      ) : (
-                        <span className={styles.monoText}>{line}</span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      className={styles.chipRemove}
-                      aria-label={`Rimuovi cluster ${line}`}
-                      onClick={() => removeIndex(idx)}
-                    >
-                      <X size={13} aria-hidden="true" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+            <table className={styles.clusterTable}>
+              <thead>
+                <tr>
+                  <th scope="col">Contesto kube</th>
+                  <th scope="col">Progetto GCP</th>
+                  <th scope="col">Location</th>
+                  <th scope="col">Cluster GKE</th>
+                  <th scope="col" style={{ textAlign: "right" }}>
+                    Azioni
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((line, idx) => {
+                  const parsed = parseClusterLine(line);
+                  const invalid = !CLUSTER_FULL_RE.test(line);
+                  return (
+                    <tr key={`${line}-${idx}`}>
+                      <td>
+                        {parsed ? (
+                          <span className={styles.ctxBadge}>tim-desk-{parsed.name}</span>
+                        ) : (
+                          <span className={`${styles.monoText} ${invalid ? styles.badColor : ""}`}>{line}</span>
+                        )}
+                      </td>
+                      <td className={styles.monoText}>{parsed?.project ?? "—"}</td>
+                      <td className={styles.monoText}>{parsed?.location ?? "—"}</td>
+                      <td>
+                        <strong className={styles.monoText}>{parsed?.cluster ?? "—"}</strong>
+                      </td>
+                      <td>
+                        <div className={styles.clusterRowActions}>
+                          <button
+                            type="button"
+                            className="btn icon"
+                            style={{ width: 30, height: 30 }}
+                            aria-label={`Modifica cluster ${parsed?.name ?? line}`}
+                            title="Modifica cluster"
+                            onClick={() => openClusterModal(idx)}
+                          >
+                            <Pencil size={14} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn icon"
+                            style={{ width: 30, height: 30 }}
+                            aria-label={`Rimuovi cluster ${parsed?.name ?? line}`}
+                            title="Rimuovi cluster"
+                            onClick={() => removeIndex(idx)}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           ) : (
-            <div className={styles.emptyHint}>Nessun cluster Kubernetes configurato.</div>
+            <div className={styles.emptyHint} style={{ padding: "16px 14px" }}>
+              Nessun cluster Kubernetes configurato. Aggiungine uno per generare il contesto <code>tim-desk-&lt;nome&gt;</code>.
+            </div>
           )}
 
-          <div className={styles.clusterBuilder}>
-            <input
-              id={inputId}
-              type="text"
-              className={styles.miniInput}
-              placeholder="Nome (es. collaudo)"
-              aria-label="Nome breve contesto"
-              value={clusterName}
-              spellCheck={false}
-              onChange={(e) => {
-                setClusterName(e.target.value);
-                setLocalErr(null);
-              }}
-            />
-            <input
-              type="text"
-              className={styles.miniInput}
-              placeholder="Progetto GCP"
-              aria-label="Progetto GCP"
-              value={clusterProject}
-              spellCheck={false}
-              onChange={(e) => {
-                setClusterProject(e.target.value);
-                setLocalErr(null);
-              }}
-            />
-            <input
-              type="text"
-              className={styles.miniInput}
-              placeholder="Location (es. europe-west4)"
-              aria-label="Location del cluster"
-              value={clusterLocation}
-              spellCheck={false}
-              onChange={(e) => {
-                setClusterLocation(e.target.value);
-                setLocalErr(null);
-              }}
-            />
-            <input
-              type="text"
-              className={styles.miniInput}
-              placeholder="Nome cluster GKE"
-              aria-label="Nome cluster GKE"
-              value={clusterId}
-              spellCheck={false}
-              onChange={(e) => {
-                setClusterId(e.target.value);
-                setLocalErr(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addCluster();
-                }
-              }}
-            />
-            <button type="button" className={`btn ${styles.addBtn}`} onClick={addCluster}>
+          <div className={styles.clusterFoot}>
+            <span className={styles.emptyHint}>
+              Dopo il salvataggio, applica i contesti da <strong>Client sull&apos;host → Contesti kube</strong>.
+            </span>
+            <button
+              type="button"
+              className={`btn primary ${styles.addBtn}`}
+              onClick={() => openClusterModal(null)}
+            >
               <Plus size={13} aria-hidden="true" />
-              <span>Aggiungi</span>
+              <span>Aggiungi cluster</span>
             </button>
           </div>
         </div>
+
+        <Dialog.Root open={clusterDlgOpen} onOpenChange={setClusterDlgOpen}>
+          <Dialog.Portal>
+            <Dialog.Overlay className={styles.clusterDlgOverlay} />
+            <Dialog.Content className={styles.clusterDlg} aria-describedby="gke-dlg-desc">
+              <div className={styles.clusterDlgHead}>
+                <Dialog.Title className={styles.clusterDlgTitle}>
+                  <Server size={17} aria-hidden="true" />
+                  <span>{editingClusterIdx !== null ? "Modifica cluster GKE" : "Aggiungi cluster GKE"}</span>
+                </Dialog.Title>
+                <Dialog.Close asChild>
+                  <button type="button" className="btn icon" aria-label="Chiudi">
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </Dialog.Close>
+              </div>
+
+              <div className={styles.clusterDlgBody}>
+                <p id="gke-dlg-desc" className={styles.emptyHint} style={{ margin: 0, padding: 0 }}>
+                  Il Desk crea un contesto kube dedicato (<code>tim-desk-&lt;nome&gt;</code>) con inoltro TCP e token gcloud.
+                </p>
+
+                <div className={styles.gcloudPasteBox}>
+                  <label htmlFor="gke-paste-cmd" className={styles.gcloudPasteLabel}>
+                    <Terminal size={13} aria-hidden="true" />
+                    <span>Compilazione rapida da comando gcloud (opzionale)</span>
+                  </label>
+                  <input
+                    id="gke-paste-cmd"
+                    type="text"
+                    className={styles.miniInput}
+                    placeholder="Incolla: gcloud container clusters get-credentials gke-wf-evo --region europe-west4 --project tim-wf-evo"
+                    value={gcloudPaste}
+                    spellCheck={false}
+                    onChange={(e) => applyGcloudCommand(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.clusterGrid2}>
+                  <div className={styles.field}>
+                    <label htmlFor="gke-name" className={styles.labelRow}>
+                      Nome breve
+                    </label>
+                    <input
+                      id="gke-name"
+                      type="text"
+                      className={`${styles.input} ${styles.inputMono}`}
+                      placeholder="collaudo"
+                      value={clusterName}
+                      spellCheck={false}
+                      onChange={(e) => {
+                        setClusterName(e.target.value);
+                        setClusterDlgErr(null);
+                      }}
+                    />
+                  </div>
+
+                  <div className={styles.field}>
+                    <label htmlFor="gke-project" className={styles.labelRow}>
+                      Progetto GCP
+                    </label>
+                    <input
+                      id="gke-project"
+                      type="text"
+                      className={`${styles.input} ${styles.inputMono}`}
+                      placeholder="tim-wf-evo"
+                      value={clusterProject}
+                      spellCheck={false}
+                      onChange={(e) => {
+                        setClusterProject(e.target.value);
+                        setClusterDlgErr(null);
+                      }}
+                    />
+                  </div>
+
+                  <div className={styles.field}>
+                    <label htmlFor="gke-location" className={styles.labelRow}>
+                      Location (region o zone)
+                    </label>
+                    <input
+                      id="gke-location"
+                      type="text"
+                      className={`${styles.input} ${styles.inputMono}`}
+                      placeholder="europe-west4"
+                      value={clusterLocation}
+                      spellCheck={false}
+                      onChange={(e) => {
+                        setClusterLocation(e.target.value);
+                        setClusterDlgErr(null);
+                      }}
+                    />
+                  </div>
+
+                  <div className={styles.field}>
+                    <label htmlFor="gke-cluster" className={styles.labelRow}>
+                      Nome cluster GKE
+                    </label>
+                    <input
+                      id="gke-cluster"
+                      type="text"
+                      className={`${styles.input} ${styles.inputMono}`}
+                      placeholder="gke-wf-evo"
+                      value={clusterId}
+                      spellCheck={false}
+                      onChange={(e) => {
+                        setClusterId(e.target.value);
+                        setClusterDlgErr(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") saveClusterModal();
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {clusterDlgErr ? (
+                  <div className={styles.errorMsg} role="alert">
+                    <AlertCircle size={14} aria-hidden="true" />
+                    <span>{clusterDlgErr}</span>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className={styles.clusterDlgFoot}>
+                <div className={styles.previewPill}>
+                  <span>Contesto:</span>
+                  <span className={styles.ctxBadge}>
+                    tim-desk-{clusterName.trim().toLowerCase() || "<nome>"}
+                  </span>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <Dialog.Close asChild>
+                    <button type="button" className="btn quiet">
+                      Annulla
+                    </button>
+                  </Dialog.Close>
+                  <button type="button" className="btn primary" onClick={saveClusterModal}>
+                    {editingClusterIdx !== null ? "Salva cluster" : "Aggiungi cluster"}
+                  </button>
+                </div>
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+
         {renderHintAndError()}
       </div>
     );
