@@ -34,8 +34,8 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 
 import { useDesk } from "../../web/src/state/DeskContext";
 import { FIELDS, GROUP_DESCRIPTIONS, GROUP_LABELS } from "./data";
-import { FieldControl } from "./FieldControl";
-import { AddSecretDialog, PostmanImportDialog, SharedImportDialog } from "./SharedDialogs";
+import { SharedImportDialog, AddSecretDialog, PostmanImportDialog } from "./SharedDialogs";
+import { StructuredField } from "./StructuredField";
 import type { ConfigGroup, DeskSecretItem, SecretSlot } from "./types";
 import { slotKey, type ConfigPrototypeState } from "./useConfigPrototypeState";
 import styles from "./VariantB.module.css";
@@ -403,7 +403,7 @@ export function VariantB({ state }: VariantBProps) {
         <div className={styles.twoColFields}>
           {fields.map((f) => (
             <div key={f.path} className={f.kind !== "text" && f.kind !== "language" ? styles.fullWidth : ""}>
-              <FieldControl
+              <StructuredField
                 field={f}
                 value={state.draft[f.path] ?? ""}
                 dirty={(state.draft[f.path] ?? "") !== (state.savedValues[f.path] ?? "")}
@@ -680,7 +680,7 @@ export function VariantB({ state }: VariantBProps) {
                             {f.part === "shared" ? "Configurazione condivisa" : "Configurazione personale"} ›{" "}
                             {GROUP_LABELS[f.group]}
                           </div>
-                          <FieldControl
+                          <StructuredField
                             field={f}
                             value={state.draft[f.path] ?? ""}
                             dirty={(state.draft[f.path] ?? "") !== (state.savedValues[f.path] ?? "")}
