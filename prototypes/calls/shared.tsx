@@ -394,10 +394,13 @@ export function CollectionTree({
   );
 }
 
+export type VarTone = "file" | "current" | "empty" | "path";
+
 export interface ResolvedVarInfo {
   name: string;
   kind: "env" | "path";
   found: boolean;
+  tone: VarTone;
   value: string;
   editableValue: string;
   editable: boolean;
@@ -428,26 +431,31 @@ export function buildVarLookup(
       const hasCurrent = v.current !== null && v.current !== "";
       const hasInitial = v.initial !== null && v.initial !== "";
       let value = "(vuota)";
-      let sourceLabel = "Valore iniziale (file)";
+      let sourceLabel = "Vuota";
+      let tone: VarTone = "empty";
       let editableValue = "";
       let editable = true;
       if (v.deskSecret) {
         value = revealed ? `dal segreto ${v.deskSecret}` : `*** (segreto ${v.deskSecret})`;
         sourceLabel = "Segreto del Desk";
+        tone = "file";
         editable = false;
       } else if (hasCurrent) {
         value = v.secret && !revealed ? "*** (valore corrente segreto)" : v.current!;
         editableValue = v.secret && !revealed ? "" : v.current!;
         sourceLabel = "Valore corrente (Desk)";
+        tone = "current";
       } else if (hasInitial) {
         value = v.secret && !revealed ? "*** (valore file segreto)" : v.initial!;
         editableValue = v.secret && !revealed ? "" : v.initial!;
         sourceLabel = "Valore iniziale (file)";
+        tone = "file";
       }
       envVars.set(v.key, {
         name: v.key,
         kind: "env",
         found: true,
+        tone,
         value,
         editableValue,
         editable,
@@ -459,14 +467,16 @@ export function buildVarLookup(
   const pathVars = new Map<string, ResolvedVarInfo>();
   if (call) {
     for (const pv of call.path_variables) {
+      const hasVal = pv.value.trim() !== "";
       pathVars.set(pv.key, {
         name: pv.key,
         kind: "path",
         found: true,
-        value: pv.value || "(vuota)",
+        tone: hasVal ? "path" : "empty",
+        value: hasVal ? pv.value : "(vuota)",
         editableValue: pv.value,
         editable: true,
-        sourceLabel: "Variabile di percorso",
+        sourceLabel: hasVal ? "Variabile di percorso" : "Percorso vuoto",
       });
     }
   }
@@ -481,6 +491,19 @@ export function buildVarLookup(
 
 const EMPTY_VAR_LOOKUP: VarLookup = { envVars: new Map(), pathVars: new Map(), hasActiveEnv: false };
 
+function toneTokenClass(tone: VarTone): string {
+  switch (tone) {
+    case "file":
+      return styles.urlVarFile;
+    case "current":
+      return styles.urlVarEnv;
+    case "path":
+      return styles.urlVarPath;
+    case "empty":
+      return styles.urlVarMissing;
+  }
+}
+
 function renderVarTokens(text: string, lookup: VarLookup, includePathVars: boolean): ReactNode[] {
   const tokenRe = includePathVars
     ? /(\{\{[^{}]+\}\}|(?<=\/):[A-Za-z0-9_.-]+(?=\/|\?|$))/g
@@ -494,25 +517,28 @@ function renderVarTokens(text: string, lookup: VarLookup, includePathVars: boole
     const tok = m[0];
     if (tok.startsWith("{{")) {
       const varName = tok.slice(2, -2);
-      const defined = lookup.envVars.has(varName);
+      const info = lookup.envVars.get(varName);
+      const tone: VarTone = info ? info.tone : "empty";
       out.push(
         <span
           key={idx++}
           data-var-kind="env"
           data-var-name={varName}
-          className={defined ? styles.urlVarEnv : styles.urlVarMissing}
+          className={toneTokenClass(tone)}
         >
           {tok}
         </span>,
       );
     } else {
       const varName = tok.slice(1);
+      const info = lookup.pathVars.get(varName);
+      const tone: VarTone = info ? info.tone : "empty";
       out.push(
         <span
           key={idx++}
           data-var-kind="path"
           data-var-name={varName}
-          className={styles.urlVarPath}
+          className={toneTokenClass(tone)}
         >
           {tok}
         </span>,
@@ -723,6 +749,7 @@ function useVarHoverDetector(backdropRef: React.RefObject<HTMLDivElement | null>
                 name,
                 kind: "path",
                 found: false,
+                tone: "empty",
                 value: "(vuota)",
                 editableValue: "",
                 editable: true,
@@ -732,6 +759,7 @@ function useVarHoverDetector(backdropRef: React.RefObject<HTMLDivElement | null>
                 name,
                 kind: "env",
                 found: false,
+                tone: "empty",
                 value: "Non definita nell'ambiente selezionato",
                 editableValue: "",
                 editable: lookup.hasActiveEnv,
@@ -2405,28 +2433,50 @@ export function CompactCurrentValuesPane({
 
       {rowsToShow.map(({ key, row: v }) => {
         const hide = !ctrl.varsRevealed && Boolean(v?.secret);
-        const shownCurrent = v && v.current !== null ? (hide && v.current ? "***" : v.current) : null;
-        const shownInit = v && v.initial ? (hide ? "***" : v.initial) : null;
+        const hasCurrent = v !== null && v.current !== null && v.current !== "";
+        const hasInitial = v !== null && v.initial !== null && v.initial !== "";
+        const shownCurrent = hasCurrent ? (hide ? "***" : v!.current) : null;
+        const shownInit = hasInitial ? (hide ? "***" : v!.initial) : null;
         const isEditing = editingKey === key;
         const missing = v === null;
+        const tone: VarTone = v?.deskSecret
+          ? "file"
+          : hasCurrent
+            ? "current"
+            : hasInitial
+              ? "file"
+              : "empty";
+        const originCls =
+          tone === "file"
+            ? styles.varOriginFile
+            : tone === "current"
+              ? styles.varOriginCurrent
+              : styles.varOriginEmpty;
+        const originText = v?.deskSecret
+          ? "segreto"
+          : missing
+            ? "non definita"
+            : hasCurrent
+              ? "corrente"
+              : hasInitial
+                ? "file"
+                : "vuota";
         return (
           <div key={key} className={styles.compactVarRow}>
             <div className={styles.compactVarTop}>
               <code
-                className="mono"
-                style={{ fontSize: 12, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                className={`${styles.varTokenChip} ${toneTokenClass(tone)}`}
                 title={key}
               >
                 {`{{${key}}}`}
               </code>
-              {v?.deskSecret ? (
-                <span className={styles.secretBadge} style={{ marginTop: 0, flexShrink: 0 }} title={`dal segreto ${v.deskSecret}`}>
-                  <Lock size={10} aria-hidden="true" />
-                  segreto
-                </span>
-              ) : missing ? (
-                <span className={`${styles.varPopoverSource} ${styles.varPopoverSourceBad}`}>non definita</span>
-              ) : null}
+              <span
+                className={`${styles.varOriginBadge} ${originCls}`}
+                title={v?.deskSecret ? `dal segreto ${v.deskSecret}` : undefined}
+              >
+                {v?.deskSecret ? <Lock size={10} aria-hidden="true" /> : null}
+                {originText}
+              </span>
               <span className={styles.grow} />
               {!isEditing && !v?.deskSecret ? (
                 <button
@@ -2510,12 +2560,17 @@ export function CompactCurrentValuesPane({
           </div>
           {pathVars.map((pv) => {
             const isEditing = editingPathKey === pv.key;
+            const hasVal = pv.value.trim() !== "";
+            const tone: VarTone = hasVal ? "path" : "empty";
             return (
               <div key={pv.key} className={styles.compactVarRow}>
                 <div className={styles.compactVarTop}>
-                  <code className="mono" style={{ fontSize: 12, fontWeight: 700, color: "var(--accent-text)" }}>
+                  <code className={`${styles.varTokenChip} ${toneTokenClass(tone)}`}>
                     :{pv.key}
                   </code>
+                  <span className={`${styles.varOriginBadge} ${hasVal ? styles.varOriginPath : styles.varOriginEmpty}`}>
+                    {hasVal ? "percorso" : "vuota"}
+                  </span>
                   <span className={styles.grow} />
                   {!isEditing ? (
                     <button

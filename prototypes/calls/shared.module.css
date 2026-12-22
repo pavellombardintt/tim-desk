@@ -1426,6 +1426,14 @@
   color: #ffc2c6;
 }
 
+.urlVarFile {
+  background: #dff4e8;
+  color: #075b2d;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px #9bd9b7;
+  font-weight: 600;
+}
+
 .urlVarEnv {
   background: #fde6bd;
   color: #7c3800;
@@ -1450,6 +1458,12 @@
   font-weight: 600;
 }
 
+:global(:root[data-theme="dark"]) .urlVarFile {
+  background: #173425;
+  color: #7ee2a8;
+  box-shadow: 0 0 0 1px #285d41;
+}
+
 :global(:root[data-theme="dark"]) .urlVarEnv {
   background: #463216;
   color: #ffcf7d;
@@ -1466,6 +1480,67 @@
   background: #1f2d56;
   color: #a8c4ff;
   box-shadow: 0 0 0 1px #395194;
+}
+
+/* Coloured variable token chips inside right-panel Valori */
+.varTokenChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.varOriginBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.varOriginFile {
+  background: #dff4e8;
+  color: #075b2d;
+}
+.varOriginCurrent {
+  background: #fde6bd;
+  color: #7c3800;
+}
+.varOriginEmpty {
+  background: #fde4e5;
+  color: #9e0f16;
+}
+.varOriginPath {
+  background: #e1e8ff;
+  color: #1b3b9c;
+}
+
+:global(:root[data-theme="dark"]) .varOriginFile {
+  background: #173425;
+  color: #7ee2a8;
+}
+:global(:root[data-theme="dark"]) .varOriginCurrent {
+  background: #463216;
+  color: #ffcf7d;
+}
+:global(:root[data-theme="dark"]) .varOriginEmpty {
+  background: #4b1d22;
+  color: #ff9fa4;
+}
+:global(:root[data-theme="dark"]) .varOriginPath {
+  background: #1f2d56;
+  color: #a8c4ff;
 }
 
 .conflictChip {

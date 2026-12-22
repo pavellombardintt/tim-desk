@@ -44,12 +44,23 @@ type SubView = "editor" | "history" | "vars" | "sequences";
 type DockTab = "history" | "vars";
 
 const TREE_MIN = 200;
-const TREE_MAX = 480;
-const TREE_DEFAULT = 256;
-
+const TREE_MAX = 560;
 const PANE_MIN = 310;
-const PANE_MAX = 600;
-const PANE_DEFAULT = 360;
+const PANE_MAX = 760;
+
+function defaultTreeWidth(): number {
+  if (typeof window === "undefined") return 290;
+  if (window.innerWidth >= 2200) return 360;
+  if (window.innerWidth >= 1600) return 290;
+  return 252;
+}
+
+function defaultPaneWidth(): number {
+  if (typeof window === "undefined") return 390;
+  if (window.innerWidth >= 2200) return 480;
+  if (window.innerWidth >= 1600) return 390;
+  return 350;
+}
 
 export function VariantE({
   ctrl,
@@ -63,11 +74,11 @@ export function VariantE({
     typeof window !== "undefined" ? window.innerWidth >= 1320 : true,
   );
   const [dockTab, setDockTab] = useState<DockTab>("vars");
-  const [treeWidth, setTreeWidth] = useState(TREE_DEFAULT);
+  const [treeWidth, setTreeWidth] = useState(defaultTreeWidth);
   const [draggingTree, setDraggingTree] = useState(false);
   const treeRef = useRef<HTMLElement | null>(null);
 
-  const [paneWidth, setPaneWidth] = useState(PANE_DEFAULT);
+  const [paneWidth, setPaneWidth] = useState(defaultPaneWidth);
   const [dragging, setDragging] = useState(false);
 
   // Open tabs bar scroll state (wheel scroll + non-shifting left/right arrows)
@@ -335,7 +346,7 @@ export function VariantE({
               aria-valuemax={TREE_MAX}
               aria-valuenow={treeWidth}
               onPointerDown={startTreeResize}
-              onDoubleClick={() => setTreeWidth(TREE_DEFAULT)}
+              onDoubleClick={() => setTreeWidth(defaultTreeWidth())}
               onKeyDown={onTreeResizeKey}
             />
           </aside>
@@ -516,7 +527,7 @@ export function VariantE({
                 aria-valuemax={PANE_MAX}
                 aria-valuenow={paneWidth}
                 onPointerDown={startResize}
-                onDoubleClick={() => setPaneWidth(PANE_DEFAULT)}
+                onDoubleClick={() => setPaneWidth(defaultPaneWidth())}
                 onKeyDown={onResizeKey}
               />
               <div className={styles.sidePanelInner} style={{ width: paneWidth }}>
