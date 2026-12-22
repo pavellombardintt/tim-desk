@@ -19,7 +19,13 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  useEffect,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 
 import { CATALOG, formatMessage, t, type MessageCode } from "../../web/src/i18n";
 import {
@@ -38,6 +44,15 @@ import styles from "./VariantD.module.css";
 type MainTab = "pending" | "closed";
 type DetailTab = "summary" | "body" | "headers" | "http";
 type ClosedFilter = "all" | "confirmed" | "blocked";
+
+const PANEL_MIN_W = 400;
+const PANEL_DEFAULT_W = 510;
+const PANEL_MAX_CAP = 920;
+
+function maxPanelWidth(): number {
+  if (typeof window === "undefined") return PANEL_MAX_CAP;
+  return Math.max(PANEL_MIN_W, Math.min(PANEL_MAX_CAP, window.innerWidth - 120));
+}
 
 function formatRule(rule: string | undefined): string {
   if (!rule) return "";
@@ -212,6 +227,42 @@ export function VariantD({
 }: ConfirmationsVariantProps) {
   const [tab, setTab] = useState<MainTab>(pending.length > 0 ? "pending" : "closed");
   const [filter, setFilter] = useState<ClosedFilter>("all");
+  const [width, setWidth] = useState(PANEL_DEFAULT_W);
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    if (!dragging) return;
+    const onMove = (ev: globalThis.PointerEvent) => {
+      const next = Math.round(window.innerWidth - ev.clientX);
+      setWidth(Math.max(PANEL_MIN_W, Math.min(maxPanelWidth(), next)));
+    };
+    const onUp = () => {
+      setDragging(false);
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [dragging]);
+
+  const startDrag = (ev: PointerEvent<HTMLDivElement>) => {
+    ev.preventDefault();
+    setDragging(true);
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+  };
+
+  const onKeyResize = (ev: KeyboardEvent<HTMLDivElement>) => {
+    const step = ({ ArrowLeft: 24, ArrowRight: -24 } as Record<string, number>)[ev.key];
+    if (!step) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    setWidth((w) => Math.max(PANEL_MIN_W, Math.min(maxPanelWidth(), w + step)));
+  };
 
   useEffect(() => {
     if (focusId !== null) {
@@ -237,6 +288,7 @@ export function VariantD({
         ) : null}
         <Dialog.Content
           className={styles.sheet}
+          style={{ "--panel-w": `${width}px` } as CSSProperties}
           data-testid="confirmations-panel"
           onInteractOutside={(e) => {
             const target = e.target as HTMLElement | null;
@@ -245,6 +297,20 @@ export function VariantD({
             }
           }}
         >
+          <div
+            className={`${styles.resize} ${dragging ? styles.dragging : ""}`}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Larghezza del pannello conferme (trascina, doppio clic per ripristinare, o ← →)"
+            aria-valuemin={PANEL_MIN_W}
+            aria-valuemax={maxPanelWidth()}
+            aria-valuenow={width}
+            tabIndex={0}
+            title="Trascina per allargare o stringere (doppio clic per ripristinare)"
+            onPointerDown={startDrag}
+            onDoubleClick={() => setWidth(PANEL_DEFAULT_W)}
+            onKeyDown={onKeyResize}
+          />
           <div className={styles.head}>
             <ShieldCheck size={18} className={styles.headIcon} aria-hidden="true" />
             <div className={styles.headTitleWrap}>

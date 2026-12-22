@@ -51,6 +51,7 @@ export function PrototypeSwitcher({
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
+          target.getAttribute("role") === "separator" ||
           target.isContentEditable)
       ) {
         return;

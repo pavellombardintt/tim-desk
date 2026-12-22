@@ -9,7 +9,7 @@
   position: fixed;
   inset: 0 0 0 auto;
   z-index: 41;
-  width: min(510px, 100vw);
+  width: min(var(--panel-w, 510px), 100vw);
   height: 100vh;
   display: flex;
   flex-direction: column;
@@ -17,6 +17,58 @@
   color: var(--text);
   border-left: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
+}
+
+.resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  z-index: 5;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.resize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  transition: background 0.15s;
+}
+
+.resize::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 4px;
+  height: 36px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: var(--border-strong);
+  opacity: 0.65;
+  transition: background 0.15s, opacity 0.15s;
+}
+
+.resize:hover::after,
+.dragging::after,
+.resize:focus-visible::after {
+  background: var(--accent-text);
+}
+
+.resize:hover::before,
+.dragging::before,
+.resize:focus-visible::before {
+  background: var(--accent-text);
+  opacity: 1;
+}
+
+.resize:focus-visible {
+  outline: none;
 }
 
 .head {
