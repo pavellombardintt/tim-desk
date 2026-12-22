@@ -56,7 +56,7 @@ export function ProgramLog({ lines, open, onOpenChange, onClear, mode }: Program
         aria-expanded="false"
       >
         <Terminal size={16} aria-hidden="true" />
-        <span className={styles.sideRailTitle}>Log dei programmi</span>
+        <span className={styles.sideRailTitle}>Log</span>
         <span className={styles.countChip}>{lines.length}</span>
         {issueCount > 0 ? (
           <span className={styles.issueChip}>
@@ -72,13 +72,13 @@ export function ProgramLog({ lines, open, onOpenChange, onClear, mode }: Program
   return (
     <section
       className={`${styles.box} ${styles[mode]}`}
-      aria-label="Log dei programmi"
+      aria-label="Log"
     >
       <div className={styles.header}>
         {mode === "sidepanel" ? (
           <div className={styles.titleRow}>
             <Terminal size={16} aria-hidden="true" />
-            <h2 className={styles.title}>Log dei programmi</h2>
+            <h2 className={styles.title}>Log</h2>
             <span className={styles.meta}>strongSwan · openconnect · gcloud</span>
             <span className={styles.countChip}>{lines.length} righe</span>
             {issueCount > 0 ? (
@@ -91,7 +91,7 @@ export function ProgramLog({ lines, open, onOpenChange, onClear, mode }: Program
             <button
               type="button"
               className="btn icon"
-              aria-label="Chiudi Log dei programmi"
+              aria-label="Chiudi Log"
               onClick={() => onOpenChange(false)}
             >
               <X size={16} aria-hidden="true" />
@@ -106,7 +106,7 @@ export function ProgramLog({ lines, open, onOpenChange, onClear, mode }: Program
           >
             {open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
             <Terminal size={15} aria-hidden="true" />
-            <span className={styles.title}>Log dei programmi</span>
+            <span className={styles.title}>Log</span>
             <span className={styles.meta}>strongSwan · openconnect · gcloud</span>
             <span className={styles.countChip}>{lines.length} righe</span>
             {issueCount > 0 ? (
@@ -130,7 +130,7 @@ export function ProgramLog({ lines, open, onOpenChange, onClear, mode }: Program
                 placeholder="Filtra righe o programma…"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                aria-label="Filtra nel Log dei programmi"
+                aria-label="Filtra nel Log"
               />
             </label>
 

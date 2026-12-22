@@ -44,7 +44,7 @@ export const SCENARIO_LIST: { id: ProtoScenarioId; label: string }[] = [
 export const LEVEL_LABELS: Record<LevelKey, { name: string; shortRole: string; program: string }> = {
   level1: {
     name: "1° livello",
-    shortRole: "Rete TIM base · Kibana · Wonderful",
+    shortRole: "Rete TIM · Kibana · collaudo",
     program: "strongSwan · IKEv1 + XAuth",
   },
   level2: {
@@ -54,7 +54,7 @@ export const LEVEL_LABELS: Record<LevelKey, { name: string; shortRole: string; p
   },
   gcloud: {
     name: "gcloud",
-    shortRole: "Token per kubectl, Lens e Apigee",
+    shortRole: "Token per kubectl, Lens e Google Cloud",
     program: "gcloud auth login",
   },
 };

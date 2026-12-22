@@ -240,7 +240,7 @@ export function VariantE({ controller }: VariantProps) {
                     className={styles.inlineLink}
                     onClick={() => setLogOpen(true)}
                   >
-                    Apri Log dei programmi
+                    Apri Log
                   </button>
                 ) : null}
               </div>
@@ -300,7 +300,7 @@ export function VariantE({ controller }: VariantProps) {
                 : state.levels.level2.dropped && state.levels.gcloud.state === "expired"
                   ? "Il 2° livello ha subito una caduta e gcloud è scaduto: ripartiamo dal 2° livello."
                   : nextUp === "gcloud"
-                    ? "1° e 2° livello sono su. Completa gcloud per usare kubectl, Lens e Apigee."
+                    ? "1° e 2° livello sono su. Completa gcloud per usare kubectl, Lens e Google Cloud."
                     : "Il 1° livello è già su: serve solo la nuova OTP del 2° livello."}
             </p>
           </div>

@@ -231,7 +231,7 @@ export function StepForm({ step, controller, density = "default" }: StepFormProp
 
       <div className={styles.skipRow}>
         <button type="button" className={styles.linkBtn} onClick={skipGcloud} disabled={state.busy}>
-          Salta per ora (kubectl e Apigee non mi servono)
+          Salta per ora (kubectl e Google Cloud non mi servono)
         </button>
       </div>
     </form>
