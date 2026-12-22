@@ -1,0 +1,240 @@
+"""Tests for the new page shell on `/next`: page-key protection, asset serving, and Playwright e2e against Desk fakes."""
+
+import asyncio
+import contextlib
+import json
+import socket
+from pathlib import Path
+
+import httpx
+import pytest
+import uvicorn
+from playwright.async_api import async_playwright, expect
+
+from conftest import FakeClock, FakeLevels, FakeNetwork, FakeRuntime, FakeUpstreams
+from tim_desk.desk import create_desk
+from tim_desk.page_key import read_page_key
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB_DIST = ROOT / "web" / "dist"
+
+
+async def test_next_requires_page_key_and_serves_built_assets(desk):
+    assert (WEB_DIST / "index.html").is_file(), "Run `npm run build` in web/ before running /next tests"
+
+    async with desk.new_browser() as stranger:
+        locked = await stranger.get("/next", headers={"Accept-Language": "en-US,en;q=0.9"})
+    assert locked.status_code == 401
+    assert "This browser does not hold the page key" in locked.text
+
+    async with desk.unlocked_browser() as browser:
+        page = await browser.get("/next")
+        slash = await browser.get("/next/")
+        traversal = await browser.get("/next/../pyproject.toml")
+        missing = await browser.get("/next/assets/does-not-exist.js")
+
+        assert page.status_code == 200
+        assert slash.status_code == 200
+        assert page.headers["cache-control"] == "no-store"
+        assert "/next/assets/" in page.text
+        assert traversal.status_code == 404
+        assert missing.status_code == 404
+
+        assets = list((WEB_DIST / "assets").glob("*.js"))
+        assert assets
+        asset = await browser.get(f"/next/assets/{assets[0].name}")
+        assert asset.status_code == 200
+        assert "immutable" in asset.headers["cache-control"]
+
+
+async def test_next_returns_503_when_build_directory_is_missing(desk, tmp_path, monkeypatch):
+    monkeypatch.setenv("TIM_DESK_NEXT_DIR", str(tmp_path / "missing"))
+    async with desk.unlocked_browser() as browser:
+        r = await browser.get("/next")
+    assert r.status_code == 503
+
+
+@contextlib.asynccontextmanager
+async def _live_desk(tmp_path):
+    """Starts the real Desk page app on an ephemeral loopback port wired to the existing Python fakes."""
+    levels, upstreams, network, clock, runtime = (
+        FakeLevels(),
+        FakeUpstreams(),
+        FakeNetwork(),
+        FakeClock(),
+        FakeRuntime(),
+    )
+    upstreams.add("ordini.prod.example.test", lambda r: httpx.Response(200, json={"ok": True}))
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    config_doc = {
+        "shared": {
+            "level1": {
+                "gateway": "vpn1.example.test",
+                "group": "TIM",
+                "user_domain": "tim.it",
+                "domains": [".example.test"],
+                "networks": [],
+            },
+            "level2": {
+                "server": "vpn2.example.test",
+                "pins": ["pin-sha256:test"],
+                "domains": [],
+                "networks": [],
+            },
+            "environments": {
+                "collaudo": {"hosts": ["api.collaudo.example.test"], "kibana": ""},
+                "produzione": {"hosts": ["ordini.prod.example.test"], "kibana": ""},
+            },
+        },
+        "personal": {"matricola": "u123456", "language": "it"},
+    }
+    (config_dir / "config.json").write_text(json.dumps(config_doc), encoding="utf-8")
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(16)
+    port = sock.getsockname()[1]
+    origin = f"http://127.0.0.1:{port}"
+
+    d = create_desk(
+        levels=levels,
+        upstreams=upstreams,
+        proxied=upstreams.via,
+        network=network,
+        clock=clock,
+        secrets_dir=tmp_path,
+        config_dir=config_dir,
+        runtime=runtime,
+        user_lane_proxy="http://127.0.0.1:1",
+        page_origin=origin,
+        host_folder=Path,
+    )
+
+    server = uvicorn.Server(uvicorn.Config(d.page, log_level="warning", timeout_graceful_shutdown=1))
+    task = asyncio.create_task(server.serve(sockets=[sock]))
+    try:
+        while not server.started:
+            await asyncio.sleep(0.02)
+        yield d, origin, tmp_path
+    finally:
+        d.closing()
+        server.should_exit = True
+        server.force_exit = True
+        await asyncio.wait_for(task, timeout=10)
+        sock.close()
+
+
+async def test_next_shell_e2e_live_status_lights_confirmations_language_and_themes(tmp_path):
+    assert (WEB_DIST / "index.html").is_file(), "Run `npm run build` in web/ before running e2e tests"
+
+    async with _live_desk(tmp_path) as (d, origin, secrets_dir):
+        key = read_page_key(secrets_dir)
+        async with httpx.AsyncClient(base_url=origin, trust_env=False) as client:
+            # Unlock an API client to seed the two VPN network secrets.
+            link = (await client.get("/login/link", headers={"Authorization": f"Bearer {key}"})).json()["url"]
+            await client.get(link.removeprefix(origin))
+            headers = {"Origin": origin}
+            assert (await client.put("/api/secrets/PSK_1_LIVELLO", json={"value": "psk-test"}, headers=headers)).status_code == 200
+            assert (
+                await client.put("/api/secrets/PASSWORD_2_LIVELLO", json={"value": "pw-test"}, headers=headers)
+            ).status_code == 200
+
+            browser_link = (await client.get("/login/link", headers={"Authorization": f"Bearer {key}"})).json()["url"]
+
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch()
+            context = await browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="light")
+            page = await context.new_page()
+
+            # 1. /next is behind the page key before unlocking.
+            resp = await page.goto(f"{origin}/next")
+            assert resp is not None and resp.status == 401
+
+            # 2. Unlock via one-time link, then load /next.
+            await page.goto(browser_link)
+            await page.goto(f"{origin}/next")
+            await expect(page.get_by_test_id("shell")).to_be_visible()
+            await expect(page.locator("html")).to_have_attribute("data-theme", "light")
+            await expect(page.locator("html")).to_have_attribute("lang", "it")
+            await expect(page.get_by_role("heading", name="Stato")).to_be_visible()
+            await expect(page.locator('[data-light="container"]')).to_have_attribute("data-s", "up")
+            await expect(page.locator('[data-light="proxy"]')).to_have_attribute("data-s", "up")
+            await expect(page.locator('[data-light="level1"]')).to_have_attribute("data-s", "down")
+            await expect(page.get_by_role("link", name="Apri nella pagina attuale")).to_have_attribute(
+                "href", "/#/collegamento"
+            )
+
+            # 3. Status lights follow the levels live over SSE.
+            await d.connection.connect()
+            await expect(page.locator('[data-light="level1"]')).to_have_attribute("data-s", "otp")
+            await expect(page.locator('[data-light="level1"]')).to_contain_text("aspetta l'OTP")
+
+            await d.connection.submit({"otp": "123456"})
+            await expect(page.locator('[data-light="level1"]')).to_have_attribute("data-s", "up")
+            await expect(page.locator('[data-light="level2"]')).to_have_attribute("data-s", "otp")
+
+            await d.connection.submit({"otp": "654321"})
+            await expect(page.locator('[data-light="level2"]')).to_have_attribute("data-s", "up")
+            await expect(page.locator('[data-light="gcloud"]')).to_have_attribute("data-s", "code")
+
+            await d.connection.submit({"code": "gcloud-code"})
+            await expect(page.locator('[data-light="gcloud"]')).to_have_attribute("data-s", "up")
+
+            # 4. Transaction under review appears under the Transaction nav entry live.
+            async with httpx.AsyncClient(base_url=origin, trust_env=False) as api_client:
+                tx_link = (await api_client.get("/login/link", headers={"Authorization": f"Bearer {key}"})).json()["url"]
+                await api_client.get(tx_link.removeprefix(origin))
+                r = await api_client.put(
+                    "/api/transaction",
+                    json={"id": "B7E40125993C41D08F2A6E1C", "environment": "collaudo"},
+                    headers={"Origin": origin},
+                )
+                assert r.status_code == 200
+            await expect(page.get_by_test_id("sidebar-tx")).to_contain_text("collaudo")
+
+            # 5. Live confirmation notice + side panel + answering Yes unblocks the agent-lane request.
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=d.agent_lane),
+                base_url="http://127.0.0.1:8480",
+            ) as agent_client:
+                agent_req = asyncio.create_task(
+                    agent_client.post(
+                        "/https://ordini.prod.example.test/v1/orders",
+                        json={"item": "demo"},
+                        headers={"User-Agent": "copilot-test"},
+                    )
+                )
+                await expect(page.get_by_test_id("confirmations-notice")).to_be_visible()
+                await expect(page.get_by_test_id("confirmations-badge")).to_have_text("1")
+
+                await page.get_by_test_id("confirmations-notice").get_by_role("button", name="Apri").click()
+                panel = page.get_by_test_id("confirmations-panel")
+                await expect(panel).to_be_visible()
+                await panel.get_by_role("button", name="Sì").click()
+
+                agent_resp = await asyncio.wait_for(agent_req, timeout=5)
+                assert agent_resp.status_code == 200
+                await expect(page.get_by_test_id("confirmations-notice")).to_have_count(0)
+                await panel.get_by_role("button", name="Chiudi").click()
+
+            # 6. Language switches via the globe menu and persists across reload.
+            await page.get_by_test_id("language-trigger").click()
+            await page.get_by_role("menuitemradio", name="English").click()
+            await expect(page.locator("html")).to_have_attribute("lang", "en")
+            await expect(page.get_by_role("heading", name="Status")).to_be_visible()
+            await expect(page.get_by_role("link", name="Connection")).to_be_visible()
+
+            await page.reload()
+            await expect(page.locator("html")).to_have_attribute("lang", "en")
+            await expect(page.get_by_role("heading", name="Status")).to_be_visible()
+
+            # 7. Theme follows system color scheme and narrow 960 px width collapses sidebar to icons.
+            await page.emulate_media(color_scheme="dark")
+            await expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+
+            await page.set_viewport_size({"width": 960, "height": 800})
+            await expect(page.get_by_role("navigation", name="Sections")).to_have_attribute("data-collapsed", "true")
+
+            await context.close()
+            await browser.close()

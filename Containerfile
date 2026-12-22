@@ -1,3 +1,16 @@
+FROM docker.io/library/node:22-slim AS web
+
+# Zscaler intercepts HTTPS towards the internet when the PC is on the corporate network
+COPY certs/zscaler-root-ca.crt /usr/local/share/ca-certificates/zscaler-root-ca.crt
+ENV NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/zscaler-root-ca.crt
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund && npm cache clean --force
+COPY tim_desk/static/messages.json /src/tim_desk/static/messages.json
+COPY web/index.html web/tsconfig.json web/vite.config.ts ./
+COPY web/src/ ./src/
+RUN npm run build
+
 FROM docker.io/library/debian:trixie-slim
 
 # strongSwan for the 1st level, openconnect for the 2nd, iproute2 for their routing
@@ -40,6 +53,7 @@ COPY container/calls/run.js /opt/desk/calls/
 COPY pyproject.toml /src/
 COPY tim_desk/ /src/tim_desk/
 RUN python3 -m venv /opt/desk && /opt/desk/bin/pip install --no-cache-dir /src && rm -rf /src
+COPY --from=web /src/web/dist /opt/desk/web
 
 EXPOSE 8479 8480 8481
 CMD ["/opt/desk/bin/python", "-m", "tim_desk"]

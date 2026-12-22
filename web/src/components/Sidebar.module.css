@@ -1,0 +1,411 @@
+.side {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 12px 20px;
+  background: var(--side-bg);
+  color: var(--side-fg);
+  border-right: 1px solid var(--side-border);
+  z-index: 6;
+}
+
+.side :focus-visible {
+  outline-color: #ffffff;
+}
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 0 18px 12px;
+}
+
+.brand {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 22px;
+  white-space: nowrap;
+}
+
+.brand b {
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.brand span {
+  font-weight: 300;
+}
+
+.brand::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand-red);
+}
+
+.collapseBtn {
+  --ctl: 32px;
+  color: var(--side-muted);
+}
+
+.collapseBtn:hover {
+  background: rgb(255 255 255 / 0.1);
+  color: var(--side-fg);
+}
+
+.navList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.navLink {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  color: var(--side-muted);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.navLink:hover {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--side-fg);
+}
+
+.navLink[aria-current="page"] {
+  background: var(--side-active-bg);
+  color: var(--side-active-fg);
+  font-weight: 700;
+}
+
+.navLink[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 10px;
+  bottom: 10px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--brand-red);
+}
+
+.hasSub {
+  min-height: 54px;
+}
+
+.icw {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.lbl {
+  flex: 1;
+  min-width: 0;
+}
+
+.sub {
+  display: flex;
+  max-width: 100%;
+  margin-top: 2px;
+  color: var(--side-muted);
+  font: 400 11.5px var(--mono);
+}
+
+.tid {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--tx-c);
+}
+
+.env {
+  flex: none;
+  white-space: pre;
+}
+
+.envCollaudo {
+  --tx-c: var(--tx-collaudo);
+  --tx-dot: var(--tx-collaudo-dot);
+}
+
+.envProduzione {
+  --tx-c: var(--tx-produzione);
+  --tx-dot: var(--tx-produzione-dot);
+}
+
+.dot {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tx-dot);
+  box-shadow: 0 0 0 2px var(--side-bg);
+}
+
+/* Custom flyouts when collapsed (never browser title tooltips) */
+.tip,
+.fly {
+  display: none;
+  position: absolute;
+  z-index: 30;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tip {
+  left: calc(100% + 14px);
+  top: 50%;
+  transform: translateY(-50%);
+  font-weight: 600;
+}
+
+.tip small {
+  display: block;
+  color: var(--muted);
+  font: 400 11.5px var(--mono);
+}
+
+/* Status card ("Stato" / "Status") */
+.sideLights {
+  position: relative;
+  margin-top: auto;
+  padding-top: 16px;
+  border-radius: 12px;
+}
+
+.box {
+  padding: 6px 2px;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--panel-bg);
+  color: var(--panel-fg);
+}
+
+.boxTitle {
+  margin: 4px 10px 4px;
+  color: var(--panel-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lights {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.light {
+  display: grid;
+  grid-template-columns: 16px minmax(64px, auto) minmax(0, 1fr);
+  column-gap: 6px;
+  align-items: center;
+  padding: 5px 10px;
+  font-size: 13px;
+  white-space: normal;
+}
+
+.light[data-s="up"] {
+  --c: var(--panel-ok);
+}
+
+.light[data-s="otp"],
+.light[data-s="code"],
+.light[data-s="psk"],
+.light[data-s="connecting"] {
+  --c: var(--panel-warn);
+}
+
+.light[data-s="expired"] {
+  --c: var(--panel-bad);
+}
+
+.light[data-s="down"] {
+  --c: var(--panel-muted);
+}
+
+.lightIcon {
+  color: var(--c);
+  flex: none;
+}
+
+.lightName {
+  min-width: 74px;
+}
+
+.lightState {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--c);
+  font-weight: 600;
+}
+
+.fly {
+  left: calc(100% + 22px);
+  bottom: 0;
+  width: 320px;
+  padding: 10px 14px;
+  white-space: normal;
+}
+
+.fly h3 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.flyRow {
+  display: grid;
+  grid-template-columns: 18px 82px 1fr;
+  gap: 2px 8px;
+  align-items: center;
+  padding: 5px 0;
+  border-top: 1px solid var(--border);
+}
+
+.flyRow:first-of-type {
+  border-top: 0;
+}
+
+.flyRow[data-s="up"] {
+  --c: var(--ok);
+}
+
+.flyRow[data-s="otp"],
+.flyRow[data-s="code"],
+.flyRow[data-s="psk"],
+.flyRow[data-s="connecting"] {
+  --c: var(--warn);
+}
+
+.flyRow[data-s="expired"] {
+  --c: var(--bad);
+}
+
+.flyRow[data-s="down"] {
+  --c: var(--muted);
+}
+
+.flyState {
+  color: var(--c);
+  font-weight: 600;
+}
+
+.flyDetail {
+  grid-column: 2 / -1;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Resize handle */
+.resize {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  z-index: 6;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.resize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  transition: background 0.15s;
+}
+
+.resize:hover::after,
+.dragging::after,
+.resize:focus-visible::after {
+  background: var(--accent-text);
+}
+
+.resize:focus-visible {
+  outline: none;
+}
+
+/* Collapsed icon-rail state */
+.collapsed .brandRow {
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 0 14px;
+}
+
+.collapsed .brand {
+  flex: none;
+  font-size: 18px;
+}
+
+.collapsed .brand span,
+.collapsed .boxTitle {
+  display: none;
+}
+
+.collapsed .navLink {
+  justify-content: center;
+  padding: 0;
+}
+
+.collapsed .hasSub {
+  min-height: 44px;
+}
+
+.collapsed .lbl,
+.collapsed .lightName,
+.collapsed .lightState {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.collapsed .light {
+  display: flex;
+  justify-content: center;
+  padding: 6px 0;
+}
+
+.collapsed .navLink:hover .tip,
+.collapsed .navLink:focus-visible .tip {
+  display: block;
+}
+
+.collapsed .sideLights:hover .fly,
+.collapsed .sideLights:focus-within .fly {
+  display: block;
+}

@@ -1,0 +1,114 @@
+/* TIM brand design tokens — light and graphite dark themes (WCAG AA). */
+:root {
+  color-scheme: light;
+  --font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, monospace;
+
+  --radius: 10px;
+  --radius-lg: 14px;
+  --btn-r: 999px;
+  --pill-r: 999px;
+  --ctl: 36px;
+  --h1: 28px;
+  --h1w: 700;
+  --fs: 14.5px;
+
+  --bg: #f2f5f9;
+  --surface: #ffffff;
+  --surface-2: #eef3f9;
+  --hover: #e8eef6;
+  --border: #dfe6ef;
+  --border-strong: #c3cfdd;
+  --text: #0b1f3a;
+  --muted: #4a5b70;
+
+  --accent: #004c97;
+  --accent-hover: #003a75;
+  --on-accent: #ffffff;
+  --accent-text: #004c97;
+  --accent-soft: #e1ecf8;
+
+  --ok: #0a7d3e;
+  --warn: #a24a00;
+  --bad: #c4141c;
+  --bad-solid: #c4141c;
+  --warn-bg: #fff6ec;
+  --warn-border: #f3c999;
+  --focus: #004c97;
+
+  --shadow: 0 1px 3px rgb(0 40 90 / 0.08);
+  --shadow-lg: 0 20px 50px rgb(0 30 70 / 0.25);
+  --code-bg: #0b1f3a;
+  --code-fg: #dfe9f6;
+
+  --side-bg: #002d62;
+  --side-fg: #ffffff;
+  --side-muted: #b9c9e0;
+  --side-border: transparent;
+  --side-active-bg: rgb(255 255 255 / 0.14);
+  --side-active-fg: #ffffff;
+  --brand-red: #e4002b;
+
+  /* Status card in light theme: solid white card on TIM blue sidebar */
+  --panel-bg: #ffffff;
+  --panel-border: transparent;
+  --panel-fg: #0b1f3a;
+  --panel-muted: #4a5b70;
+  --panel-ok: #0a7d3e;
+  --panel-warn: #a24a00;
+  --panel-bad: #c4141c;
+
+  /* Transaction under review colours by environment on the dark sidebar */
+  --tx-collaudo: #8be3b0;
+  --tx-collaudo-dot: #2fbf71;
+  --tx-produzione: #ffa3b3;
+  --tx-produzione-dot: #ff3355;
+}
+
+/* Dark theme: graphite surfaces, sidebar darker than content (Teams-like active entry), veiled status card. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #24272c;
+  --surface: #2d3137;
+  --surface-2: #353940;
+  --hover: #3b4047;
+  --border: #41464e;
+  --border-strong: #545b65;
+  --text: #f1f3f5;
+  --muted: #a8b0ba;
+
+  --accent: #1d5fbf;
+  --accent-hover: #2a6fd3;
+  --on-accent: #ffffff;
+  --accent-text: #8fbaff;
+  --accent-soft: #1c2b42;
+
+  --ok: #5ccf8f;
+  --warn: #f2b85c;
+  --bad: #ff8f8f;
+  --bad-solid: #c4141c;
+  --warn-bg: #2b2317;
+  --warn-border: #6a5220;
+  --focus: #8fbaff;
+
+  --shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+  --shadow-lg: 0 20px 50px rgb(0 0 0 / 0.5);
+  --code-bg: #101214;
+  --code-fg: #dde3ea;
+
+  --side-bg: #17181b;
+  --side-fg: #ffffff;
+  --side-muted: #aeb6c0;
+  --side-border: #41464e;
+  --side-active-bg: rgb(255 255 255 / 0.06);
+  --side-active-fg: #8fbaff;
+
+  /* Status card in dark theme: veiled glass on graphite sidebar */
+  --panel-bg: rgb(255 255 255 / 0.09);
+  --panel-border: rgb(255 255 255 / 0.16);
+  --panel-fg: #ffffff;
+  --panel-muted: #c3d3ea;
+  --panel-ok: #7ee2a8;
+  --panel-warn: #ffc970;
+  --panel-bad: #ffaaa5;
+}

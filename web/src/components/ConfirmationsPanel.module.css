@@ -1,0 +1,197 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgb(0 0 0 / 0.35);
+}
+
+.sheet {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 41;
+  width: min(460px, 100vw);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--text);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 12px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.headTitleWrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.headTitle {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.headSub {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.body {
+  flex: 1;
+  overflow: auto;
+  padding: 18px;
+}
+
+.pendingList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  padding: 16px;
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.cardFocused {
+  box-shadow: 0 0 0 2px var(--focus);
+}
+
+.sentence {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.tech {
+  margin-top: 4px;
+  color: var(--muted);
+  font: 12px var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.countdownBar {
+  height: 6px;
+  margin: 14px 0 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.countdownFill {
+  display: block;
+  height: 100%;
+  background: var(--warn);
+  transition: width 1s linear;
+}
+
+.countdownMeta {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.details {
+  margin-top: 12px;
+}
+
+.details summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 10px 0 0;
+  font-size: 12.5px;
+}
+
+.kv dt {
+  color: var(--muted);
+}
+
+.kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.kv pre {
+  margin: 0;
+  font: 12px var(--mono);
+  white-space: pre-wrap;
+}
+
+.empty {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.sectionHeading {
+  margin: 22px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.decidedList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.decidedItem {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.decidedItem:first-child {
+  border-top: 0;
+}
+
+.decidedOk {
+  --c: var(--ok);
+}
+
+.decidedBad {
+  --c: var(--bad);
+}
+
+.decidedIcon {
+  color: var(--c);
+}
+
+.decidedOutcome {
+  font-weight: 600;
+  color: var(--c);
+}
+
+.decidedTime {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}

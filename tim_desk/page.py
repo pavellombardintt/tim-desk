@@ -3,13 +3,15 @@
 import asyncio
 import json
 import math
+import os
 import re
 import secrets
 from importlib import resources
+from pathlib import Path
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from tim_desk.configuration import ENVIRONMENTS, FIELDS, FIELDS_BY_PATH, ConfigError
@@ -94,9 +96,23 @@ class _OneTimeLinks:
         self._codes = {c: found for c, found in self._codes.items() if found[0] > now}
 
 
+def _resolve_next_dir(explicit=None):
+    if explicit is not None:
+        p = Path(explicit)
+        return p if (p / "index.html").is_file() else None
+    override = os.environ.get("TIM_DESK_NEXT_DIR")
+    if override:
+        p = Path(override)
+        return p if (p / "index.html").is_file() else None
+    for candidate in (Path("/opt/desk/web"), Path(__file__).resolve().parent.parent / "web" / "dist"):
+        if (candidate / "index.html").is_file():
+            return candidate
+    return None
+
+
 def create_page(
     *, page_key, activity, events, desk_secrets, configuration, connection, levels_log, confirmations, guided_setup,
-    host_clients, calls, under_review, transaction_paths, clock, origin,
+    host_clients, calls, under_review, transaction_paths, clock, origin, next_dir=None,
 ):
     links = _OneTimeLinks(clock)
     page_html = resources.files("tim_desk").joinpath("static/index.html").read_text(encoding="utf-8").replace(
@@ -127,6 +143,31 @@ def create_page(
 
     async def index(request):
         return HTMLResponse(page_html, headers={"Cache-Control": "no-store"})
+
+    async def next_index(request):
+        root = _resolve_next_dir(next_dir)
+        if root is None:
+            return PlainTextResponse("New page not built: run `npm run build` in web/.", status_code=503)
+        return FileResponse(root / "index.html", headers={"Cache-Control": "no-store"})
+
+    async def next_asset(request):
+        root = _resolve_next_dir(next_dir)
+        if root is None:
+            return PlainTextResponse("New page not built: run `npm run build` in web/.", status_code=503)
+        rel = request.path_params["path"]
+        base = root.resolve()
+        try:
+            target = (base / rel).resolve()
+        except OSError:
+            return PlainTextResponse("Not found", status_code=404)
+        if not target.is_relative_to(base) or not target.is_file():
+            return PlainTextResponse("Not found", status_code=404)
+        headers = (
+            {"Cache-Control": "public, max-age=31536000, immutable"}
+            if rel.startswith("assets/")
+            else {"Cache-Control": "no-store"}
+        )
+        return FileResponse(target, headers=headers)
 
     async def regenerate(request):
         page_key.regenerate()
@@ -454,6 +495,9 @@ def create_page(
             Route("/login/link", new_one_time_link),
             Route("/login", open_one_time_link),
             Route("/", index),
+            Route("/next", next_index),
+            Route("/next/", next_index),
+            Route("/next/{path:path}", next_asset),
             Route("/api/activity", activity_rows),
             Route("/api/setup", setup),
             Route("/api/setup/complete", setup_action(setup_complete), methods=["POST"]),
