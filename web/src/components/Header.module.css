@@ -1,18 +1,38 @@
 .header {
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: 15;
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 68px;
-  padding: 0 36px;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 28px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
 }
 
-.grow {
-  flex: 1;
+.leftSlot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.rightSlot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+  margin: 0 2px;
 }
 
 .langChevron {
@@ -60,6 +80,6 @@
 
 @media (max-width: 1199px) {
   .header {
-    padding: 0 24px;
+    padding: 8px 20px;
   }
 }

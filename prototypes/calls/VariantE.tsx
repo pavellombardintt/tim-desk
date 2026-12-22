@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 
 import {
   buildVarLookup,
@@ -249,28 +250,35 @@ export function VariantE({
     ctrl.closeTab(tab.id);
   };
 
+  const [headerSlotEl, setHeaderSlotEl] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setHeaderSlotEl(document.getElementById("desk-header-slot"));
+  }, []);
+
   const expiredCount = ctrl.sessionViews.filter((s) => s.status === "expired").length;
+
+  const headerControls = (
+    <>
+      <h1 className={styles.title}>Chiamate</h1>
+
+      <PostmanEnvDropdown ctrl={ctrl} />
+
+      <LoginDropdownSelector
+        ctrl={ctrl}
+        onOpenSequences={() => setSubView("sequences")}
+      />
+
+      <button type="button" className="btn" onClick={ctrl.importMockFile}>
+        <Upload size={15} aria-hidden="true" />
+        Importa…
+      </button>
+    </>
+  );
 
   return (
     <section className={styles.root} aria-label="Chiamate — Variante E">
-      {/* Header: Title + Env Dropdown + Login Dropdown (B) + Import */}
-      <div className={styles.header}>
-        <h1 className={styles.title}>Chiamate</h1>
-
-        <PostmanEnvDropdown ctrl={ctrl} />
-
-        <LoginDropdownSelector
-          ctrl={ctrl}
-          onOpenSequences={() => setSubView("sequences")}
-        />
-
-        <span className={styles.grow} />
-
-        <button type="button" className="btn" onClick={ctrl.importMockFile}>
-          <Upload size={15} aria-hidden="true" />
-          Importa…
-        </button>
-      </div>
+      {/* Mount title + Env + Login + Import directly into the sticky top bar to eliminate wasted vertical space */}
+      {headerSlotEl ? createPortal(headerControls, headerSlotEl) : <div className={styles.header}>{headerControls}</div>}
 
       {/* Top Underlined Tabs (from C) + Right Panel Toggle when in Editor */}
       <div className={styles.navRow}>
