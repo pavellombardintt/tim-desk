@@ -68,8 +68,16 @@ export function VariantE({
   const [dragging, setDragging] = useState(false);
 
   const varLookup = useMemo(
-    () => buildVarLookup(ctrl.selectedEnv, ctrl.draftCall, ctrl.varsRevealed),
-    [ctrl.selectedEnv, ctrl.draftCall, ctrl.varsRevealed],
+    () =>
+      buildVarLookup(ctrl.selectedEnv, ctrl.draftCall, ctrl.varsRevealed, {
+        onSaveEnvVar: ctrl.setVarCurrent,
+        onSavePathVar: (key, value) =>
+          ctrl.updateCall((prev) => ({
+            ...prev,
+            path_variables: prev.path_variables.map((pv) => (pv.key === key ? { ...pv, value } : pv)),
+          })),
+      }),
+    [ctrl.selectedEnv, ctrl.draftCall, ctrl.varsRevealed, ctrl.setVarCurrent, ctrl.updateCall],
   );
 
   useEffect(() => {

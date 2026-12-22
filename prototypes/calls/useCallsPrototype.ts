@@ -823,14 +823,19 @@ export function useCallsPrototype(
     (key: string, value: string) => {
       if (!selectedEnvName) return;
       setPostmanEnvs((prev) =>
-        prev.map((env) =>
-          env.name !== selectedEnvName
-            ? env
-            : {
-                ...env,
-                variables: env.variables.map((v) => (v.key === key ? { ...v, current: value } : v)),
-              },
-        ),
+        prev.map((env) => {
+          if (env.name !== selectedEnvName) return env;
+          const exists = env.variables.some((v) => v.key === key);
+          return {
+            ...env,
+            variables: exists
+              ? env.variables.map((v) => (v.key === key ? { ...v, current: value } : v))
+              : [
+                  ...env.variables,
+                  { key, initial: null, current: value, secret: false, deskSecret: null },
+                ],
+          };
+        }),
       );
       onToast?.(`Valore corrente di ${key} salvato`);
     },

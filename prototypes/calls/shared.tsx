@@ -344,18 +344,28 @@ export interface ResolvedVarInfo {
   kind: "env" | "path";
   found: boolean;
   value: string;
+  editableValue: string;
+  editable: boolean;
+  secret?: boolean;
   sourceLabel: string;
 }
 
 export interface VarLookup {
   envVars: Map<string, ResolvedVarInfo>;
   pathVars: Map<string, ResolvedVarInfo>;
+  hasActiveEnv: boolean;
+  onSaveEnvVar?: (name: string, nextValue: string) => void;
+  onSavePathVar?: (name: string, nextValue: string) => void;
 }
 
 export function buildVarLookup(
   env: PostmanEnvDoc | null,
   call: CallDefinition | null,
   revealed = false,
+  handlers?: {
+    onSaveEnvVar?: (name: string, nextValue: string) => void;
+    onSavePathVar?: (name: string, nextValue: string) => void;
+  },
 ): VarLookup {
   const envVars = new Map<string, ResolvedVarInfo>();
   if (env) {
@@ -364,17 +374,31 @@ export function buildVarLookup(
       const hasInitial = v.initial !== null && v.initial !== "";
       let value = "(vuota)";
       let sourceLabel = "Valore iniziale (file)";
+      let editableValue = "";
+      let editable = true;
       if (v.deskSecret) {
         value = revealed ? `dal segreto ${v.deskSecret}` : `*** (segreto ${v.deskSecret})`;
         sourceLabel = "Segreto del Desk";
+        editable = false;
       } else if (hasCurrent) {
         value = v.secret && !revealed ? "*** (valore corrente segreto)" : v.current!;
+        editableValue = v.secret && !revealed ? "" : v.current!;
         sourceLabel = "Valore corrente (Desk)";
       } else if (hasInitial) {
         value = v.secret && !revealed ? "*** (valore file segreto)" : v.initial!;
+        editableValue = v.secret && !revealed ? "" : v.initial!;
         sourceLabel = "Valore iniziale (file)";
       }
-      envVars.set(v.key, { name: v.key, kind: "env", found: true, value, sourceLabel });
+      envVars.set(v.key, {
+        name: v.key,
+        kind: "env",
+        found: true,
+        value,
+        editableValue,
+        editable,
+        secret: v.secret,
+        sourceLabel,
+      });
     }
   }
   const pathVars = new Map<string, ResolvedVarInfo>();
@@ -385,14 +409,22 @@ export function buildVarLookup(
         kind: "path",
         found: true,
         value: pv.value || "(vuota)",
+        editableValue: pv.value,
+        editable: true,
         sourceLabel: "Variabile di percorso",
       });
     }
   }
-  return { envVars, pathVars };
+  return {
+    envVars,
+    pathVars,
+    hasActiveEnv: env !== null,
+    onSaveEnvVar: handlers?.onSaveEnvVar,
+    onSavePathVar: handlers?.onSavePathVar,
+  };
 }
 
-const EMPTY_VAR_LOOKUP: VarLookup = { envVars: new Map(), pathVars: new Map() };
+const EMPTY_VAR_LOOKUP: VarLookup = { envVars: new Map(), pathVars: new Map(), hasActiveEnv: false };
 
 function renderVarTokens(text: string, lookup: VarLookup, includePathVars: boolean): ReactNode[] {
   const tokenRe = includePathVars
@@ -443,11 +475,45 @@ interface HoveredVarState {
   y: number;
 }
 
-function VarHoverPopover({ hovered }: { hovered: HoveredVarState | null }) {
+function VarHoverPopover({
+  hovered,
+  lookup,
+  editing,
+  draft,
+  onStartEdit,
+  onDraftChange,
+  onSave,
+  onCancel,
+  onPopoverEnter,
+  onPopoverLeave,
+}: {
+  hovered: HoveredVarState | null;
+  lookup: VarLookup;
+  editing: boolean;
+  draft: string;
+  onStartEdit: () => void;
+  onDraftChange: (v: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  onPopoverEnter: () => void;
+  onPopoverLeave: () => void;
+}) {
   if (!hovered || typeof document === "undefined") return null;
   const { info, x, y } = hovered;
+  const canEdit =
+    info.editable &&
+    ((info.kind === "path" && Boolean(lookup.onSavePathVar)) ||
+      (info.kind === "env" && lookup.hasActiveEnv && Boolean(lookup.onSaveEnvVar)));
+
   return createPortal(
-    <div className={styles.varPopover} style={{ left: x, top: y }} role="tooltip">
+    <div
+      className={styles.varPopover}
+      style={{ left: x, top: y }}
+      role="dialog"
+      aria-label={`Valore di ${info.name}`}
+      onMouseEnter={onPopoverEnter}
+      onMouseLeave={onPopoverLeave}
+    >
       <div className={styles.varPopoverHead}>
         <span className={styles.varPopoverName}>
           {info.kind === "env" ? `{{${info.name}}}` : `:${info.name}`}
@@ -456,7 +522,65 @@ function VarHoverPopover({ hovered }: { hovered: HoveredVarState | null }) {
           {info.sourceLabel}
         </span>
       </div>
-      <div className={styles.varPopoverVal}>{info.value}</div>
+
+      {editing ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <input
+            type="text"
+            className={styles.kvInput}
+            style={{ fontSize: 12, padding: "5px 8px" }}
+            placeholder={info.secret ? "nuovo valore segreto…" : "nuovo valore…"}
+            autoFocus
+            spellCheck={false}
+            value={draft}
+            onChange={(e) => onDraftChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                onSave();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                onCancel();
+              }
+            }}
+          />
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 5 }}>
+            <button
+              type="button"
+              className={`${styles.smallBtn} ${styles.smallBtnQuiet}`}
+              style={{ height: 26, padding: "0 8px", fontSize: 11.5 }}
+              onClick={onCancel}
+            >
+              Annulla
+            </button>
+            <button
+              type="button"
+              className={`${styles.smallBtn} ${styles.smallBtnPrimary}`}
+              style={{ height: 26, padding: "0 10px", fontSize: 11.5 }}
+              onClick={onSave}
+            >
+              Salva
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <div className={styles.varPopoverVal} style={{ flex: 1 }}>
+            {info.value}
+          </div>
+          {canEdit ? (
+            <button
+              type="button"
+              className={styles.smallBtn}
+              style={{ height: 26, padding: "0 8px", fontSize: 11.5, flexShrink: 0 }}
+              onClick={onStartEdit}
+            >
+              <Pencil size={11} aria-hidden="true" />
+              Modifica
+            </button>
+          ) : null}
+        </div>
+      )}
     </div>,
     document.body,
   );
@@ -464,14 +588,49 @@ function VarHoverPopover({ hovered }: { hovered: HoveredVarState | null }) {
 
 function useVarHoverDetector(backdropRef: React.RefObject<HTMLDivElement | null>, lookup: VarLookup) {
   const [hovered, setHovered] = useState<HoveredVarState | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const overPopoverRef = useRef(false);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleClose = () => {
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      if (!overPopoverRef.current && !editing) {
+        setHovered(null);
+      }
+    }, 220);
+  };
+
+  useEffect(() => () => clearCloseTimer(), []);
+
+  // Keep displayed value in sync after saving.
+  useEffect(() => {
+    if (!hovered) return;
+    const { kind, name } = hovered.info;
+    const refreshed =
+      kind === "path" ? lookup.pathVars.get(name) : lookup.envVars.get(name);
+    if (refreshed && refreshed.value !== hovered.info.value) {
+      setHovered((prev) => (prev ? { ...prev, info: refreshed } : null));
+    }
+  }, [lookup, hovered]);
 
   const onMouseMove = (e: ReactMouseEvent) => {
+    if (editing) return;
     const el = backdropRef.current;
     if (!el) return;
     const spans = el.querySelectorAll<HTMLElement>("[data-var-name]");
     for (const span of spans) {
       const r = span.getBoundingClientRect();
       if (e.clientX >= r.left - 2 && e.clientX <= r.right + 2 && e.clientY >= r.top - 2 && e.clientY <= r.bottom + 2) {
+        clearCloseTimer();
         const kind = span.dataset.varKind === "path" ? "path" : "env";
         const name = span.dataset.varName ?? "";
         const info: ResolvedVarInfo =
@@ -481,6 +640,8 @@ function useVarHoverDetector(backdropRef: React.RefObject<HTMLDivElement | null>
                 kind: "path",
                 found: false,
                 value: "(vuota)",
+                editableValue: "",
+                editable: true,
                 sourceLabel: "Variabile di percorso",
               }
             : lookup.envVars.get(name) ?? {
@@ -488,20 +649,68 @@ function useVarHoverDetector(backdropRef: React.RefObject<HTMLDivElement | null>
                 kind: "env",
                 found: false,
                 value: "Non definita nell'ambiente selezionato",
+                editableValue: "",
+                editable: lookup.hasActiveEnv,
                 sourceLabel: "Non definita",
               };
         setHovered({ info, x: Math.round((r.left + r.right) / 2), y: Math.round(r.top) });
         return;
       }
     }
-    if (hovered) setHovered(null);
+    if (hovered) scheduleClose();
   };
 
   const onMouseLeave = () => {
-    if (hovered) setHovered(null);
+    if (hovered && !editing) scheduleClose();
   };
 
-  return { hovered, onMouseMove, onMouseLeave };
+  const onPopoverEnter = () => {
+    overPopoverRef.current = true;
+    clearCloseTimer();
+  };
+
+  const onPopoverLeave = () => {
+    overPopoverRef.current = false;
+    if (!editing) scheduleClose();
+  };
+
+  const onStartEdit = () => {
+    if (!hovered) return;
+    clearCloseTimer();
+    setDraft(hovered.info.editableValue);
+    setEditing(true);
+  };
+
+  const onSave = () => {
+    if (!hovered) return;
+    if (hovered.info.kind === "path") {
+      lookup.onSavePathVar?.(hovered.info.name, draft);
+    } else {
+      lookup.onSaveEnvVar?.(hovered.info.name, draft);
+    }
+    setEditing(false);
+    setHovered(null);
+    overPopoverRef.current = false;
+  };
+
+  const onCancel = () => {
+    setEditing(false);
+    if (!overPopoverRef.current) setHovered(null);
+  };
+
+  return {
+    hovered,
+    editing,
+    draft,
+    setDraft,
+    onMouseMove,
+    onMouseLeave,
+    onPopoverEnter,
+    onPopoverLeave,
+    onStartEdit,
+    onSave,
+    onCancel,
+  };
 }
 
 export function VarHighlightInput({
@@ -524,7 +733,7 @@ export function VarHighlightInput({
   const [scrollLeft, setScrollLeft] = useState(0);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const tokens = useMemo(() => renderVarTokens(value, lookup, includePathVars), [value, lookup, includePathVars]);
-  const { hovered, onMouseMove, onMouseLeave } = useVarHoverDetector(backdropRef, lookup);
+  const pop = useVarHoverDetector(backdropRef, lookup);
 
   const wrapCls =
     variant === "url" ? styles.urlFieldWrap : variant === "single" ? styles.singleFieldWrap : styles.kvFieldWrap;
@@ -552,10 +761,21 @@ export function VarHighlightInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
-        onMouseMove={onMouseMove}
-        onMouseLeave={onMouseLeave}
+        onMouseMove={pop.onMouseMove}
+        onMouseLeave={pop.onMouseLeave}
       />
-      <VarHoverPopover hovered={hovered} />
+      <VarHoverPopover
+        hovered={pop.hovered}
+        lookup={lookup}
+        editing={pop.editing}
+        draft={pop.draft}
+        onStartEdit={pop.onStartEdit}
+        onDraftChange={pop.setDraft}
+        onSave={pop.onSave}
+        onCancel={pop.onCancel}
+        onPopoverEnter={pop.onPopoverEnter}
+        onPopoverLeave={pop.onPopoverLeave}
+      />
     </div>
   );
 }
@@ -575,7 +795,7 @@ export function VarHighlightTextarea({
 }) {
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const tokens = useMemo(() => renderVarTokens(value, lookup, false), [value, lookup]);
-  const { hovered, onMouseMove, onMouseLeave } = useVarHoverDetector(backdropRef, lookup);
+  const pop = useVarHoverDetector(backdropRef, lookup);
 
   return (
     <div className={styles.areaWrap}>
@@ -596,10 +816,21 @@ export function VarHighlightTextarea({
             backdropRef.current.scrollLeft = e.currentTarget.scrollLeft;
           }
         }}
-        onMouseMove={onMouseMove}
-        onMouseLeave={onMouseLeave}
+        onMouseMove={pop.onMouseMove}
+        onMouseLeave={pop.onMouseLeave}
       />
-      <VarHoverPopover hovered={hovered} />
+      <VarHoverPopover
+        hovered={pop.hovered}
+        lookup={lookup}
+        editing={pop.editing}
+        draft={pop.draft}
+        onStartEdit={pop.onStartEdit}
+        onDraftChange={pop.setDraft}
+        onSave={pop.onSave}
+        onCancel={pop.onCancel}
+        onPopoverEnter={pop.onPopoverEnter}
+        onPopoverLeave={pop.onPopoverLeave}
+      />
     </div>
   );
 }
