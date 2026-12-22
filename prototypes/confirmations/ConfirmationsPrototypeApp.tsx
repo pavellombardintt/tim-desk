@@ -33,12 +33,13 @@ import type { PrototypeConfirmationItem, VariantKey } from "./types";
 import { VariantA } from "./VariantA";
 import { VariantB } from "./VariantB";
 import { VariantC } from "./VariantC";
+import { VariantD } from "./VariantD";
 
 const NARROW_BREAKPOINT = 1200;
 
 function readInitialVariant(): VariantKey {
   const raw = new URLSearchParams(window.location.search).get("variant")?.toLowerCase();
-  if (raw === "b" || raw === "c") return raw;
+  if (raw === "b" || raw === "c" || raw === "d") return raw;
   return "a";
 }
 
@@ -99,20 +100,23 @@ export function ConfirmationsPrototypeApp() {
       setPending((prev) => {
         const expired = prev.filter((item) => item.expires_at <= nextNow);
         if (expired.length === 0) return prev;
-        setDecided((prevDecided) => [
-          ...expired.map((item) => ({
-            ...item,
-            rev: (item.rev ?? 1) + 1,
-            closed: "expired" as const,
-            closed_at: nextNow,
-            result: {
-              verdict: "expired",
-              status: 403,
-              reason: "no answer from the user within 2 minutes",
-            },
-          })),
-          ...prevDecided,
-        ]);
+        setDecided((prevDecided) => {
+          const existingIds = new Set(prevDecided.map((d) => d.id));
+          const fresh = expired
+            .filter((item) => !existingIds.has(item.id))
+            .map((item) => ({
+              ...item,
+              rev: (item.rev ?? 1) + 1,
+              closed: "expired" as const,
+              closed_at: nextNow,
+              result: {
+                verdict: "expired",
+                status: 403,
+                reason: "no answer from the user within 2 minutes",
+              },
+            }));
+          return fresh.length > 0 ? [...fresh, ...prevDecided] : prevDecided;
+        });
         return prev.filter((item) => item.expires_at > nextNow);
       });
     }, 1000);
@@ -373,6 +377,7 @@ export function ConfirmationsPrototypeApp() {
           {variant === "a" ? <VariantA {...variantProps} /> : null}
           {variant === "b" ? <VariantB {...variantProps} /> : null}
           {variant === "c" ? <VariantC {...variantProps} /> : null}
+          {variant === "d" ? <VariantD {...variantProps} /> : null}
 
           <div className={shellStyles.toast} role="status" aria-live="polite">
             {toastMessage}

@@ -9,6 +9,7 @@ export const VARIANTS: { key: VariantKey; code: string; name: string }[] = [
   { key: "a", code: "A", name: "Schede operative" },
   { key: "b", code: "B", name: "Focus + Coda" },
   { key: "c", code: "C", name: "Compatto + HTTP" },
+  { key: "d", code: "D", name: "Sintesi A+B+C" },
 ];
 
 export type ScenarioPreset = "default" | "urgent" | "empty" | "closed-link";

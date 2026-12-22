@@ -13,7 +13,7 @@ export interface PrototypeConfirmationItem extends Omit<ConfirmationItem, "reque
   actionKind?: "write" | "read";
 }
 
-export type VariantKey = "a" | "b" | "c";
+export type VariantKey = "a" | "b" | "c" | "d";
 
 export interface ConfirmationsVariantProps {
   open: boolean;
