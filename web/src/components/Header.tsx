@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronDown, Globe, ShieldCheck } from "lucide-react";
 
@@ -8,9 +9,11 @@ import styles from "./Header.module.css";
 
 interface HeaderProps {
   onOpenConfirmations: () => void;
+  leftSlot?: ReactNode;
+  compact?: boolean;
 }
 
-export function Header({ onOpenConfirmations }: HeaderProps) {
+export function Header({ onOpenConfirmations, leftSlot, compact = false }: HeaderProps) {
   const { locale, setLanguage, pendingConfirmations } = useDesk();
   const pendingCount = pendingConfirmations.length;
   const confirmationsLabel = t(locale, "section.confirmations");
@@ -22,7 +25,8 @@ export function Header({ onOpenConfirmations }: HeaderProps) {
     locale === "it" ? tUi(locale, "languageItalian") : tUi(locale, "languageEnglish");
 
   return (
-    <header className={styles.header}>
+    <header className={`${styles.header} ${compact ? styles.compact : ""}`}>
+      {leftSlot ? <div className={styles.leftSlot}>{leftSlot}</div> : null}
       <span className={styles.grow} />
 
       <button

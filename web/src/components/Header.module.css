@@ -11,6 +11,17 @@
   border-bottom: 1px solid var(--border);
 }
 
+.compact {
+  height: 56px;
+}
+
+.leftSlot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
 .grow {
   flex: 1;
 }

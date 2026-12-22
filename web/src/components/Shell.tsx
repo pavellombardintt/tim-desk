@@ -23,10 +23,17 @@ const NARROW_BREAKPOINT = 1200;
 
 interface ShellProps {
   connectionSlot?: ReactNode;
+  headerLeftSlot?: ReactNode;
+  compactHeader?: boolean;
   wideContent?: boolean;
 }
 
-export function Shell({ connectionSlot, wideContent = false }: ShellProps = {}) {
+export function Shell({
+  connectionSlot,
+  headerLeftSlot,
+  compactHeader = false,
+  wideContent = false,
+}: ShellProps = {}) {
   const { locale, locked, toastMessage } = useDesk();
 
   const initialRoute = parseHash(typeof window !== "undefined" ? window.location.hash : "");
@@ -131,7 +138,11 @@ export function Shell({ connectionSlot, wideContent = false }: ShellProps = {}) 
       />
 
       <div className={styles.column}>
-        <Header onOpenConfirmations={openConfirmations} />
+        <Header
+          onOpenConfirmations={openConfirmations}
+          leftSlot={section === "connection" ? headerLeftSlot : undefined}
+          compact={section === "connection" && compactHeader}
+        />
 
         <main className={`${styles.main} ${chatDockActive && chatPos === "bottom" ? styles.mainChatBottom : ""}`}>
           <div className={styles.content} style={wideContent ? { maxWidth: "none" } : undefined}>

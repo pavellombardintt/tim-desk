@@ -59,6 +59,54 @@ function spotlightTitle(stepName: string): string {
   return "Completa il login gcloud";
 }
 
+export function VariantEHeader({ controller }: VariantProps) {
+  const { state } = controller;
+  const activeStepLevel = stepLevelOf(state.step?.name);
+  const upCount = LEVELS.filter((k) => state.levels[k].state === "up").length;
+  const allUp = state.container === "up" && upCount === 3;
+  const hasIssue =
+    state.levels.level1.dropped ||
+    state.levels.level2.dropped ||
+    state.levels.gcloud.state === "expired";
+
+  return (
+    <div className={styles.topTitleLine}>
+      <h1 className={styles.topH1}>Collegamento</h1>
+      <span
+        className={styles.summaryPill}
+        data-tone={
+          state.container !== "up"
+            ? "bad"
+            : allUp
+              ? "ok"
+              : activeStepLevel || state.errorText || hasIssue
+                ? "warn"
+                : "neutral"
+        }
+      >
+        {state.container !== "up" ? (
+          <>
+            <StatusIcon state="down" size={14} /> Desk spento
+          </>
+        ) : allUp ? (
+          <>
+            <CheckCircle2 size={14} aria-hidden="true" /> Tutto collegato
+          </>
+        ) : hasIssue && !activeStepLevel ? (
+          <>
+            <StatusIcon state="expired" size={14} /> Richiede riconnessione
+          </>
+        ) : (
+          <>
+            <StatusIcon state={activeStepLevel ? "otp" : "down"} size={14} />
+            {upCount} di 3 collegati
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
+
 export function VariantE({ controller }: VariantProps) {
   const ask = useConfirmDialog();
   const { state, now, startConnect, disconnectStep, disconnectAll, setLogOpen } = controller;
@@ -69,10 +117,6 @@ export function VariantE({ controller }: VariantProps) {
   const canDisconnectAll = hasAnythingToDisconnect(state);
   const upCount = LEVELS.filter((k) => state.levels[k].state === "up").length;
   const allUp = state.container === "up" && upCount === 3;
-  const hasIssue =
-    state.levels.level1.dropped ||
-    state.levels.level2.dropped ||
-    state.levels.gcloud.state === "expired";
   const gcloudWaits = gcloudWaitingFor(state);
 
   const copyAddr = (addr: string) => {
@@ -99,46 +143,9 @@ export function VariantE({ controller }: VariantProps) {
 
   return (
     <div className={styles.wrap}>
-      {/* Clean header identical to D: no buttons up top */}
-      <div className={styles.head}>
-        <div className={styles.titleLine}>
-          <h1>Collegamento</h1>
-          <span
-            className={styles.summaryPill}
-            data-tone={
-              state.container !== "up"
-                ? "bad"
-                : allUp
-                  ? "ok"
-                  : activeStepLevel || state.errorText || hasIssue
-                    ? "warn"
-                    : "neutral"
-            }
-          >
-            {state.container !== "up" ? (
-              <>
-                <StatusIcon state="down" size={14} /> Desk spento
-              </>
-            ) : allUp ? (
-              <>
-                <CheckCircle2 size={14} aria-hidden="true" /> Tutto collegato
-              </>
-            ) : hasIssue && !activeStepLevel ? (
-              <>
-                <StatusIcon state="expired" size={14} /> Richiede riconnessione
-              </>
-            ) : (
-              <>
-                <StatusIcon state={activeStepLevel ? "otp" : "down"} size={14} />
-                {upCount} di 3 collegati
-              </>
-            )}
-          </span>
-        </div>
-        <p className={styles.subtitle}>
-          Un passo alla volta: 1° livello, 2° livello e gcloud. Il Desk non ricollega mai da solo.
-        </p>
-      </div>
+      <p className={styles.subtitle}>
+        Un passo alla volta: 1° livello, 2° livello e gcloud. Il Desk non ricollega mai da solo.
+      </p>
 
       {/* Horizontal 3-stage status chain (from B) */}
       <div className={styles.chain} role="list" aria-label="Catena dei livelli">

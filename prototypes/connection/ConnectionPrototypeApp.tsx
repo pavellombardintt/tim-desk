@@ -10,7 +10,7 @@ import { VariantA } from "./VariantA";
 import { VariantB } from "./VariantB";
 import { VariantC } from "./VariantC";
 import { VariantD } from "./VariantD";
-import { VariantE } from "./VariantE";
+import { VariantE, VariantEHeader } from "./VariantE";
 
 const SAMPLE_TRANSACTION: TransactionUnderReview = {
   id: "tx-94f2a8c1-7d3e-4b90-811e-6c20b14fa3d9",
@@ -61,7 +61,12 @@ export function ConnectionPrototypeApp() {
       }}
     >
       <ConfirmDialogProvider>
-        <Shell connectionSlot={connectionView} wideContent={controller.variant === "c"} />
+        <Shell
+          connectionSlot={connectionView}
+          headerLeftSlot={controller.variant === "e" ? <VariantEHeader controller={controller} /> : undefined}
+          compactHeader={controller.variant === "e"}
+          wideContent={controller.variant === "c" || controller.variant === "e"}
+        />
         <PrototypeBar controller={controller} />
       </ConfirmDialogProvider>
     </DeskProvider>
