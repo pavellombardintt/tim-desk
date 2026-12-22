@@ -74,7 +74,7 @@ _Avoid_: log (pino logs and the levels log are other things), history (that is t
 
 **Levels log**:
 What the programs that bring up the 1st level, the 2nd level and the gcloud login (strongSwan, openconnect, gcloud)
-write while they run, shown next to the steps of the connection. Page label: "Log dei programmi" / "Program output".
+write while they run, shown next to the steps of the connection. Page label: "Log" / "Log".
 _Avoid_: Activity, VPN log
 
 **Page key**:
