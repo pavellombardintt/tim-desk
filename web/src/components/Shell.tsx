@@ -14,6 +14,7 @@ import {
 } from "./ChatPanel";
 import { ConfirmationsNotice } from "./ConfirmationsNotice";
 import { ConfirmationsPanel } from "./ConfirmationsPanel";
+import { ConfigurationPrototype } from "../../../prototypes/configuration/ConfigurationPrototype";
 import { Header } from "./Header";
 import { SectionPlaceholder } from "./SectionPlaceholder";
 import { SIDE_COLLAPSED, SIDE_DEFAULT, Sidebar } from "./Sidebar";
@@ -24,7 +25,8 @@ const NARROW_BREAKPOINT = 1200;
 export function Shell() {
   const { locale, locked, toastMessage } = useDesk();
 
-  const initialRoute = parseHash(typeof window !== "undefined" ? window.location.hash : "");
+  const rawHash = typeof window !== "undefined" ? window.location.hash : "";
+  const initialRoute = rawHash ? parseHash(rawHash) : { section: "configuration" as SectionId, confirmationId: null };
   const [section, setSection] = useState<SectionId>(initialRoute.section);
   const [cfOpen, setCfOpen] = useState(initialRoute.confirmationId !== null);
   const [cfFocusId, setCfFocusId] = useState<number | null>(initialRoute.confirmationId);
@@ -126,18 +128,24 @@ export function Shell() {
       />
 
       <div className={styles.column}>
-        <Header onOpenConfirmations={openConfirmations} />
+        {section === "configuration" ? (
+          <ConfigurationPrototype onOpenConfirmations={openConfirmations} />
+        ) : (
+          <>
+            <Header onOpenConfirmations={openConfirmations} />
 
-        <main className={`${styles.main} ${chatDockActive && chatPos === "bottom" ? styles.mainChatBottom : ""}`}>
-          <div className={styles.content}>
-            <ConfirmationsNotice onOpen={openConfirmations} />
-            {section === "chat" ? (
-              <ChatSection onOpenInPanel={openChatInPanel} />
-            ) : (
-              <SectionPlaceholder section={section} />
-            )}
-          </div>
-        </main>
+            <main className={`${styles.main} ${chatDockActive && chatPos === "bottom" ? styles.mainChatBottom : ""}`}>
+              <div className={styles.content}>
+                <ConfirmationsNotice onOpen={openConfirmations} />
+                {section === "chat" ? (
+                  <ChatSection onOpenInPanel={openChatInPanel} />
+                ) : (
+                  <SectionPlaceholder section={section} />
+                )}
+              </div>
+            </main>
+          </>
+        )}
 
         {chatDockActive && chatPos === "bottom" ? (
           <ChatPanel
