@@ -216,10 +216,11 @@ export function DeskProvider({
   }, [initialTheme]);
 
   // Reflect active theme and language on <html>.
+  const activeTheme = initialTheme ?? theme;
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.theme = activeTheme;
     document.documentElement.lang = locale;
-  }, [theme, locale]);
+  }, [activeTheme, locale]);
 
   // 1-second tick for live confirmation countdowns and uptime details.
   useEffect(() => {
@@ -409,21 +410,21 @@ export function DeskProvider({
   );
 
   const value: DeskContextValue = {
-    locale,
+    locale: initialValue?.locale ?? locale,
     setLanguage: initialValue?.setLanguage ?? setLanguage,
-    theme,
-    containerState,
-    connection,
+    theme: initialTheme ?? theme,
+    containerState: initialValue?.containerState ?? containerState,
+    connection: initialValue?.connection ?? connection,
     statusLights,
-    pendingConfirmations,
-    decidedConfirmations,
+    pendingConfirmations: initialValue?.pendingConfirmations ?? pendingConfirmations,
+    decidedConfirmations: initialValue?.decidedConfirmations ?? decidedConfirmations,
     answerConfirmation: initialValue?.answerConfirmation ?? answerConfirmation,
-    answeringId,
+    answeringId: initialValue?.answeringId ?? answeringId,
     serverNow,
-    transaction,
-    locked,
-    toastMessage,
-    showToast,
+    transaction: initialValue?.transaction ?? transaction,
+    locked: initialValue?.locked ?? locked,
+    toastMessage: initialValue?.toastMessage ?? toastMessage,
+    showToast: initialValue?.showToast ?? showToast,
   };
 
   return <DeskContext.Provider value={value}>{children}</DeskContext.Provider>;

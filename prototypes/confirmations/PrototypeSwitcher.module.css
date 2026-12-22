@@ -1,0 +1,109 @@
+.bar {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 10px;
+  border: 1px solid #f5c542;
+  border-radius: 999px;
+  background: #14171c;
+  color: #f6f8fa;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f5c542;
+  color: #14171c;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.navBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgb(255 255 255 / 0.22);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.08);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.navBtn:hover {
+  background: rgb(255 255 255 / 0.2);
+}
+
+.label {
+  padding: 0 6px;
+  min-width: 152px;
+  text-align: center;
+  font-size: 12.5px;
+}
+
+.sep {
+  width: 1px;
+  height: 18px;
+  background: rgb(255 255 255 / 0.2);
+}
+
+.scenarioWrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.scenarioSelect {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid rgb(255 255 255 / 0.24);
+  border-radius: 999px;
+  background: #232830;
+  color: #f6f8fa;
+  font: 600 11.5px var(--font);
+  cursor: pointer;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: 999px;
+  background: transparent;
+  color: #e4e9f0;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+
+.chipActive {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #14171c;
+}
+
+.chipActive:hover {
+  background: #eef2f7;
+}
