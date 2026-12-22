@@ -27,6 +27,10 @@
   max-width: 1180px;
 }
 
+.contentWide {
+  max-width: 1760px;
+}
+
 .toast {
   position: fixed;
   right: 20px;

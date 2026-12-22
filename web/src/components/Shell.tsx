@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
 import { t } from "../i18n";
 import { tUi } from "../i18n/ui";
@@ -21,11 +21,15 @@ import styles from "./Shell.module.css";
 
 const NARROW_BREAKPOINT = 1200;
 
-export function Shell() {
+export function Shell({ callsContent }: { callsContent?: ReactNode } = {}) {
   const { locale, locked, toastMessage } = useDesk();
 
   const initialRoute = parseHash(typeof window !== "undefined" ? window.location.hash : "");
-  const [section, setSection] = useState<SectionId>(initialRoute.section);
+  const [section, setSection] = useState<SectionId>(
+    callsContent && (!window.location.hash || window.location.hash === "#/")
+      ? "calls"
+      : initialRoute.section,
+  );
   const [cfOpen, setCfOpen] = useState(initialRoute.confirmationId !== null);
   const [cfFocusId, setCfFocusId] = useState<number | null>(initialRoute.confirmationId);
 
@@ -129,10 +133,12 @@ export function Shell() {
         <Header onOpenConfirmations={openConfirmations} />
 
         <main className={`${styles.main} ${chatDockActive && chatPos === "bottom" ? styles.mainChatBottom : ""}`}>
-          <div className={styles.content}>
+          <div className={section === "calls" && callsContent ? styles.contentWide : styles.content}>
             <ConfirmationsNotice onOpen={openConfirmations} />
             {section === "chat" ? (
               <ChatSection onOpenInPanel={openChatInPanel} />
+            ) : section === "calls" && callsContent ? (
+              callsContent
             ) : (
               <SectionPlaceholder section={section} />
             )}

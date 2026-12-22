@@ -1,0 +1,423 @@
+/* Variant C — Sotto-viste dedicate + Scheda Login laterale */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.title {
+  font-size: var(--h1);
+  font-weight: var(--h1w);
+  letter-spacing: -0.02em;
+}
+
+.grow {
+  flex: 1;
+}
+
+.envGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.envLabel {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.envSelect {
+  height: var(--ctl);
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--pill-r);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Underlined sub-navigation tabs */
+.navTabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.navTab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 16px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px 8px 0 0;
+}
+
+.navTab:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.navTabActive {
+  color: var(--accent-text);
+}
+
+.navTabActive::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.pillCount {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.pillCountBad {
+  background: var(--bad-solid);
+  color: #ffffff;
+}
+
+/* Editor 3-zone layout: Collections | Call+Response | Right Login Panel */
+.editorGrid {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr) 292px;
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 1320px) {
+  .editorGrid {
+    grid-template-columns: 224px minmax(0, 1fr);
+  }
+  .loginAside {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  .loginCardList {
+    display: grid !important;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
+}
+
+.panelCard {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.treeAside {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  max-height: calc(100vh - 210px);
+  position: sticky;
+  top: 76px;
+}
+
+.centerCol {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.callTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.callTitle {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.dirtyTag {
+  padding: 2px 8px;
+  border-radius: var(--pill-r);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.urlRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.methodSelect {
+  width: 104px;
+  height: var(--ctl);
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.urlInput {
+  flex: 1;
+  min-width: 0;
+  height: var(--ctl);
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.destBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* Persistent Right Login Panel */
+.loginAside {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: sticky;
+  top: 76px;
+}
+
+.asideHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.asideTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.loginCardList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.loginCard {
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.loginCardExpired {
+  background: #fde4e5;
+  border-color: #f09aa0;
+  color: #820c12;
+}
+
+:global(:root[data-theme="dark"]) .loginCardExpired {
+  background: #401b1e;
+  border-color: #7a2c32;
+  color: #ff9fa4;
+}
+
+.loginCardSuperseded {
+  opacity: 0.68;
+}
+
+.loginCardTop {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.loginMeterTrack {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+}
+
+:global(:root[data-theme="dark"]) .loginMeterTrack {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.loginMeterFill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.4s linear;
+}
+
+.meterOk {
+  background: var(--ok);
+}
+.meterWarn {
+  background: var(--warn);
+}
+.meterBad {
+  background: var(--bad-solid);
+}
+
+.loginCardFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.loginCardExpired .loginCardFoot {
+  color: inherit;
+}
+
+/* Dedicated Master-Detail History view */
+.historyView {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.historyFilters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.filterInput {
+  height: var(--ctl);
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  min-width: 190px;
+}
+
+.masterDetail {
+  display: grid;
+  grid-template-columns: minmax(320px, 40%) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 1120px) {
+  .masterDetail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.masterList {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.masterItem {
+  width: 100%;
+  text-align: left;
+  padding: 11px 14px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.masterItem:last-child {
+  border-bottom: none;
+}
+
+.masterItem:hover {
+  background: var(--hover);
+}
+
+.masterItemSelected {
+  background: var(--accent-soft);
+}
+
+.masterTop {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.masterUrl {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
