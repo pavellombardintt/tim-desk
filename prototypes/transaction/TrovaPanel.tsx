@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Clock, FlaskConical, Search, XCircle } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCircle2, Clock, Search, XCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { FIND_CANDIDATES } from "./fakeData";
@@ -12,39 +12,30 @@ interface TrovaPanelProps {
   activeId: string | null;
   mode: "dialog" | "drawer" | "rail";
   onPick: (candidate: FindCandidate) => void;
-  onEnvironmentChange?: (env: EnvironmentName) => void;
 }
 
-type TimePreset = "now" | "15m" | "1h" | "custom";
+type WhenMode = "recent" | "around";
 
-export function TrovaPanel({
-  environment,
-  activeId,
-  mode,
-  onPick,
-  onEnvironmentChange,
-}: TrovaPanelProps) {
-  const [searchEnv, setSearchEnv] = useState<EnvironmentName>(environment);
+export function TrovaPanel({ environment, activeId, mode, onPick }: TrovaPanelProps) {
   const [proxy, setProxy] = useState("");
   const [urlText, setUrlText] = useState("");
-  const [timePreset, setTimePreset] = useState<TimePreset>("now");
+  const [whenMode, setWhenMode] = useState<WhenMode>("recent");
+  const [recentMinutes, setRecentMinutes] = useState("15");
   const [atTime, setAtTime] = useState("");
-  const [minutes, setMinutes] = useState("15");
+  const [aroundMargin, setAroundMargin] = useState("15");
+  const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
 
-  // Submitted query (faithful to real Kibana /api/transaction/find: runs on clicking "Trova" or Enter).
   const [submitted, setSubmitted] = useState({ env: environment, proxy: "", url: "" });
   const [searching, setSearching] = useState(false);
 
   useEffect(() => {
-    setSearchEnv(environment);
     setSubmitted((prev) => ({ ...prev, env: environment }));
   }, [environment]);
 
-  const runSearch = (overrideEnv?: EnvironmentName) => {
-    const targetEnv = overrideEnv ?? searchEnv;
+  const runSearch = () => {
     setSearching(true);
     window.setTimeout(() => {
-      setSubmitted({ env: targetEnv, proxy: proxy.trim(), url: urlText.trim() });
+      setSubmitted({ env: environment, proxy: proxy.trim(), url: urlText.trim() });
       setSearching(false);
     }, 150);
   };
@@ -52,60 +43,38 @@ export function TrovaPanel({
   const results = useMemo(() => {
     const p = submitted.proxy.toLowerCase();
     const u = submitted.url.toLowerCase();
-    return FIND_CANDIDATES.filter((c) => {
+    const filtered = FIND_CANDIDATES.filter((c) => {
       if (c.environment !== submitted.env) return false;
       if (p && !c.proxy.toLowerCase().includes(p)) return false;
       if (u && !c.url.toLowerCase().includes(u) && !c.id.toLowerCase().includes(u)) return false;
       return true;
     });
-  }, [submitted]);
+    return [...filtered].sort((a, b) => (sortDir === "desc" ? b.at - a.at : a.at - b.at));
+  }, [submitted, sortDir]);
+
+  const aroundPreview = useMemo(() => {
+    if (whenMode !== "around") return null;
+    const base = atTime ? new Date(atTime) : new Date();
+    if (Number.isNaN(base.getTime())) return null;
+    const m = Number(aroundMargin) || 15;
+    const from = new Date(base.getTime() - m * 60_000);
+    const to = new Date(base.getTime() + m * 60_000);
+    const fmt = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    return `Cerca fra le ${fmt(from)} e le ${fmt(to)}`;
+  }, [whenMode, atTime, aroundMargin]);
 
   const isRail = mode === "rail";
+  const envLabel = environment === "produzione" ? "Produzione" : "Collaudo";
 
   return (
     <div className={`${styles.wrap} ${isRail ? styles.wrapRail : ""}`}>
       <form
-        className={`${styles.form} ${isRail ? styles.formRail : styles.formWide}`}
+        className={styles.form}
         onSubmit={(e) => {
           e.preventDefault();
           runSearch();
         }}
       >
-        {/* Row 1: Environment + Proxy + URL/Line + Explicit "Trova" button */}
-        <div className={styles.envRow}>
-          <span className={styles.label}>Cerca nei log gateway di</span>
-          <div className={shared.segmented} role="group" aria-label="Ambiente di ricerca Trova">
-            <button
-              type="button"
-              className={`${shared.segBtn} ${styles.miniSeg} ${searchEnv === "collaudo" ? shared.segBtnActive : ""}`}
-              onClick={() => {
-                setSearchEnv("collaudo");
-                onEnvironmentChange?.("collaudo");
-                runSearch("collaudo");
-              }}
-            >
-              <FlaskConical size={12} aria-hidden="true" />
-              Collaudo
-            </button>
-            <button
-              type="button"
-              className={`${shared.segBtn} ${styles.miniSeg} ${searchEnv === "produzione" ? shared.segBtnProdActive : ""}`}
-              onClick={() => {
-                setSearchEnv("produzione");
-                onEnvironmentChange?.("produzione");
-                runSearch("produzione");
-              }}
-            >
-              <AlertTriangle size={12} aria-hidden="true" />
-              Produzione
-            </button>
-          </div>
-          <span className={shared.topGrow} />
-          <span className={styles.resultCount}>
-            {results.length} {results.length === 1 ? "chiamata" : "chiamate"}
-          </span>
-        </div>
-
         <div className={isRail ? styles.inputsStack : styles.inputsRow}>
           <label className={styles.field}>
             <span className={styles.label}>Testo URL o linea</span>
@@ -132,83 +101,106 @@ export function TrovaPanel({
           </label>
 
           <div className={styles.timeGroup}>
-            <span className={styles.label}>Quando</span>
-            <div className={styles.timeControls}>
-              <div className={styles.presetPills} role="group" aria-label="Preset orario">
+            <div className={styles.whenHead}>
+              <span className={styles.label}>Intervallo</span>
+              <div className={styles.whenSwitch} role="group" aria-label="Tipo di intervallo">
+                <button
+                  type="button"
+                  className={`${styles.whenBtn} ${whenMode === "recent" ? styles.whenBtnActive : ""}`}
+                  onClick={() => setWhenMode("recent")}
+                >
+                  Ultimi minuti
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.whenBtn} ${whenMode === "around" ? styles.whenBtnActive : ""}`}
+                  onClick={() => setWhenMode("around")}
+                >
+                  Intorno a un&rsquo;ora
+                </button>
+              </div>
+            </div>
+
+            {whenMode === "recent" ? (
+              <div className={styles.presetRow} role="group" aria-label="Ultimi minuti">
                 {(
                   [
-                    ["now", "Adesso"],
-                    ["15m", "-15m"],
-                    ["1h", "-1h"],
-                    ["custom", "Ora…"],
+                    ["5", "5 min"],
+                    ["15", "15 min"],
+                    ["30", "30 min"],
+                    ["60", "1 ora"],
                   ] as const
-                ).map(([id, lbl]) => (
+                ).map(([val, lbl]) => (
                   <button
-                    key={id}
+                    key={val}
                     type="button"
-                    className={`${styles.presetBtn} ${timePreset === id ? styles.presetActive : ""}`}
-                    onClick={() => setTimePreset(id)}
+                    className={`${styles.presetBtn} ${recentMinutes === val ? styles.presetActive : ""}`}
+                    onClick={() => setRecentMinutes(val)}
                   >
                     {lbl}
                   </button>
                 ))}
               </div>
-
-              <select
-                className={`${shared.select} ${styles.marginSelect}`}
-                aria-label="Margine temporale"
-                value={minutes}
-                onChange={(e) => setMinutes(e.target.value)}
-              >
-                <option value="5">± 5 min</option>
-                <option value="15">± 15 min</option>
-                <option value="30">± 30 min</option>
-                <option value="60">± 60 min</option>
-              </select>
-
-              {!isRail ? (
-                <button
-                  type="submit"
-                  disabled={searching}
-                  className={`${shared.btnSm} ${shared.btnSmPrimary} ${styles.submitBtn}`}
-                >
-                  <Search size={14} aria-hidden="true" />
-                  {searching ? "Cerco…" : "Trova"}
-                </button>
-              ) : null}
-            </div>
-
-            {timePreset === "custom" ? (
-              <input
-                type="datetime-local"
-                step={1}
-                className={`${shared.input} ${styles.customDateInput}`}
-                value={atTime}
-                onChange={(e) => setAtTime(e.target.value)}
-                aria-label="Data e ora esatta"
-              />
-            ) : null}
+            ) : (
+              <div className={styles.aroundStack}>
+                <div className={styles.aroundRow}>
+                  <input
+                    type="datetime-local"
+                    step={60}
+                    className={`${shared.input} ${styles.dateInput}`}
+                    value={atTime}
+                    onChange={(e) => setAtTime(e.target.value)}
+                    aria-label="Data e ora"
+                    title="Vuoto: adesso"
+                  />
+                  <select
+                    className={`${shared.select} ${styles.marginSelect}`}
+                    aria-label="Margine prima e dopo"
+                    value={aroundMargin}
+                    onChange={(e) => setAroundMargin(e.target.value)}
+                  >
+                    <option value="5">± 5 min</option>
+                    <option value="15">± 15 min</option>
+                    <option value="30">± 30 min</option>
+                    <option value="60">± 60 min</option>
+                  </select>
+                </div>
+                {aroundPreview ? <span className={styles.rangeHint}>{aroundPreview}</span> : null}
+              </div>
+            )}
           </div>
 
-          {isRail ? (
-            <button
-              type="submit"
-              disabled={searching}
-              className={`${shared.btnSm} ${shared.btnSmPrimary} ${styles.submitFull}`}
-            >
-              <Search size={14} aria-hidden="true" />
-              {searching ? "Cerco su Kibana…" : `Trova su ${searchEnv}`}
-            </button>
-          ) : null}
+          <button
+            type="submit"
+            disabled={searching}
+            className={`${shared.btnSm} ${shared.btnSmPrimary} ${isRail ? styles.submitFull : styles.submitBtn}`}
+          >
+            <Search size={14} aria-hidden="true" />
+            {searching ? "Cerco…" : `Trova su ${envLabel}`}
+          </button>
         </div>
       </form>
 
-      {/* Results list */}
+      <div className={styles.resultsBar}>
+        <span className={styles.resultCount}>
+          {results.length} {results.length === 1 ? "chiamata trovata" : "chiamate trovate"}
+        </span>
+        <button
+          type="button"
+          className={styles.sortBtn}
+          onClick={() => setSortDir((d) => (d === "desc" ? "asc" : "desc"))}
+          title="Inverti ordinamento per data e ora"
+        >
+          {sortDir === "desc" ? <ArrowDown size={12} aria-hidden="true" /> : <ArrowUp size={12} aria-hidden="true" />}
+          {sortDir === "desc" ? "Più recenti" : "Meno recenti"}
+        </button>
+      </div>
+
       <div className={`${styles.list} ${isRail ? styles.listRail : ""}`} role="list" aria-label="Candidati del gateway">
         {results.length === 0 ? (
           <div className={styles.empty}>
-            Nessuna chiamata del gateway su <b>{submitted.env}</b> corrisponde ai filtri (prova a svuotare i campi o
-            cambiare ambiente).
+            Nessuna chiamata del gateway su <b>{envLabel}</b> corrisponde ai filtri (prova ad allargare l&rsquo;intervallo
+            o cambiare ambiente dalla toolbar).
           </div>
         ) : (
           results.map((c) => {

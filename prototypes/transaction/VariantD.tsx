@@ -66,13 +66,8 @@ function KindIcon({ kind, size = 14 }: { kind: ExchangeKind; size?: number }) {
   return <Server size={size} aria-hidden="true" />;
 }
 
-type TrovaShape = "drawer" | "dialog" | "rail";
-type ActionsPlacement = "toolbar" | "topbar";
-
 export function VariantD({ state, actions, pendingConfirmations }: VariantDProps) {
   const [trovaOpen, setTrovaOpen] = useState(() => !state.activeId);
-  const [trovaShape, setTrovaShape] = useState<TrovaShape>("drawer");
-  const [actionsPlacement, setActionsPlacement] = useState<ActionsPlacement>("toolbar");
   const [mapCollapsed, setMapCollapsed] = useState(false);
   const [mapModalOpen, setMapModalOpen] = useState(false);
   const [mapScroll, setMapScroll] = useState<{ canLeft: boolean; canRight: boolean; scrollBy: (d: number) => void }>({
@@ -425,56 +420,8 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
         state={state}
         actions={actions}
         pendingConfirmations={pendingConfirmations}
-        showTransactionActions={actionsPlacement === "topbar"}
+        showTransactionActions={false}
       />
-
-      {/* Temporary prototype comparison strip */}
-      <div className={styles.protoCompareStrip} role="region" aria-label="Alternative in confronto">
-        <span className={styles.protoCompareLabel}>Confronto:</span>
-        <span className={styles.protoCompareSub}>Trova</span>
-        <div className={styles.modeSwitch} role="group" aria-label="Forma di Trova la transaction">
-          {(
-            [
-              ["drawer", "1. Cassetto"],
-              ["dialog", "2. Modale"],
-              ["rail", "3. Rail sx (360 px)"],
-            ] as const
-          ).map(([id, lbl]) => (
-            <button
-              key={id}
-              type="button"
-              className={`${styles.modeBtn} ${trovaShape === id ? styles.modeBtnActive : ""}`}
-              onClick={() => {
-                setTrovaShape(id);
-                setTrovaOpen(true);
-              }}
-            >
-              {lbl}
-            </button>
-          ))}
-        </div>
-
-        <span className={styles.toolbarSep} aria-hidden="true" />
-
-        <span className={styles.protoCompareSub}>Aggiorna / Copia</span>
-        <div className={styles.modeSwitch} role="group" aria-label="Posizione Aggiorna e Copia riepilogo">
-          {(
-            [
-              ["toolbar", "In toolbar"],
-              ["topbar", "In barra alta"],
-            ] as const
-          ).map(([id, lbl]) => (
-            <button
-              key={id}
-              type="button"
-              className={`${styles.modeBtn} ${actionsPlacement === id ? styles.modeBtnActive : ""}`}
-              onClick={() => setActionsPlacement(id)}
-            >
-              {lbl}
-            </button>
-          ))}
-        </div>
-      </div>
 
       <div className={styles.toolbar}>
         <button
@@ -483,12 +430,8 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
           aria-expanded={trovaOpen}
           onClick={() => setTrovaOpen((v) => !v)}
         >
-          {trovaOpen && trovaShape === "rail" ? (
-            <PanelLeftClose size={14} aria-hidden="true" />
-          ) : (
-            <Search size={14} aria-hidden="true" />
-          )}
-          {trovaOpen && trovaShape !== "dialog" ? "Chiudi Trova" : "Trova la transaction"}
+          {trovaOpen ? <PanelLeftClose size={14} aria-hidden="true" /> : <Search size={14} aria-hidden="true" />}
+          {trovaOpen ? "Chiudi Trova" : "Trova la transaction"}
         </button>
 
         <span className={styles.toolbarSep} aria-hidden="true" />
@@ -562,72 +505,39 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
           ))}
         </select>
 
-        {actionsPlacement === "toolbar" ? (
-          <>
-            <span className={shared.topGrow} />
-            <button
-              type="button"
-              className={`${shared.btnSm} ${styles.tallBtn}`}
-              disabled={!state.activeId || state.busy}
-              onClick={actions.onRefresh}
-              title="Ricarica percorso da Kibana"
-            >
-              <RefreshCw size={13} className={state.busy ? "spin" : ""} aria-hidden="true" />
-              Aggiorna
-            </button>
-            <button
-              type="button"
-              className={`${shared.btnSm} ${styles.tallBtn}`}
-              disabled={!hasPath}
-              onClick={actions.onCopySummary}
-              title="Copia riepilogo testuale senza corpi (pronto per un ticket)"
-            >
-              {state.copiedSummary ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-              {state.copiedSummary ? "Copiato" : "Copia riepilogo"}
-            </button>
-          </>
-        ) : null}
+        <span className={shared.topGrow} />
+
+        <button
+          type="button"
+          className={`${shared.btnSm} ${styles.tallBtn}`}
+          disabled={!state.activeId || state.busy}
+          onClick={actions.onRefresh}
+          title="Ricarica percorso da Kibana"
+        >
+          <RefreshCw size={13} className={state.busy ? "spin" : ""} aria-hidden="true" />
+          Aggiorna
+        </button>
+        <button
+          type="button"
+          className={`${shared.btnSm} ${styles.tallBtn}`}
+          disabled={!hasPath}
+          onClick={actions.onCopySummary}
+          title="Copia riepilogo testuale senza corpi (pronto per un ticket)"
+        >
+          {state.copiedSummary ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+          {state.copiedSummary ? "Copiato" : "Copia riepilogo"}
+        </button>
       </div>
 
-      {/* OPTION 1: Collapsible horizontal drawer right below the toolbar */}
-      {trovaOpen && trovaShape === "drawer" ? (
-        <section className={styles.trovaDrawer} aria-label="Trova la transaction">
-          <div className={styles.trovaDrawerHead}>
-            <h2 className={styles.railTitle}>Trova la transaction</h2>
-            <button
-              type="button"
-              className="btn icon"
-              style={{ width: 28, height: 28 }}
-              aria-label="Chiudi Trova la transaction"
-              onClick={() => setTrovaOpen(false)}
-            >
-              <X size={15} aria-hidden="true" />
-            </button>
-          </div>
-          <TrovaPanel
-            environment={state.environment}
-            activeId={state.activeId}
-            mode="drawer"
-            onEnvironmentChange={actions.onEnvironmentChange}
-            onPick={(c) => {
-              actions.onPickCandidate(c);
-              setTrovaOpen(false);
-            }}
-          />
-        </section>
-      ) : null}
-
-      <div className={`${styles.bodyGrid} ${trovaOpen && trovaShape === "rail" ? styles.bodyGridWithTrova : ""}`}>
-        {trovaOpen && trovaShape === "rail" ? (
+      <div className={`${styles.bodyGrid} ${trovaOpen ? styles.bodyGridWithTrova : ""}`}>
+        {trovaOpen ? (
           <aside className={styles.trovaRail} aria-label="Trova la transaction">
             <div className={styles.railHead}>
-              <div>
-                <h2 className={styles.railTitle}>Trova la transaction</h2>
-                <p className={styles.railSub}>Resta aperto per scorrere più chiamate</p>
-              </div>
+              <h2 className={styles.railTitle}>Trova la transaction</h2>
               <button
                 type="button"
                 className="btn icon"
+                style={{ width: 28, height: 28 }}
                 aria-label="Chiudi Trova la transaction"
                 onClick={() => setTrovaOpen(false)}
               >
@@ -639,7 +549,6 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
                 environment={state.environment}
                 activeId={state.activeId}
                 mode="rail"
-                onEnvironmentChange={actions.onEnvironmentChange}
                 onPick={(c) => actions.onPickCandidate(c)}
               />
             </div>
@@ -885,40 +794,6 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
           )}
         </div>
       </div>
-
-      {/* OPTION 2: Centered Radix Dialog for Trova la transaction */}
-      <Dialog.Root open={trovaOpen && trovaShape === "dialog"} onOpenChange={setTrovaOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className={styles.modalOverlay} />
-          <Dialog.Content className={styles.trovaModalContent} aria-label="Trova la transaction">
-            <div className={styles.mapModalHead}>
-              <div>
-                <Dialog.Title className={styles.mapModalTitle}>Trova la transaction</Dialog.Title>
-                <Dialog.Description className={styles.mapModalDesc}>
-                  Cerca nei record del gateway per numero di linea, testo dell&rsquo;URL o proxy intorno a un&rsquo;ora.
-                </Dialog.Description>
-              </div>
-              <Dialog.Close asChild>
-                <button type="button" className="btn icon" aria-label="Chiudi">
-                  <X size={16} aria-hidden="true" />
-                </button>
-              </Dialog.Close>
-            </div>
-            <div className={styles.mapModalBody}>
-              <TrovaPanel
-                environment={state.environment}
-                activeId={state.activeId}
-                mode="dialog"
-                onEnvironmentChange={actions.onEnvironmentChange}
-                onPick={(c) => {
-                  actions.onPickCandidate(c);
-                  setTrovaOpen(false);
-                }}
-              />
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
 
       <Dialog.Root open={mapModalOpen} onOpenChange={setMapModalOpen}>
         <Dialog.Portal>
