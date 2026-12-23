@@ -1,0 +1,571 @@
+/* Variant B — Quaderno di diagnosi: top-bar chat switcher + document turns + live Contesto e prove pane */
+
+.sectionRoot {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.workbench {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  overflow: hidden;
+}
+
+.workbenchSingle {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 1180px) {
+  .workbench {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+}
+
+/* Top bar chat selector */
+.chatDropdownTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 340px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chatDropdownTrigger:hover {
+  background: var(--hover);
+}
+
+.chatDropdownTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chatMenu {
+  z-index: 60;
+  width: 340px;
+  max-height: 400px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.chatMenuItem {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  outline: none;
+}
+
+.chatMenuItem:hover,
+.chatMenuItem[data-highlighted] {
+  background: var(--hover);
+}
+
+.chatMenuItemActive {
+  background: var(--accent-soft);
+}
+
+.chatMenuMain {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.chatMenuTitle {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chatMenuMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.chatMenuDelete {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.chatMenuDelete:hover {
+  color: var(--bad);
+  background: var(--surface);
+}
+
+/* Conversation pane (left in section, or main tab in panel) */
+.threadPane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+.threadScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.threadInner {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 16px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.threadInnerCompact {
+  padding: 12px 14px 18px;
+}
+
+/* Document-style flat turns (no chat bubbles) */
+.turnUser {
+  padding: 12px 14px;
+  margin: 10px 0;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--surface-2);
+}
+
+.turnHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.turnUserText {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.turnAssistant {
+  padding: 14px 2px 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.turnAssistant:last-child {
+  border-bottom: 0;
+}
+
+/* Vertical step timeline rail */
+.timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 18px;
+  margin: 2px 0 4px;
+}
+
+.timeline::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: var(--border);
+}
+
+.timelineRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: default;
+}
+
+.timelineRowClickable {
+  cursor: pointer;
+}
+
+.timelineRowClickable:hover {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+
+.timelineRowWarn {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+}
+
+.timelineDot {
+  position: absolute;
+  left: -16px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+}
+
+.timelineDotWarn {
+  background: var(--warn);
+}
+
+.timelineLabel {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.timelineDetail {
+  color: var(--muted);
+  font-size: 12px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timelineMs {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+/* Right sticky Contesto e prove notebook pane */
+.notebookPane {
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.notebookPaneTab {
+  border-left: 0;
+  flex: 1;
+}
+
+.nbCard {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.nbCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nbTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.nbCount {
+  padding: 1px 6px;
+  border-radius: var(--pill-r);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11px;
+}
+
+.nbTxId {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  word-break: break-all;
+}
+
+.nbMetaRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.nbActionRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  --ctl: 28px;
+}
+
+.evidenceItem {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.evidenceItemSelected {
+  border-color: var(--accent);
+}
+
+.evidenceBtn {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.evidenceBtn:hover {
+  background: var(--hover);
+}
+
+.evidenceInfo {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.evidenceTitle {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.evidenceSub {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.evidenceSnippet {
+  margin: 0;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
+/* Mismatch callout inside notebook or banner */
+.mismatchCard {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  --ctl: 28px;
+}
+
+/* Flat docked footer composer */
+.composerFooter {
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 48px;
+}
+
+.composerTopStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12px;
+}
+
+.composerInputRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 14px;
+  --ctl: 36px;
+}
+
+.composerTextarea {
+  flex: 1;
+  min-height: 38px;
+  max-height: 130px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.4;
+  resize: none;
+}
+
+/* Docked panel header + 2-tab switch */
+.panelRoot {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+.panelHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--border);
+  --ctl: 30px;
+}
+
+.panelTabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  padding: 0 10px;
+  gap: 4px;
+}
+
+.panelTab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.panelTab:hover {
+  color: var(--text);
+}
+
+.panelTabActive {
+  color: var(--accent-text);
+}
+
+.panelTabActive::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+}
+
+/* Empty state inside Variant B */
+.emptyBox {
+  padding: 24px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.emptyTitle {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.emptySub {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.starterList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.starterRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.starterRow:hover {
+  border-color: var(--accent);
+  background: var(--hover);
+}

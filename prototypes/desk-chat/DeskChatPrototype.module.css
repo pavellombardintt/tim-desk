@@ -1,0 +1,121 @@
+/* Shell wrapper for Desk chat prototype (supports section, right dock, bottom drawer, and closed FAB) */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--side-actual, 248px) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.shellChatRight {
+  grid-template-columns: var(--side-actual, 248px) minmax(0, 1fr) var(--chat-w, 420px);
+}
+
+.column {
+  min-width: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.hostMain {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.hostMainBottomPad {
+  padding-bottom: calc(var(--chat-h, 340px) + 40px);
+}
+
+/* Resizable right dock */
+.dockRight {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  z-index: 6;
+}
+
+/* Resizable bottom drawer */
+.dockBottom {
+  position: fixed;
+  left: var(--side-actual, 248px);
+  right: 0;
+  bottom: 0;
+  height: var(--chat-h, 340px);
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 0.14);
+}
+
+.resize {
+  position: absolute;
+  z-index: 10;
+  touch-action: none;
+}
+
+.dockRight .resize {
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  cursor: col-resize;
+}
+
+.dockBottom .resize {
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 8px;
+  cursor: row-resize;
+}
+
+.resize::after {
+  content: "";
+  position: absolute;
+  transition: background 0.15s;
+}
+
+.dockRight .resize::after {
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+}
+
+.dockBottom .resize::after {
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 2px;
+}
+
+.resize:hover::after,
+.dragging::after,
+.resize:focus-visible::after {
+  background: var(--accent-text);
+}
+
+.resize:focus-visible {
+  outline: none;
+}
+
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 68px;
+  z-index: 95;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+}

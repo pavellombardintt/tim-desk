@@ -409,19 +409,19 @@ export function DeskProvider({
   );
 
   const value: DeskContextValue = {
-    locale,
+    locale: initialValue?.locale ?? locale,
     setLanguage: initialValue?.setLanguage ?? setLanguage,
-    theme,
-    containerState,
-    connection,
+    theme: initialValue?.theme ?? theme,
+    containerState: initialValue?.containerState ?? containerState,
+    connection: initialValue?.connection ?? connection,
     statusLights,
-    pendingConfirmations,
-    decidedConfirmations,
+    pendingConfirmations: initialValue?.pendingConfirmations ?? pendingConfirmations,
+    decidedConfirmations: initialValue?.decidedConfirmations ?? decidedConfirmations,
     answerConfirmation: initialValue?.answerConfirmation ?? answerConfirmation,
     answeringId,
     serverNow,
-    transaction,
-    locked,
+    transaction: initialValue?.transaction !== undefined ? initialValue.transaction : transaction,
+    locked: initialValue?.locked ?? locked,
     toastMessage,
     showToast,
   };

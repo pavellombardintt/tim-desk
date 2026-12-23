@@ -1,0 +1,564 @@
+/* Variant C — Schede di indagine: horizontal saved-chats strip + briefing cards + inline hand-over drawer + landscape bottom dock */
+
+.sectionRoot {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 0;
+  background: var(--bg);
+}
+
+/* Horizontal saved-chats strip beneath top bar (zero sidebars!) */
+.chatStrip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 24px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  flex-shrink: 0;
+  --ctl: 32px;
+}
+
+.stripNewBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--accent-text);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.stripNewBtn:hover {
+  background: var(--accent-soft);
+}
+
+.stripPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  height: 36px;
+  padding: 0 8px 0 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.stripPill:hover {
+  background: var(--hover);
+}
+
+.stripPillActive {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.stripPillTitle {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stripPillExp {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.stripPillExpSoon {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.stripPillDel {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.stripPillDel:hover {
+  background: var(--surface-2);
+  color: var(--bad);
+}
+
+/* Main centered canvas */
+.canvas {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Pinned diagnostic context & hand-over banner */
+.contextBannerWrap {
+  padding: 12px 24px 0;
+  flex-shrink: 0;
+}
+
+.contextBannerWrapPanel {
+  padding: 8px 12px 0;
+}
+
+.contextBanner {
+  max-width: 1080px;
+  margin: 0 auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.contextBannerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  --ctl: 30px;
+}
+
+.contextBannerInfo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.contextBannerActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Split Continua in locale button */
+.splitBtn {
+  display: inline-flex;
+  border-radius: var(--btn-r);
+  overflow: hidden;
+  border: 1px solid var(--accent);
+}
+
+.splitMain {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.splitMain:hover {
+  background: var(--accent-hover);
+}
+
+.splitCaret {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 30px;
+  border: 0;
+  border-left: 1px solid rgb(255 255 255 / 0.25);
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+
+.splitCaret:hover {
+  background: var(--accent-hover);
+}
+
+/* Non-blocking inline Hand-over drawer inside the context banner */
+.inlineHandOver {
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  max-height: 44vh;
+  overflow-y: auto;
+}
+
+.inlineHandOverHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+/* Mismatch strip inside context banner */
+.mismatchStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
+  background: var(--accent-soft);
+  font-size: 12.5px;
+  --ctl: 28px;
+}
+
+/* Feed of structured briefing cards */
+.feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 24px 24px;
+}
+
+.feedPanel {
+  padding: 12px 12px 18px;
+}
+
+.feedInner {
+  max-width: 1080px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* User question header chip */
+.userCard {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.userCardText {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.userCardTime {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Structured assistant briefing card */
+.briefingCard {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.sintesiBox {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 16px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border));
+}
+
+.sintesiLabel {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent-text);
+  margin-bottom: 2px;
+}
+
+.sintesiText {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.sintesiCopy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: var(--pill-r);
+  background: var(--surface);
+  color: var(--accent-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sintesiCopy:hover {
+  background: var(--hover);
+}
+
+.briefingBody {
+  padding: 14px 16px;
+}
+
+/* Sources & tools interactive chip tray in card footer */
+.sourcesFooter {
+  padding: 9px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sourcesRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sourcesCaption {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-right: 4px;
+}
+
+.sourceChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--pill-r);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sourceChip:hover {
+  background: var(--hover);
+}
+
+.sourceChipActive {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.sourceChipWarn {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.sourceTray {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sourceTrayPre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
+/* Composer bar */
+.composerSection {
+  padding: 10px 24px 62px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.composerSectionPanel {
+  padding: 10px 12px 58px;
+}
+
+.composerInner {
+  max-width: 1080px;
+  margin: 0 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  --ctl: 36px;
+}
+
+.composerInput {
+  flex: 1;
+  min-height: 38px;
+  max-height: 120px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.45;
+  resize: none;
+}
+
+.composerInput:focus {
+  background: var(--surface);
+}
+
+/* Docked panel header */
+.panelRoot {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.panelHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  --ctl: 30px;
+}
+
+/* Landscape 2-column split specifically when docked in the BOTTOM drawer! */
+.bottomSplit {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  overflow: hidden;
+}
+
+@media (max-width: 1099px) {
+  .bottomSplit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bottomSide {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px 54px;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  overflow-y: auto;
+  --ctl: 32px;
+}
+
+/* Empty state */
+.emptyCard {
+  max-width: 720px;
+  margin: 18px auto;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.starterPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.starterPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--pill-r);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.starterPill:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.menuPanel {
+  z-index: 60;
+  min-width: 240px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.menuAction {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  outline: none;
+}
+
+.menuAction:hover,
+.menuAction[data-highlighted] {
+  background: var(--hover);
+}
