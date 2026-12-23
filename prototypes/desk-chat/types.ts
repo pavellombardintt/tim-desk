@@ -1,6 +1,6 @@
 import type { ConfirmationItem, EnvironmentName, Theme } from "../../web/src/state/types";
 
-export type VariantKey = "a" | "b" | "c";
+export type VariantKey = "a" | "b" | "c" | "d";
 export type SurfaceMode = "section" | "right" | "bottom" | "closed";
 export type ScenarioId =
   | "diagnosi-completa"

@@ -10,9 +10,10 @@ export const VARIANT_META: Record<VariantKey, string> = {
   a: "A · Conversazione essenziale",
   b: "B · Quaderno di diagnosi",
   c: "C · Schede di indagine",
+  d: "D · Sintesi (A + Prove)",
 };
 
-const VARIANT_ORDER: VariantKey[] = ["a", "b", "c"];
+const VARIANT_ORDER: VariantKey[] = ["a", "b", "c", "d"];
 const SURFACES: Array<{ id: SurfaceMode; label: string }> = [
   { id: "section", label: "Sezione" },
   { id: "right", label: "Destra" },

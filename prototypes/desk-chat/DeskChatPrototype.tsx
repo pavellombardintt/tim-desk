@@ -36,6 +36,7 @@ import type {
 import { VariantA } from "./VariantA";
 import { VariantB } from "./VariantB";
 import { VariantC } from "./VariantC";
+import { VariantD } from "./VariantD";
 import styles from "./DeskChatPrototype.module.css";
 
 const CHAT_MIN_W = 320;
@@ -59,7 +60,7 @@ function readParams(): {
 } {
   const sp = new URLSearchParams(window.location.search);
   const v = sp.get("variant")?.toLowerCase();
-  const variant: VariantKey = v === "b" || v === "c" ? v : "a";
+  const variant: VariantKey = v === "b" || v === "c" || v === "d" ? v : "a";
 
   const s = sp.get("surface")?.toLowerCase();
   const surface: SurfaceMode =
@@ -530,6 +531,7 @@ export function DeskChatPrototype() {
   const renderVariant = () => {
     if (variant === "b") return <VariantB {...variantProps} />;
     if (variant === "c") return <VariantC {...variantProps} />;
+    if (variant === "d") return <VariantD {...variantProps} />;
     return <VariantA {...variantProps} />;
   };
 
