@@ -102,6 +102,7 @@ export interface SavedChat {
   updatedLabel: string;
   group: "today" | "week";
   expiresInDays: number;
+  archived?: boolean;
   transaction: LinkedTransaction | null;
   messages: ChatMessage[];
   evidence: EvidenceItem[];
@@ -112,6 +113,8 @@ export interface SavedChat {
 export interface PrototypeActions {
   onSelectChat: (chatId: string) => void;
   onNewChat: (withPageTransaction: boolean) => void;
+  onArchiveChat: (chatId: string) => void;
+  onRestoreChat: (chatId: string) => void;
   onDeleteChat: (chatId: string) => void;
   onSendMessage: (text: string) => void;
   onStopStreaming: () => void;

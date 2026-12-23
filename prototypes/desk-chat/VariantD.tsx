@@ -2,10 +2,11 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   ArrowUpRight,
   BookOpen,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -26,8 +27,15 @@ import {
   Unlink,
   X,
 } from "lucide-react";
-import { useEffect, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 
+import { useConfirmDialog } from "../../web/src/components/ConfirmDialog";
 import { STARTER_PROMPTS_FREE, STARTER_PROMPTS_WITH_TX } from "./mockData";
 import {
   CopilotConnectCard,
@@ -39,8 +47,12 @@ import {
   UnifiedSectionTopBar,
   shortTxId,
 } from "./shared";
-import type { ChatMessage, VariantProps } from "./types";
+import type { ChatMessage, SavedChat, VariantProps } from "./types";
 import styles from "./VariantD.module.css";
+
+const CTX_MIN_W = 300;
+const CTX_DEFAULT_W = 380;
+const CTX_MAX_W = 620;
 
 function InlineStepsPill({
   message,
@@ -145,13 +157,16 @@ export function VariantD(props: VariantProps) {
 
   const isSection = surface === "section";
   const isBottomDock = surface === "bottom";
+  const askConfirm = useConfirmDialog();
 
   const [railOpen, setRailOpen] = useState(true);
+  const [weekOpen, setWeekOpen] = useState(true);
+  const [archivedOpen, setArchivedOpen] = useState(true);
   const [contextOpen, setContextOpen] = useState(
-    () =>
-      window.innerWidth >= 1360 &&
-      (activeChat.evidence.length > 0 || Boolean(activeChat.handOver)),
+    () => window.innerWidth >= 1360 && activeChat.evidence.length > 0,
   );
+  const [ctxW, setCtxW] = useState(CTX_DEFAULT_W);
+  const [ctxDragging, setCtxDragging] = useState(false);
   const [panelContextView, setPanelContextView] = useState(false);
   const [expandedEvidenceId, setExpandedEvidenceId] = useState<string | null>(
     activeChat.evidence[0]?.id ?? null,
@@ -164,12 +179,58 @@ export function VariantD(props: VariantProps) {
   useEffect(() => {
     setExpandedEvidenceId(activeChat.evidence[0]?.id ?? null);
     setPanelContextView(false);
-    if (activeChat.evidence.length === 0 && !activeChat.handOver) {
+    if (activeChat.evidence.length === 0) {
       setContextOpen(false);
     } else if (window.innerWidth >= 1360) {
       setContextOpen(true);
     }
-  }, [activeChat.id, activeChat.evidence.length, activeChat.handOver]);
+  }, [activeChat.id, activeChat.evidence.length]);
+
+  // Drag-resize for right Contesto e prove pane
+  useEffect(() => {
+    if (!ctxDragging) return;
+    const onMove = (ev: globalThis.PointerEvent) => {
+      const maxW = Math.min(CTX_MAX_W, Math.max(CTX_MIN_W, window.innerWidth - 640));
+      setCtxW(Math.max(CTX_MIN_W, Math.min(maxW, Math.round(window.innerWidth - ev.clientX))));
+    };
+    const onUp = () => {
+      setCtxDragging(false);
+      document.body.style.userSelect = "";
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [ctxDragging]);
+
+  const startCtxDrag = (ev: PointerEvent<HTMLDivElement>) => {
+    ev.preventDefault();
+    setCtxDragging(true);
+    document.body.style.userSelect = "none";
+  };
+
+  const onCtxKeyResize = (ev: KeyboardEvent<HTMLDivElement>) => {
+    const step = ({ ArrowLeft: 20, ArrowRight: -20 } as Record<string, number>)[ev.key];
+    if (!step) return;
+    ev.preventDefault();
+    const maxW = Math.min(CTX_MAX_W, Math.max(CTX_MIN_W, window.innerWidth - 640));
+    setCtxW((w) => Math.max(CTX_MIN_W, Math.min(maxW, w + step)));
+  };
+
+  const handleConfirmDelete = async (chat: SavedChat) => {
+    const ok = await askConfirm({
+      title: "Eliminare definitivamente questa chat?",
+      body: `La chat «${chat.title}» verrà rimossa subito e non potrà essere recuperata.`,
+      confirmLabel: "Elimina",
+      cancelLabel: "Annulla",
+      danger: true,
+    });
+    if (ok) {
+      actions.onDeleteChat(chat.id);
+    }
+  };
 
   const filteredChats = chats.filter((c) => {
     const q = search.trim().toLowerCase();
@@ -181,12 +242,14 @@ export function VariantD(props: VariantProps) {
     );
   });
 
-  const todayChats = filteredChats.filter((c) => c.group === "today");
-  const weekChats = filteredChats.filter((c) => c.group === "week");
+  const activeChats = filteredChats.filter((c) => !c.archived);
+  const todayChats = activeChats.filter((c) => c.group === "today");
+  const weekChats = activeChats.filter((c) => c.group === "week");
+  const archivedChats = filteredChats.filter((c) => Boolean(c.archived));
 
   const handleSend = () => {
     const text = draft.trim();
-    if (!text || isStreaming) return;
+    if (!text || isStreaming || activeChat.archived) return;
     actions.onSendMessage(text);
     setDraft("");
   };
@@ -208,13 +271,29 @@ export function VariantD(props: VariantProps) {
   };
 
   const starters = activeChat.transaction ? STARTER_PROMPTS_WITH_TX : STARTER_PROMPTS_FREE;
-  const proveCount = activeChat.evidence.length + (activeChat.handOver ? 1 : 0);
+  const proveCount = activeChat.evidence.length;
 
   const renderContextPane = (docked: boolean) => (
     <aside
       className={`${styles.contextPane} ${docked ? styles.contextPaneDocked : ""}`}
+      style={!docked ? ({ "--ctx-w": `${ctxW}px` } as CSSProperties) : undefined}
       aria-label="Contesto e prove"
     >
+      {!docked ? (
+        <div
+          className={`${styles.ctxResize} ${ctxDragging ? styles.ctxResizeDragging : ""}`}
+          role="separator"
+          tabIndex={0}
+          aria-orientation="vertical"
+          aria-label="Larghezza pannello Contesto e prove (trascina, o ← →)"
+          aria-valuemin={CTX_MIN_W}
+          aria-valuemax={CTX_MAX_W}
+          aria-valuenow={ctxW}
+          onPointerDown={startCtxDrag}
+          onKeyDown={onCtxKeyResize}
+        />
+      ) : null}
+
       <div className={styles.contextPaneHead}>
         <span className={styles.contextPaneTitle}>
           <BookOpen size={14} aria-hidden="true" />
@@ -276,15 +355,15 @@ export function VariantD(props: VariantProps) {
             <div className={styles.nbActionRow}>
               <button
                 type="button"
-                className="btn"
+                className={`btn ${styles.nbActionBtn}`}
                 onClick={actions.onOpenTransactionSection}
               >
                 Percorso
-                <ArrowUpRight size={13} aria-hidden="true" />
+                <ArrowUpRight size={12} aria-hidden="true" />
               </button>
               <button
                 type="button"
-                className="btn quiet"
+                className={`btn quiet ${styles.nbActionBtn}`}
                 onClick={() =>
                   actions.onCopyText(activeChat.transaction!.id, "ID transaction copiato")
                 }
@@ -294,7 +373,7 @@ export function VariantD(props: VariantProps) {
               </button>
               <button
                 type="button"
-                className="btn quiet"
+                className={`btn quiet ${styles.nbActionBtn} ${styles.nbActionEnd}`}
                 onClick={actions.onDetachTransaction}
               >
                 <Unlink size={12} aria-hidden="true" />
@@ -307,7 +386,11 @@ export function VariantD(props: VariantProps) {
             <div className={styles.nbMetaRow}>Nessuna transaction collegata a questa chat.</div>
             {pageTransaction ? (
               <div className={styles.nbActionRow}>
-                <button type="button" className="btn" onClick={actions.onAttachPageTransaction}>
+                <button
+                  type="button"
+                  className={`btn ${styles.nbActionBtn}`}
+                  onClick={actions.onAttachPageTransaction}
+                >
                   Collega {shortTxId(pageTransaction.id)}
                 </button>
               </div>
@@ -365,136 +448,105 @@ export function VariantD(props: VariantProps) {
           })
         )}
       </section>
-
-      {/* 3. Continua in locale readiness card */}
-      <section className={`${styles.nbCard} ${!docked ? styles.sectionContextCard : ""}`}>
-        <div className={styles.nbCardHead}>
-          <span className={styles.nbTitle}>
-            <GitBranch size={13} aria-hidden="true" />
-            Continua in locale
-          </span>
-          {activeChat.handOver ? (
-            <span className={styles.countPill}>
-              {activeChat.handOver.localRepoFound ? "Repo pronto" : "Solo B"}
-            </span>
-          ) : null}
-        </div>
-
-        {!activeChat.handOver ? (
-          <div className={styles.nbMetaRow}>
-            Si attiva quando la diagnosi raccoglie risultati e ipotesi da portare sul repository
-            locale.
-          </div>
-        ) : (
-          <>
-            <div className={styles.nbMetaRow}>
-              <CheckCircle2 size={14} style={{ color: "var(--ok)" }} aria-hidden="true" />
-              <span>
-                {activeChat.handOver.findings.length} risultati ·{" "}
-                {activeChat.handOver.hypotheses.length} ipotesi pronte
-              </span>
-            </div>
-            {activeChat.handOver.localRepoFound ? (
-              <div className={styles.nbMetaRow}>
-                <span>
-                  Repo locale: <strong className="mono">{activeChat.handOver.localRepoName}</strong>{" "}
-                  ({activeChat.handOver.localGitDescribe})
-                </span>
-              </div>
-            ) : (
-              <div className={styles.nbMetaRow} style={{ color: "var(--warn)" }}>
-                <AlertTriangle size={13} aria-hidden="true" />
-                <span>Repo locale assente: disponibile il report per VS Code (B).</span>
-              </div>
-            )}
-            <div className={styles.nbActionRow}>
-              <button
-                type="button"
-                className="btn primary"
-                onClick={actions.onLaunchHandOverVsCode}
-              >
-                <ExternalLink size={13} aria-hidden="true" />
-                Apri in VS Code
-              </button>
-              {activeChat.handOver.cliForkAvailable ? (
-                <button type="button" className="btn" onClick={actions.onCopyHandOverCli}>
-                  Copia CLI
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="btn quiet"
-                onClick={() => setHandOverOpen(true)}
-              >
-                Anteprima report
-              </button>
-            </div>
-          </>
-        )}
-      </section>
     </aside>
   );
 
-  const renderComposerCard = (compactBottom = false) => (
-    <div className={`${styles.composerCard} ${compactBottom ? styles.bottomComposerCard : ""}`}>
-      <label className="sr-only" htmlFor={compactBottom ? "var-d-bottom-input" : "var-d-composer"}>
-        Scrivi un messaggio alla chat
-      </label>
-      <textarea
-        id={compactBottom ? "var-d-bottom-input" : "var-d-composer"}
-        className={styles.composerInput}
-        rows={compactBottom ? 3 : 2}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={handleComposerKeyDown}
-        placeholder={
-          activeChat.transaction
-            ? `Chiedi su ${shortTxId(activeChat.transaction.id)} (Invio per inviare)`
-            : "Chiedi su log, pod o servizi TIM… (Invio per inviare)"
-        }
-      />
-      <div className={styles.composerBar}>
-        <div className={styles.composerLeft}>
-          <ModelSelector
-            models={models}
-            activeModelId={activeModelId}
-            defaultModelId={defaultModelId}
-            onSelectModel={actions.onSelectModel}
-            onSetDefaultModel={actions.onSetDefaultModel}
-            compact={!isSection}
-          />
-          {activeChat.handOver && !compactBottom ? (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => setHandOverOpen(true)}
-            >
-              <ExternalLink size={14} aria-hidden="true" />
-              Continua in locale
-            </button>
-          ) : null}
-        </div>
-        <div className={styles.composerRight}>
-          {isStreaming ? (
-            <button type="button" className="btn danger" onClick={actions.onStopStreaming}>
-              <Square size={13} aria-hidden="true" />
-              Ferma
-            </button>
-          ) : (
+  const renderComposerCard = (compactBottom = false) => {
+    if (activeChat.archived) {
+      return (
+        <div className={styles.archivedBar} role="status">
+          <div className={styles.archivedBarLeft}>
+            <Archive size={16} aria-hidden="true" style={{ color: "var(--muted)", flexShrink: 0 }} />
+            <div className={styles.archivedBarText}>
+              <strong>Chat archiviata (sola lettura)</strong>
+              <span className={styles.archivedBarSub}>
+                Ripristinala per continuare a scrivere in questa conversazione.
+              </span>
+            </div>
+          </div>
+          <div className={styles.archivedBarActions}>
             <button
               type="button"
               className="btn primary"
-              disabled={!draft.trim()}
-              onClick={handleSend}
+              onClick={() => actions.onRestoreChat(activeChat.id)}
             >
-              <Send size={14} aria-hidden="true" />
-              Invia
+              <ArchiveRestore size={14} aria-hidden="true" />
+              Ripristina
             </button>
-          )}
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => void handleConfirmDelete(activeChat)}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              Elimina
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className={`${styles.composerCard} ${compactBottom ? styles.bottomComposerCard : ""}`}>
+        <label className="sr-only" htmlFor={compactBottom ? "var-d-bottom-input" : "var-d-composer"}>
+          Scrivi un messaggio alla chat
+        </label>
+        <textarea
+          id={compactBottom ? "var-d-bottom-input" : "var-d-composer"}
+          className={styles.composerInput}
+          rows={compactBottom ? 3 : 2}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={handleComposerKeyDown}
+          placeholder={
+            activeChat.transaction
+              ? `Chiedi su ${shortTxId(activeChat.transaction.id)} (Invio per inviare)`
+              : "Chiedi su log, pod o servizi TIM… (Invio per inviare)"
+          }
+        />
+        <div className={styles.composerBar}>
+          <div className={styles.composerLeft}>
+            <ModelSelector
+              models={models}
+              activeModelId={activeModelId}
+              defaultModelId={defaultModelId}
+              onSelectModel={actions.onSelectModel}
+              onSetDefaultModel={actions.onSetDefaultModel}
+              compact={!isSection}
+            />
+            {activeChat.handOver && !compactBottom ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setHandOverOpen(true)}
+              >
+                <ExternalLink size={14} aria-hidden="true" />
+                Continua in locale
+              </button>
+            ) : null}
+          </div>
+          <div className={styles.composerRight}>
+            {isStreaming ? (
+              <button type="button" className="btn danger" onClick={actions.onStopStreaming}>
+                <Square size={13} aria-hidden="true" />
+                Ferma
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn primary"
+                disabled={!draft.trim()}
+                onClick={handleSend}
+              >
+                <Send size={14} aria-hidden="true" />
+                Invia
+              </button>
+            )}
+          </div>
         </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const messageFeed = (
     <div className={styles.feed}>
@@ -795,17 +847,20 @@ export function VariantD(props: VariantProps) {
                             <span>Chat libera</span>
                           )}
                         </span>
-                        <button
-                          type="button"
-                          className={styles.railDelete}
-                          aria-label={`Elimina ${c.title}`}
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            actions.onDeleteChat(c.id);
-                          }}
-                        >
-                          <Trash2 size={13} aria-hidden="true" />
-                        </button>
+                        <div className={styles.railRowActions}>
+                          <button
+                            type="button"
+                            className={styles.railActionBtn}
+                            aria-label={`Archivia ${c.title}`}
+                            title="Archivia chat"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              actions.onArchiveChat(c.id);
+                            }}
+                          >
+                            <Archive size={13} aria-hidden="true" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -813,49 +868,141 @@ export function VariantD(props: VariantProps) {
 
                 {weekChats.length > 0 ? (
                   <div className={styles.railGroup}>
-                    <div className={styles.railGroupTitle}>Ultimi 7 giorni</div>
-                    {weekChats.map((c) => (
-                      <div
-                        key={c.id}
-                        role="button"
-                        tabIndex={0}
-                        className={`${styles.railItem} ${c.id === activeChat.id ? styles.railItemActive : ""}`}
-                        onClick={() => actions.onSelectChat(c.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            actions.onSelectChat(c.id);
-                          }
-                        }}
-                      >
-                        <span className={styles.railItemTitle}>{c.title}</span>
-                        <span className={styles.railItemMeta}>
-                          {c.transaction ? (
-                            <EnvBadge env={c.transaction.environment} />
-                          ) : (
-                            <span>Libera</span>
-                          )}
-                          <span
-                            className={c.expiresInDays <= 1 ? styles.railExpirySoon : undefined}
+                    <button
+                      type="button"
+                      className={styles.railGroupToggle}
+                      aria-expanded={weekOpen}
+                      onClick={() => setWeekOpen((v) => !v)}
+                    >
+                      {weekOpen ? (
+                        <ChevronDown size={13} aria-hidden="true" />
+                      ) : (
+                        <ChevronRight size={13} aria-hidden="true" />
+                      )}
+                      <span>Ultimi 7 giorni</span>
+                      <span className={styles.railGroupCount}>{weekChats.length}</span>
+                    </button>
+                    {weekOpen
+                      ? weekChats.map((c) => (
+                          <div
+                            key={c.id}
+                            role="button"
+                            tabIndex={0}
+                            className={`${styles.railItem} ${c.id === activeChat.id ? styles.railItemActive : ""}`}
+                            onClick={() => actions.onSelectChat(c.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                actions.onSelectChat(c.id);
+                              }
+                            }}
                           >
-                            {c.expiresInDays <= 1
-                              ? "Scade domani"
-                              : `Scade fra ${c.expiresInDays} gg`}
-                          </span>
-                        </span>
-                        <button
-                          type="button"
-                          className={styles.railDelete}
-                          aria-label={`Elimina ${c.title}`}
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            actions.onDeleteChat(c.id);
-                          }}
-                        >
-                          <Trash2 size={13} aria-hidden="true" />
-                        </button>
-                      </div>
-                    ))}
+                            <span className={styles.railItemTitle}>{c.title}</span>
+                            <span className={styles.railItemMeta}>
+                              {c.transaction ? (
+                                <EnvBadge env={c.transaction.environment} />
+                              ) : (
+                                <span>Libera</span>
+                              )}
+                              <span
+                                className={
+                                  c.expiresInDays <= 1 ? styles.railExpirySoon : undefined
+                                }
+                              >
+                                {c.expiresInDays <= 1
+                                  ? "Scade domani"
+                                  : `Scade fra ${c.expiresInDays} gg`}
+                              </span>
+                            </span>
+                            <div className={styles.railRowActions}>
+                              <button
+                                type="button"
+                                className={styles.railActionBtn}
+                                aria-label={`Archivia ${c.title}`}
+                                title="Archivia chat"
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  actions.onArchiveChat(c.id);
+                                }}
+                              >
+                                <Archive size={13} aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        ))
+                      : null}
+                  </div>
+                ) : null}
+
+                {archivedChats.length > 0 ? (
+                  <div className={styles.railGroup}>
+                    <button
+                      type="button"
+                      className={styles.railGroupToggle}
+                      aria-expanded={archivedOpen}
+                      onClick={() => setArchivedOpen((v) => !v)}
+                    >
+                      {archivedOpen ? (
+                        <ChevronDown size={13} aria-hidden="true" />
+                      ) : (
+                        <ChevronRight size={13} aria-hidden="true" />
+                      )}
+                      <span>Archiviate</span>
+                      <span className={styles.railGroupCount}>{archivedChats.length}</span>
+                    </button>
+                    {archivedOpen
+                      ? archivedChats.map((c) => (
+                          <div
+                            key={c.id}
+                            role="button"
+                            tabIndex={0}
+                            className={`${styles.railItem} ${styles.railItemArchived} ${c.id === activeChat.id ? styles.railItemActive : ""}`}
+                            onClick={() => actions.onSelectChat(c.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                actions.onSelectChat(c.id);
+                              }
+                            }}
+                          >
+                            <span className={styles.railItemTitle}>{c.title}</span>
+                            <span className={styles.railItemMeta}>
+                              {c.transaction ? (
+                                <EnvBadge env={c.transaction.environment} />
+                              ) : (
+                                <span>Libera</span>
+                              )}
+                              <span>Archiviata</span>
+                            </span>
+                            <div className={styles.railRowActions}>
+                              <button
+                                type="button"
+                                className={styles.railActionBtn}
+                                aria-label={`Ripristina ${c.title}`}
+                                title="Ripristina chat"
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  actions.onRestoreChat(c.id);
+                                }}
+                              >
+                                <ArchiveRestore size={13} aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                className={`${styles.railActionBtn} ${styles.railActionDanger}`}
+                                aria-label={`Elimina ${c.title}`}
+                                title="Elimina definitivamente"
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  void handleConfirmDelete(c);
+                                }}
+                              >
+                                <Trash2 size={13} aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        ))
+                      : null}
                   </div>
                 ) : null}
               </div>
@@ -930,19 +1077,51 @@ export function VariantD(props: VariantProps) {
               >
                 <span className={styles.railItemTitle}>+ Nuova chat</span>
               </DropdownMenu.Item>
-              {chats.map((c) => (
-                <DropdownMenu.Item
-                  key={c.id}
-                  className={`${styles.railItem} ${c.id === activeChat.id ? styles.railItemActive : ""}`}
-                  onSelect={() => actions.onSelectChat(c.id)}
-                >
-                  <span className={styles.railItemTitle}>{c.title}</span>
-                  <span className={styles.railItemMeta}>
-                    {c.transaction ? <EnvBadge env={c.transaction.environment} /> : <span>Libera</span>}
-                    <span>{c.updatedLabel}</span>
-                  </span>
-                </DropdownMenu.Item>
-              ))}
+              {chats
+                .filter((c) => !c.archived)
+                .map((c) => (
+                  <DropdownMenu.Item
+                    key={c.id}
+                    className={`${styles.railItem} ${c.id === activeChat.id ? styles.railItemActive : ""}`}
+                    onSelect={() => actions.onSelectChat(c.id)}
+                  >
+                    <span className={styles.railItemTitle}>{c.title}</span>
+                    <span className={styles.railItemMeta}>
+                      {c.transaction ? (
+                        <EnvBadge env={c.transaction.environment} />
+                      ) : (
+                        <span>Libera</span>
+                      )}
+                      <span>{c.updatedLabel}</span>
+                    </span>
+                  </DropdownMenu.Item>
+                ))}
+              {chats.some((c) => c.archived) ? (
+                <>
+                  <div className={styles.railGroupTitle} style={{ marginTop: 6 }}>
+                    Archiviate
+                  </div>
+                  {chats
+                    .filter((c) => c.archived)
+                    .map((c) => (
+                      <DropdownMenu.Item
+                        key={c.id}
+                        className={`${styles.railItem} ${c.id === activeChat.id ? styles.railItemActive : ""}`}
+                        onSelect={() => actions.onSelectChat(c.id)}
+                      >
+                        <span className={styles.railItemTitle}>{c.title}</span>
+                        <span className={styles.railItemMeta}>
+                          {c.transaction ? (
+                            <EnvBadge env={c.transaction.environment} />
+                          ) : (
+                            <span>Libera</span>
+                          )}
+                          <span>Archiviata</span>
+                        </span>
+                      </DropdownMenu.Item>
+                    ))}
+                </>
+              ) : null}
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>

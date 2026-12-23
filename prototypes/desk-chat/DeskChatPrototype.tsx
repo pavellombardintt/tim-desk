@@ -300,6 +300,7 @@ export function DeskChatPrototype() {
         updatedLabel: "Ora",
         group: "today",
         expiresInDays: 7,
+        archived: false,
         transaction: withPageTx ? pageTransaction : null,
         messages: [],
         evidence: [],
@@ -308,6 +309,14 @@ export function DeskChatPrototype() {
       setChats((prev) => [newChat, ...prev]);
       setActiveChatId(id);
       setIsStreaming(false);
+    },
+    onArchiveChat: (chatId) => {
+      setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, archived: true } : c)));
+      showToast("Chat spostata in Archiviate");
+    },
+    onRestoreChat: (chatId) => {
+      setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, archived: false } : c)));
+      showToast("Chat ripristinata · ora puoi scrivere");
     },
     onDeleteChat: (chatId) => {
       setChats((prev) => {

@@ -77,6 +77,36 @@
   color: var(--muted);
 }
 
+.railGroupToggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  text-align: left;
+}
+
+.railGroupToggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.railGroupCount {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
 .railGroup {
   display: flex;
   flex-direction: column;
@@ -89,7 +119,7 @@
   flex-direction: column;
   gap: 4px;
   width: 100%;
-  padding: 9px 28px 9px 10px;
+  padding: 9px 32px 9px 10px;
   border: 1px solid transparent;
   border-radius: var(--radius);
   background: transparent;
@@ -97,13 +127,20 @@
   cursor: pointer;
 }
 
+.railItemArchived {
+  padding-right: 58px;
+  opacity: 0.82;
+}
+
 .railItem:hover {
   background: var(--hover);
+  opacity: 1;
 }
 
 .railItemActive {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  opacity: 1;
 }
 
 .railItemTitle {
@@ -129,10 +166,22 @@
   font-weight: 600;
 }
 
-.railDelete {
+.railRowActions {
   position: absolute;
   top: 7px;
   right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+}
+
+.railItem:hover .railRowActions,
+.railItem:focus-within .railRowActions {
+  opacity: 1;
+}
+
+.railActionBtn {
   width: 24px;
   height: 24px;
   border: 0;
@@ -141,18 +190,60 @@
   color: var(--muted);
   display: grid;
   place-items: center;
-  opacity: 0;
   cursor: pointer;
 }
 
-.railItem:hover .railDelete,
-.railItem:focus-within .railDelete {
-  opacity: 1;
+.railActionBtn:hover {
+  background: var(--surface);
+  color: var(--text);
 }
 
-.railDelete:hover {
+.railActionDanger:hover {
   background: var(--surface);
   color: var(--bad);
+}
+
+/* Read-only notice bar when viewing an archived chat */
+.archivedBar {
+  max-width: 820px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--text);
+  --ctl: 32px;
+}
+
+.archivedBarLeft {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.archivedBarText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.archivedBarSub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.archivedBarActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .railFoot {
@@ -674,9 +765,10 @@
   gap: 6px;
 }
 
-/* Right on-demand Contesto e prove inspector pane (from B) */
+/* Right on-demand resizable Contesto e prove inspector pane (from B) */
 .contextPane {
-  width: 364px;
+  position: relative;
+  width: var(--ctx-w, 380px);
   flex-shrink: 0;
   min-height: 0;
   overflow-y: auto;
@@ -693,6 +785,37 @@
   flex: 1;
   border-left: 0;
   background: var(--bg);
+}
+
+.ctxResize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  z-index: 8;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.ctxResize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  transition: background 0.15s;
+}
+
+.ctxResize:hover::after,
+.ctxResizeDragging::after,
+.ctxResize:focus-visible::after {
+  background: var(--accent-text);
+}
+
+.ctxResize:focus-visible {
+  outline: none;
 }
 
 .contextPaneHead {
@@ -764,9 +887,20 @@
 
 .nbActionRow {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
   --ctl: 28px;
+}
+
+.nbActionBtn {
+  padding: 0 9px;
+  font-size: 12px;
+  gap: 4px;
+}
+
+.nbActionEnd {
+  margin-left: auto;
 }
 
 .evidenceItem {
