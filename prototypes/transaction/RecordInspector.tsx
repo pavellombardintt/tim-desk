@@ -50,6 +50,8 @@ const PRIMARY_KEYS = new Set([
   "Evento.url",
   "kubernetes.container.name",
   "kubernetes.container.image",
+  "container.image.name",
+  "kubernetes.pod.name",
 ]);
 
 function extractVersion(image: unknown): string | null {
@@ -75,6 +77,7 @@ export function RecordInspector({
   const [activeTab, setActiveTab] = useState<InspectorTab>("fields");
   const [fieldsSide, setFieldsSide] = useState<"res" | "req">("res");
   const [fieldFilter, setFieldFilter] = useState("");
+  const [otherFieldsOpen, setOtherFieldsOpen] = useState(false);
   const [headersOpen, setHeadersOpen] = useState(true);
   const [loadedBodies, setLoadedBodies] = useState<{
     req: TransactionRecordBodies | null;
@@ -87,6 +90,7 @@ export function RecordInspector({
     setActiveTab("fields");
     setFieldsSide("res");
     setFieldFilter("");
+    setOtherFieldsOpen(false);
     setHeadersOpen(true);
     setLoadedBodies({ req: null, res: null });
   }, [rowSig]);
@@ -94,7 +98,11 @@ export function RecordInspector({
   const activeFieldKey = hasPair && fieldsSide === "req" ? reqKey : resKey;
   const record = useMemo(() => getRecordFields(activeFieldKey), [activeFieldKey]);
 
-  const deployedVersion = extractVersion(record.fields["kubernetes.container.image"]) ?? row.deployedVersion ?? null;
+  const deployedVersion =
+    extractVersion(record.fields["container.image.name"]) ??
+    extractVersion(record.fields["kubernetes.container.image"]) ??
+    row.deployedVersion ??
+    null;
   const tone = statusTone(row.status, row.bad);
 
   const errorNote = useMemo(() => {
@@ -328,17 +336,33 @@ export function RecordInspector({
 
             {otherFields.length > 0 ? (
               <div className={styles.fieldGroup}>
-                <div className={styles.groupLabel}>Altri campi</div>
-                <dl className={styles.kvGrid}>
-                  {otherFields.map(([k, v]) => (
-                    <div key={k} className={styles.kvRow}>
-                      <dt className={styles.kvKey}>{k}</dt>
-                      <dd className={styles.kvVal}>
-                        <code>{String(v)}</code>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
+                <button
+                  type="button"
+                  className={styles.sectionToggle}
+                  aria-expanded={otherFieldsOpen || Boolean(fieldFilter.trim())}
+                  onClick={() => setOtherFieldsOpen((v) => !v)}
+                >
+                  {otherFieldsOpen || fieldFilter.trim() ? (
+                    <ChevronDown size={14} aria-hidden="true" />
+                  ) : (
+                    <ChevronRight size={14} aria-hidden="true" />
+                  )}
+                  <span className={styles.groupLabel}>
+                    Altri campi tecnici ({otherFields.length})
+                  </span>
+                </button>
+                {otherFieldsOpen || fieldFilter.trim() ? (
+                  <dl className={styles.kvGrid}>
+                    {otherFields.map(([k, v]) => (
+                      <div key={k} className={styles.kvRow}>
+                        <dt className={styles.kvKey}>{k}</dt>
+                        <dd className={styles.kvVal}>
+                          <code>{String(v)}</code>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : null}
               </div>
             ) : null}
 

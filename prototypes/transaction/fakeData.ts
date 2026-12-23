@@ -14,6 +14,7 @@ import type {
   TransactionRecordBodies,
   TransactionRecordFields,
 } from "./types";
+import { WONDERFUL_REAL_BODIES, WONDERFUL_REAL_FIELDS } from "./wonderfulRealData";
 
 const BASE = Date.parse("2026-12-23T09:23:49.315Z") / 1000;
 const PROD_BASE = Date.parse("2026-12-23T09:40:00.000Z") / 1000;
@@ -1978,6 +1979,9 @@ const RECORD_BODIES_MAP: Record<string, TransactionRecordBodies> = {
 };
 
 export function getRecordFields(key: string): TransactionRecordFields {
+  if (WONDERFUL_REAL_FIELDS[key]) {
+    return WONDERFUL_REAL_FIELDS[key];
+  }
   if (RECORD_FIELDS_MAP[key]) {
     return RECORD_FIELDS_MAP[key];
   }
@@ -2002,6 +2006,9 @@ export function getRecordFields(key: string): TransactionRecordFields {
 }
 
 export function getRecordBodies(key: string): TransactionRecordBodies {
+  if (WONDERFUL_REAL_BODIES[key]) {
+    return WONDERFUL_REAL_BODIES[key];
+  }
   if (RECORD_BODIES_MAP[key]) {
     return RECORD_BODIES_MAP[key];
   }
