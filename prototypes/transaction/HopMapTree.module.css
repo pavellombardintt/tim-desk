@@ -8,7 +8,26 @@
 .hScroller {
   overflow-x: auto;
   overflow-y: visible;
-  padding: 2px 2px 6px;
+  padding: 4px 4px 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.hScroller::-webkit-scrollbar {
+  height: 7px;
+}
+
+.hScroller::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.hScroller::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+.hScroller::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
 }
 
 .hCanvas {

@@ -14,6 +14,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Copy,
   Filter,
@@ -30,11 +31,11 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import { EmptyAndErrorState } from "./EmptyAndErrorState";
 import { getRecordFields, TIME_WINDOWS } from "./fakeData";
-import { HopMapTree, type HopMapMode } from "./HopMapTree";
+import { HopMapTree } from "./HopMapTree";
 import { buildHopTree, treeMetrics } from "./hopTree";
 import {
   findFirstBadRow,
@@ -58,12 +59,6 @@ interface VariantDProps {
   pendingConfirmations: number;
 }
 
-const MAP_MODE_OPTIONS: { id: HopMapMode; label: string }[] = [
-  { id: "left-tree", label: "1. Colonna sx" },
-  { id: "compact-top", label: "2. Fascia alta 2 col." },
-  { id: "vertical-tree", label: "3. Albero verticale" },
-];
-
 function KindIcon({ kind, size = 14 }: { kind: ExchangeKind; size?: number }) {
   if (kind === "gateway") return <Globe2 size={size} aria-hidden="true" />;
   if (kind === "bff") return <Layers size={size} aria-hidden="true" />;
@@ -72,18 +67,31 @@ function KindIcon({ kind, size = 14 }: { kind: ExchangeKind; size?: number }) {
 
 export function VariantD({ state, actions, pendingConfirmations }: VariantDProps) {
   const [trovaOpen, setTrovaOpen] = useState(() => !state.activeId);
-  const [mapMode, setMapMode] = useState<HopMapMode>("left-tree");
   const [mapCollapsed, setMapCollapsed] = useState(false);
   const [mapModalOpen, setMapModalOpen] = useState(false);
+  const [mapScroll, setMapScroll] = useState<{ canLeft: boolean; canRight: boolean; scrollBy: (d: number) => void }>({
+    canLeft: false,
+    canRight: false,
+    scrollBy: () => {},
+  });
 
   const [focusedService, setFocusedService] = useState<string | null>(null);
   const [onlyErrors, setOnlyErrors] = useState(false);
   const [pathFilter, setPathFilter] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [expandedModalOpen, setExpandedModalOpen] = useState(false);
-  const [inspectorW, setInspectorW] = useState(440);
+  const [inspectorW, setInspectorW] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const splitRef = useRef<HTMLDivElement | null>(null);
+
+  const handleMapScrollState = useCallback(
+    (next: { canLeft: boolean; canRight: boolean; scrollBy: (d: number) => void }) => {
+      setMapScroll((prev) =>
+        prev.canLeft === next.canLeft && prev.canRight === next.canRight ? prev : next,
+      );
+    },
+    [],
+  );
 
   const firstBad = useMemo(() => findFirstBadRow(state.data), [state.data]);
   const hopRoots = useMemo(() => buildHopTree(state.data), [state.data]);
@@ -229,7 +237,7 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
       const box = splitRef.current?.getBoundingClientRect();
       if (!box) return;
       const next = Math.round(box.right - ev.clientX);
-      setInspectorW(Math.max(360, Math.min(720, next)));
+      setInspectorW(Math.max(380, Math.min(Math.round(box.width * 0.65), next)));
     };
     const onUp = () => {
       setDragging(false);
@@ -340,21 +348,30 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
             </button>
           ) : null}
 
-          <div className={styles.modeSwitch} role="group" aria-label="Opzione layout mappa">
-            {MAP_MODE_OPTIONS.map((opt) => (
+          {!mapCollapsed && (mapScroll.canLeft || mapScroll.canRight) ? (
+            <div className={styles.scrollNavGroup} aria-label="Scorri mappa dei salti">
               <button
-                key={opt.id}
                 type="button"
-                className={`${styles.modeBtn} ${mapMode === opt.id ? styles.modeBtnActive : ""}`}
-                onClick={() => {
-                  setMapMode(opt.id);
-                  setMapCollapsed(false);
-                }}
+                className={styles.scrollNavBtn}
+                disabled={!mapScroll.canLeft}
+                aria-label="Scorri mappa a sinistra"
+                title="Scorri mappa a sinistra"
+                onClick={() => mapScroll.scrollBy(-260)}
               >
-                {opt.label}
+                <ChevronLeft size={14} aria-hidden="true" />
               </button>
-            ))}
-          </div>
+              <button
+                type="button"
+                className={styles.scrollNavBtn}
+                disabled={!mapScroll.canRight}
+                aria-label="Scorri mappa a destra"
+                title="Scorri mappa a destra"
+                onClick={() => mapScroll.scrollBy(260)}
+              >
+                <ChevronRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
 
           {!mapCollapsed ? (
             <button
@@ -374,10 +391,11 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
       {!mapCollapsed ? (
         <HopMapTree
           roots={hopRoots}
-          mode={mapMode}
+          mode="left-tree"
           focusedService={focusedService}
           onFocusService={setFocusedService}
           onJumpToRow={jumpToRow}
+          onScrollStateChange={handleMapScrollState}
         />
       ) : null}
     </section>
@@ -395,9 +413,8 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
         <div className={shared.noticeWarn} role="status">
           <AlertTriangle size={16} aria-hidden="true" />
           <span>
-            Mostrati solo i primi{" "}
-            {state.data.exchanges.flatMap((x) => x.rows).flatMap((r) => r.records).length} record di{" "}
-            {state.data.total}.
+            Percorso troncato: questa transaction ha {state.data.total.toLocaleString("it-IT")} record su Kibana,
+            vengono mostrati solo i primi 1.000.
           </span>
         </div>
       ) : null}
@@ -409,6 +426,18 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
       <SectionTopBar state={state} actions={actions} pendingConfirmations={pendingConfirmations} />
 
       <div className={styles.toolbar}>
+        <button
+          type="button"
+          className={`${shared.btnSm} ${styles.tallBtn} ${trovaOpen ? shared.btnSmPrimary : ""}`}
+          aria-expanded={trovaOpen}
+          onClick={() => setTrovaOpen((v) => !v)}
+        >
+          {trovaOpen ? <PanelLeftClose size={14} aria-hidden="true" /> : <Search size={14} aria-hidden="true" />}
+          {trovaOpen ? "Chiudi Trova" : "Trova la transaction"}
+        </button>
+
+        <span className={styles.toolbarSep} aria-hidden="true" />
+
         <form
           className={styles.idForm}
           onSubmit={(e) => {
@@ -477,18 +506,6 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
             </option>
           ))}
         </select>
-
-        <span className={shared.topGrow} />
-
-        <button
-          type="button"
-          className={`${shared.btnSm} ${trovaOpen ? shared.btnSmPrimary : ""}`}
-          aria-expanded={trovaOpen}
-          onClick={() => setTrovaOpen((v) => !v)}
-        >
-          {trovaOpen ? <PanelLeftClose size={14} aria-hidden="true" /> : <Search size={14} aria-hidden="true" />}
-          {trovaOpen ? "Chiudi Trova" : "Trova la transaction"}
-        </button>
       </div>
 
       <div className={`${styles.bodyGrid} ${trovaOpen ? styles.bodyGridWithTrova : ""}`}>
@@ -525,42 +542,15 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
               <EmptyAndErrorState state={state} actions={actions} onOpenTrova={() => setTrovaOpen(true)} />
             </div>
           ) : (
-            <>
-              {mapMode === "compact-top" ? (
-                <div className={styles.compactTopBand}>
-                  <div className={styles.compactTopGrid}>
-                    <div className={styles.compactTopLeft}>{hopMapCard}</div>
-                    <div className={styles.compactTopRight}>
-                      {firstBadCard ?? (
-                        <div className={styles.okSummaryBox}>
-                          <CheckCircle2 size={18} color="var(--ok)" aria-hidden="true" />
-                          <div>
-                            <div className={styles.okSummaryTitle}>Nessuna anomalia rilevata</div>
-                            <div className={styles.okSummarySub}>
-                              {state.data!.total} record · {state.data!.exchanges.length} servizi attraversati
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  {noticesBlock}
-                </div>
-              ) : null}
-
-              <div
-                ref={splitRef}
-                className={`${styles.split} ${selectedEntry ? styles.splitWithInspector : ""}`}
-                style={{ "--insp-w": `${inspectorW}px` } as React.CSSProperties}
-              >
-                <div className={styles.pathCol}>
-                  {mapMode !== "compact-top" ? (
-                    <>
-                      {hopMapCard}
-                      {firstBadCard}
-                      {noticesBlock}
-                    </>
-                  ) : null}
+            <div
+              ref={splitRef}
+              className={`${styles.split} ${selectedEntry ? styles.splitWithInspector : ""}`}
+              style={inspectorW !== null ? ({ "--insp-w": `${inspectorW}px` } as React.CSSProperties) : undefined}
+            >
+              <div className={styles.pathCol}>
+                {hopMapCard}
+                {firstBadCard}
+                {noticesBlock}
 
                   <div className={styles.pathControls}>
                     <div className={shared.segmented} role="group" aria-label="Filtra righe del percorso">
@@ -782,7 +772,6 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
                   </>
                 ) : null}
               </div>
-            </>
           )}
         </div>
       </div>

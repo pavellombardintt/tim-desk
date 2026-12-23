@@ -57,6 +57,13 @@
   padding: 0 14px;
 }
 
+.toolbarSep {
+  width: 1px;
+  height: 22px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
 .bodyGrid {
   flex: 1;
   display: grid;
@@ -182,6 +189,37 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.scrollNavGroup {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  padding: 1px;
+}
+
+.scrollNavBtn {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.scrollNavBtn:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+.scrollNavBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .modeSwitch {
@@ -334,7 +372,7 @@
 }
 
 .splitWithInspector {
-  grid-template-columns: minmax(0, 1fr) 5px clamp(360px, var(--insp-w, 440px), 46vw);
+  grid-template-columns: minmax(0, 1fr) 5px var(--insp-w, clamp(440px, 43%, 880px));
 }
 
 .pathCol {

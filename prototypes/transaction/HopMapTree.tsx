@@ -1,8 +1,6 @@
 import {
   AlertTriangle,
   ArrowRight,
-  ChevronLeft,
-  ChevronRight,
   CornerDownRight,
   GitBranch,
   Globe2,
@@ -27,6 +25,7 @@ interface HopMapTreeProps {
   onFocusService: (name: string | null) => void;
   onJumpToRow: (rowKey: string) => void;
   expanded?: boolean;
+  onScrollStateChange?: (state: { canLeft: boolean; canRight: boolean; scrollBy: (delta: number) => void }) => void;
 }
 
 function KindIcon({ kind, size = 12 }: { kind: ExchangeKind; size?: number }) {
@@ -316,16 +315,24 @@ export function HopMapTree({
   onFocusService,
   onJumpToRow,
   expanded = false,
+  onScrollStateChange,
 }: HopMapTreeProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [canLeft, setCanLeft] = useState(false);
   const [canRight, setCanRight] = useState(false);
 
+  const scrollBy = (delta: number) => {
+    scrollRef.current?.scrollBy({ left: delta, behavior: "smooth" });
+  };
+
   const updateScrollHints = () => {
     const el = scrollRef.current;
     if (!el) return;
-    setCanLeft(el.scrollLeft > 4);
-    setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setCanLeft(left);
+    setCanRight(right);
+    onScrollStateChange?.({ canLeft: left, canRight: right, scrollBy });
   };
 
   // Auto-scroll to bring the first-bad node into view when a deep horizontal chain overflows!
@@ -348,10 +355,6 @@ export function HopMapTree({
     };
   }, [roots, mode, expanded]);
 
-  const scrollBy = (delta: number) => {
-    scrollRef.current?.scrollBy({ left: delta, behavior: "smooth" });
-  };
-
   if (mode === "vertical-tree" && !expanded) {
     return (
       <div className={styles.vTree}>
@@ -373,17 +376,6 @@ export function HopMapTree({
 
   return (
     <div className={styles.hScrollerOuter}>
-      {canLeft ? (
-        <button
-          type="button"
-          className={`${styles.scrollBtn} ${styles.scrollLeft}`}
-          aria-label="Scorri mappa a sinistra"
-          onClick={() => scrollBy(-260)}
-        >
-          <ChevronLeft size={16} aria-hidden="true" />
-        </button>
-      ) : null}
-
       <div
         ref={scrollRef}
         className={`${styles.hScroller} ${canLeft ? styles.fadeLeft : ""} ${canRight ? styles.fadeRight : ""}`}
@@ -420,17 +412,6 @@ export function HopMapTree({
           )}
         </div>
       </div>
-
-      {canRight ? (
-        <button
-          type="button"
-          className={`${styles.scrollBtn} ${styles.scrollRight}`}
-          aria-label="Scorri mappa a destra"
-          onClick={() => scrollBy(260)}
-        >
-          <ChevronRight size={16} aria-hidden="true" />
-        </button>
-      ) : null}
     </div>
   );
 }
