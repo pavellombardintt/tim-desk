@@ -12,50 +12,22 @@
   box-shadow: var(--shadow);
 }
 
+/* Calm 2-line header */
 .head {
   padding: 14px 16px 12px;
-  border-bottom: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 5px;
 }
 
-.headTop {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.headTitleWrap {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.headMeta {
+.titleRow {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
-  font-size: 12px;
-  color: var(--muted);
+  min-width: 0;
 }
 
-.exchangeTag {
-  font-weight: 700;
-  color: var(--text);
-}
-
-.elapsedTag {
-  font-family: var(--mono);
-  font-weight: 600;
-  color: var(--text);
-}
-
-.headTitle {
+.title {
   font-size: 14.5px;
   font-weight: 700;
   font-family: var(--mono);
@@ -63,79 +35,57 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
-.headSub {
+.headActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.subtitle {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 8px;
   font-size: 12.5px;
   color: var(--muted);
 }
 
 .errCode {
   font-family: var(--mono);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 700;
   color: var(--bad);
 }
 
 .okCode {
   font-family: var(--mono);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 700;
   color: var(--ok);
 }
 
-.recordBar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.singleRecPill {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 9px;
-  border-radius: var(--pill-r);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  font-family: var(--mono);
-  font-size: 11.5px;
-  color: var(--text);
-}
-
-.recordKey {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-  min-width: 120px;
-}
-
-.modeTabs {
+/* Single clean 3-tab bar */
+.tabBar {
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 0 16px;
+  border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
-  background: var(--surface);
-  min-height: 42px;
+  background: var(--surface-2);
 }
 
-.modeTab {
+.tab {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 42px;
-  padding: 0 10px;
+  height: 40px;
+  padding: 0 12px;
   border: none;
   background: transparent;
   color: var(--muted);
@@ -144,45 +94,64 @@
   cursor: pointer;
 }
 
-.modeTab:hover {
+.tab:hover {
   color: var(--text);
 }
 
-.modeTabActive {
+.tabActive {
   color: var(--accent-text);
 }
 
-.modeTabActive::after {
+.tabActive::after {
   content: "";
   position: absolute;
   left: 6px;
   right: 6px;
-  bottom: 0;
-  height: 2px;
+  bottom: -1px;
+  height: 2.5px;
   background: var(--accent);
   border-radius: 2px 2px 0 0;
-}
-
-.loadedDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ok);
 }
 
 .body {
   flex: 1;
   overflow: auto;
-  padding: 14px 16px 18px;
+  padding: 14px 16px 24px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.errorCallout {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--bad) 32%, transparent);
+  background: color-mix(in srgb, var(--bad) 7%, var(--surface));
+  font-size: 13px;
+  color: var(--text);
+}
+
+.errorCalloutIcon {
+  color: var(--bad);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.fieldsToolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .filterBox {
   position: relative;
   display: flex;
   align-items: center;
+  flex: 1;
+  min-width: 0;
 }
 
 .filterIcon {
@@ -207,6 +176,37 @@
 .filterInput:focus {
   border-color: var(--focus);
   background: var(--surface);
+}
+
+.sideSwitch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.sideBtn {
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sideBtn:hover {
+  color: var(--text);
+}
+
+.sideBtnActive {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
 }
 
 .fieldGroup {
@@ -236,7 +236,7 @@
   display: grid;
   grid-template-columns: minmax(145px, 38%) minmax(0, 1fr);
   gap: 10px;
-  padding: 7px 10px;
+  padding: 7px 11px;
   border-bottom: 1px solid var(--border);
   font-size: 12.5px;
   align-items: baseline;
@@ -269,67 +269,104 @@
   word-break: break-all;
 }
 
-.bodiesWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.subTabBar {
+/* Record ID tucked quietly at the bottom of Campi */
+.recordFoot {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--muted);
 }
 
-.subTab {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: 12px;
+.recordFootLabel {
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.recordFootKey {
+  font-family: var(--mono);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.copyMiniBtn {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.copyMiniBtn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* Richiesta / Risposta stacked Body + Headers view */
+.payloadView {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.payloadSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sectionToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
   cursor: pointer;
 }
 
-.subTab:hover:not(:disabled) {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-
-.subTab:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.subTabActive {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  color: var(--accent-text);
-}
-
-.maskNote {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.sectionTitle {
   font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: var(--muted);
 }
 
-.lazyPrompt {
-  display: flex;
-  flex-direction: column;
+.maskBadge {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 10px;
-  padding: 28px 16px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius);
+  gap: 4px;
+  font-size: 11.5px;
   color: var(--muted);
-  font-size: 13px;
+}
+
+.emptyBox {
+  padding: 14px 12px;
+  border-radius: var(--radius);
+  border: 1px dashed var(--border-strong);
+  font-size: 12.5px;
+  color: var(--muted);
 }
 
 .emptyMsg {
