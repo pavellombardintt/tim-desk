@@ -5,7 +5,6 @@ import {
   FlaskConical,
   Globe,
   Loader2,
-  MessageSquare,
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
@@ -19,9 +18,17 @@ interface SectionTopBarProps {
   actions: TransactionActions;
   extraActions?: ReactNode;
   pendingConfirmations: number;
+  /** When false, Refresh & Copy summary live in the section toolbar instead of the 56 px top bar. */
+  showTransactionActions?: boolean;
 }
 
-export function SectionTopBar({ state, actions, extraActions, pendingConfirmations }: SectionTopBarProps) {
+export function SectionTopBar({
+  state,
+  actions,
+  extraActions,
+  pendingConfirmations,
+  showTransactionActions = true,
+}: SectionTopBarProps) {
   const hasPath = Boolean(state.data && state.data.exchanges.length > 0);
   const isProd = state.environment === "produzione";
 
@@ -56,40 +63,33 @@ export function SectionTopBar({ state, actions, extraActions, pendingConfirmatio
         </button>
       ) : null}
 
-      <button
-        type="button"
-        className={shared.btnSm}
-        disabled={!state.activeId || state.busy}
-        onClick={actions.onRefresh}
-        title="Ricarica percorso da Kibana"
-      >
-        <RefreshCw size={13} className={state.busy ? "spin" : ""} aria-hidden="true" />
-        Aggiorna
-      </button>
+      {showTransactionActions ? (
+        <>
+          <button
+            type="button"
+            className={shared.btnSm}
+            disabled={!state.activeId || state.busy}
+            onClick={actions.onRefresh}
+            title="Ricarica percorso da Kibana"
+          >
+            <RefreshCw size={13} className={state.busy ? "spin" : ""} aria-hidden="true" />
+            Aggiorna
+          </button>
 
-      <button
-        type="button"
-        className={shared.btnSm}
-        disabled={!hasPath}
-        onClick={actions.onCopySummary}
-        title="Copia riepilogo testuale senza corpi (pronto per un ticket)"
-      >
-        {state.copiedSummary ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-        {state.copiedSummary ? "Copiato" : "Copia riepilogo"}
-      </button>
+          <button
+            type="button"
+            className={shared.btnSm}
+            disabled={!hasPath}
+            onClick={actions.onCopySummary}
+            title="Copia riepilogo testuale senza corpi (pronto per un ticket)"
+          >
+            {state.copiedSummary ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+            {state.copiedSummary ? "Copiato" : "Copia riepilogo"}
+          </button>
 
-      <button
-        type="button"
-        className={shared.btnSm}
-        disabled={!state.activeId}
-        onClick={actions.onOpenChat}
-        title="Apri la chat legata a questa transaction in esame"
-      >
-        <MessageSquare size={13} aria-hidden="true" />
-        Chat
-      </button>
-
-      <span className={shared.topDivider} aria-hidden="true" />
+          <span className={shared.topDivider} aria-hidden="true" />
+        </>
+      ) : null}
 
       <button type="button" className="btn quiet" onClick={actions.onOpenConfirmations}>
         <ShieldCheck size={16} aria-hidden="true" />

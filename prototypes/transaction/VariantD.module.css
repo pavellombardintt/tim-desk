@@ -72,7 +72,63 @@
 }
 
 .bodyGridWithTrova {
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: 360px minmax(0, 1fr);
+}
+
+.protoCompareStrip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 20px;
+  background: var(--surface-2);
+  border-bottom: 1px dashed var(--border-strong);
+  font-size: 12px;
+}
+
+.protoCompareLabel {
+  font-weight: 700;
+  color: var(--accent-text);
+  text-transform: uppercase;
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+}
+
+.protoCompareSub {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.trovaDrawer {
+  padding: 14px 20px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.trovaDrawerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.trovaModalContent {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 66;
+  width: min(980px, calc(100vw - 48px));
+  max-height: calc(100vh - 64px);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .trovaRail {
