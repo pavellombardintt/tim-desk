@@ -308,7 +308,7 @@ export function getScenarioPath(
         window: { name: w, from: WF_SIM_BASE - 300, to: WF_SIM_BASE + 300 },
         total: 19,
         cut: false,
-        first_bad: "evo-svc/ext-m2nt-1-res",
+        first_bad: "wf-sim/ext-mobile2NetworkTwin-1-res",
         messages: [],
         missing: [],
         wider: null,
@@ -326,7 +326,7 @@ export function getScenarioPath(
                 error_code: null,
                 elapsed: 3012,
                 level: "INFO",
-                records: ["evo-svc/us-req", "evo-svc/us-res"],
+                records: ["wf-sim/us-req", "wf-sim/us-res"],
                 bad: false,
               },
               {
@@ -338,7 +338,7 @@ export function getScenarioPath(
                 error_code: null,
                 elapsed: 173,
                 level: "INFO",
-                records: ["evo-svc/ext-csb-req", "evo-svc/ext-csb-res"],
+                records: ["wf-sim/ext-loginByLine-1-req", "wf-sim/ext-loginByLine-1-res"],
                 bad: false,
               },
               {
@@ -350,7 +350,7 @@ export function getScenarioPath(
                 error_code: null,
                 elapsed: 210,
                 level: "INFO",
-                records: ["evo-svc/ext-csb2-req", "evo-svc/ext-csb2-res"],
+                records: ["wf-sim/ext-getInfoLineaRef-1-req", "wf-sim/ext-getInfoLineaRef-1-res"],
                 bad: false,
               },
               {
@@ -362,7 +362,7 @@ export function getScenarioPath(
                 error_code: null,
                 elapsed: 376,
                 level: "INFO",
-                records: ["evo-svc/ext-sdp1-req", "evo-svc/ext-sdp1-res"],
+                records: ["wf-sim/ext-getInfoLineeWithContratti-1-req", "wf-sim/ext-getInfoLineeWithContratti-1-res"],
                 bad: false,
               },
               {
@@ -374,7 +374,7 @@ export function getScenarioPath(
                 error_code: null,
                 elapsed: null,
                 level: "INFO",
-                records: ["evo-svc/us-int-adm"],
+                records: ["wf-sim/int-6"],
                 bad: false,
               },
               {
@@ -386,7 +386,7 @@ export function getScenarioPath(
                 error_code: null,
                 elapsed: 422,
                 level: "INFO",
-                records: ["evo-svc/ext-sdp2-req", "evo-svc/ext-sdp2-res"],
+                records: ["wf-sim/ext-getInfoSim-1-req", "wf-sim/ext-getInfoSim-1-res"],
                 bad: false,
               },
               {
@@ -398,7 +398,7 @@ export function getScenarioPath(
                 error_code: null,
                 elapsed: 230,
                 level: "INFO",
-                records: ["evo-svc/ext-etok-req", "evo-svc/ext-etok-res"],
+                records: ["wf-sim/ext-token-1-req", "wf-sim/ext-token-1-res"],
                 bad: false,
               },
               {
@@ -410,7 +410,7 @@ export function getScenarioPath(
                 error_code: "ERROR",
                 elapsed: 60,
                 level: "ERROR",
-                records: ["evo-svc/ext-m2nt-1-req", "evo-svc/ext-m2nt-1-res"],
+                records: ["wf-sim/ext-mobile2NetworkTwin-1-req", "wf-sim/ext-mobile2NetworkTwin-1-res"],
                 bad: true,
               },
               {
@@ -422,7 +422,7 @@ export function getScenarioPath(
                 error_code: "ERROR",
                 elapsed: 118,
                 level: "ERROR",
-                records: ["evo-svc/ext-m2nt-2-req", "evo-svc/ext-m2nt-2-res"],
+                records: ["wf-sim/ext-mobile2NetworkTwin-2-req", "wf-sim/ext-mobile2NetworkTwin-2-res"],
                 bad: true,
               },
               {
@@ -434,7 +434,7 @@ export function getScenarioPath(
                 error_code: null,
                 elapsed: null,
                 level: "WARN",
-                records: ["evo-svc/us-int-warn"],
+                records: ["wf-sim/int-16"],
                 bad: false,
               },
               {
@@ -446,7 +446,7 @@ export function getScenarioPath(
                 error_code: null,
                 elapsed: null,
                 level: "INFO",
-                records: ["evo-svc/us-int-imsi"],
+                records: ["wf-sim/int-17"],
                 bad: false,
               },
             ],
