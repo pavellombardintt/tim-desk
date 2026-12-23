@@ -98,10 +98,10 @@
   box-shadow: var(--shadow);
 }
 
-.presetRow {
+.presetRowFive {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
   padding: 2px;
   border-radius: var(--radius);
   background: var(--surface-2);
@@ -110,12 +110,12 @@
 
 .presetBtn {
   height: 30px;
-  padding: 0 6px;
+  padding: 0 3px;
   border: none;
   border-radius: 7px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -131,32 +131,30 @@
   box-shadow: var(--shadow);
 }
 
-.aroundStack {
+.rangeStack {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
-.aroundRow {
+.rangeField {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 92px;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: center;
   gap: 6px;
+}
+
+.rangeTag {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .dateInput {
   min-width: 0;
+  height: 34px;
   padding: 0 8px;
   font-size: 12.5px;
-}
-
-.marginSelect {
-  width: 92px;
-  padding: 0 6px;
-}
-
-.rangeHint {
-  font-size: 11.5px;
-  color: var(--muted);
 }
 
 .resultsBar {

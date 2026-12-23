@@ -30,6 +30,15 @@ export function formatShortTime(epochSeconds: number): string {
   return `${hh}:${mm}:${ss}`;
 }
 
+const MONTHS_IT = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
+
+export function formatDateTimeCompact(epochSeconds: number): string {
+  const d = new Date(epochSeconds * 1000);
+  const day = String(d.getDate()).padStart(2, "0");
+  const mon = MONTHS_IT[d.getMonth()] ?? "";
+  return `${day} ${mon} · ${formatShortTime(epochSeconds)}`;
+}
+
 export function formatElapsed(ms: number | null): string {
   if (ms === null) return "";
   if (ms >= 1000) {

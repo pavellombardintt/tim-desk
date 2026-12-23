@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, CheckCircle2, Clock, Search, XCircle } from "lucide
 import { useEffect, useMemo, useState } from "react";
 
 import { FIND_CANDIDATES } from "./fakeData";
-import { formatShortTime, statusTone } from "./jsonHighlight";
+import { formatDateTimeCompact, statusTone } from "./jsonHighlight";
 import shared from "./shared.module.css";
 import styles from "./TrovaPanel.module.css";
 import type { EnvironmentName, FindCandidate } from "./types";
@@ -14,15 +14,24 @@ interface TrovaPanelProps {
   onPick: (candidate: FindCandidate) => void;
 }
 
-type WhenMode = "recent" | "around";
+type WhenMode = "quick" | "range";
+type QuickRange = "15m" | "1h" | "24h" | "7d" | "30d";
+
+const QUICK_RANGES: { id: QuickRange; label: string }[] = [
+  { id: "15m", label: "15 min" },
+  { id: "1h", label: "1 ora" },
+  { id: "24h", label: "24 ore" },
+  { id: "7d", label: "7 giorni" },
+  { id: "30d", label: "30 giorni" },
+];
 
 export function TrovaPanel({ environment, activeId, mode, onPick }: TrovaPanelProps) {
   const [proxy, setProxy] = useState("");
   const [urlText, setUrlText] = useState("");
-  const [whenMode, setWhenMode] = useState<WhenMode>("recent");
-  const [recentMinutes, setRecentMinutes] = useState("15");
-  const [atTime, setAtTime] = useState("");
-  const [aroundMargin, setAroundMargin] = useState("15");
+  const [whenMode, setWhenMode] = useState<WhenMode>("quick");
+  const [quickRange, setQuickRange] = useState<QuickRange>("24h");
+  const [fromTime, setFromTime] = useState("");
+  const [toTime, setToTime] = useState("");
   const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
 
   const [submitted, setSubmitted] = useState({ env: environment, proxy: "", url: "" });
@@ -51,17 +60,6 @@ export function TrovaPanel({ environment, activeId, mode, onPick }: TrovaPanelPr
     });
     return [...filtered].sort((a, b) => (sortDir === "desc" ? b.at - a.at : a.at - b.at));
   }, [submitted, sortDir]);
-
-  const aroundPreview = useMemo(() => {
-    if (whenMode !== "around") return null;
-    const base = atTime ? new Date(atTime) : new Date();
-    if (Number.isNaN(base.getTime())) return null;
-    const m = Number(aroundMargin) || 15;
-    const from = new Date(base.getTime() - m * 60_000);
-    const to = new Date(base.getTime() + m * 60_000);
-    const fmt = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-    return `Cerca fra le ${fmt(from)} e le ${fmt(to)}`;
-  }, [whenMode, atTime, aroundMargin]);
 
   const isRail = mode === "rail";
   const envLabel = environment === "produzione" ? "Produzione" : "Collaudo";
@@ -102,70 +100,63 @@ export function TrovaPanel({ environment, activeId, mode, onPick }: TrovaPanelPr
 
           <div className={styles.timeGroup}>
             <div className={styles.whenHead}>
-              <span className={styles.label}>Intervallo</span>
-              <div className={styles.whenSwitch} role="group" aria-label="Tipo di intervallo">
+              <span className={styles.label}>Periodo</span>
+              <div className={styles.whenSwitch} role="group" aria-label="Tipo di periodo">
                 <button
                   type="button"
-                  className={`${styles.whenBtn} ${whenMode === "recent" ? styles.whenBtnActive : ""}`}
-                  onClick={() => setWhenMode("recent")}
+                  className={`${styles.whenBtn} ${whenMode === "quick" ? styles.whenBtnActive : ""}`}
+                  onClick={() => setWhenMode("quick")}
                 >
-                  Ultimi minuti
+                  Rapido
                 </button>
                 <button
                   type="button"
-                  className={`${styles.whenBtn} ${whenMode === "around" ? styles.whenBtnActive : ""}`}
-                  onClick={() => setWhenMode("around")}
+                  className={`${styles.whenBtn} ${whenMode === "range" ? styles.whenBtnActive : ""}`}
+                  onClick={() => setWhenMode("range")}
                 >
-                  Intorno a un&rsquo;ora
+                  Dal / Al
                 </button>
               </div>
             </div>
 
-            {whenMode === "recent" ? (
-              <div className={styles.presetRow} role="group" aria-label="Ultimi minuti">
-                {(
-                  [
-                    ["5", "5 min"],
-                    ["15", "15 min"],
-                    ["30", "30 min"],
-                    ["60", "1 ora"],
-                  ] as const
-                ).map(([val, lbl]) => (
+            {whenMode === "quick" ? (
+              <div className={styles.presetRowFive} role="group" aria-label="Periodo rapido">
+                {QUICK_RANGES.map((opt) => (
                   <button
-                    key={val}
+                    key={opt.id}
                     type="button"
-                    className={`${styles.presetBtn} ${recentMinutes === val ? styles.presetActive : ""}`}
-                    onClick={() => setRecentMinutes(val)}
+                    className={`${styles.presetBtn} ${quickRange === opt.id ? styles.presetActive : ""}`}
+                    onClick={() => setQuickRange(opt.id)}
                   >
-                    {lbl}
+                    {opt.label}
                   </button>
                 ))}
               </div>
             ) : (
-              <div className={styles.aroundStack}>
-                <div className={styles.aroundRow}>
+              <div className={styles.rangeStack}>
+                <label className={styles.rangeField}>
+                  <span className={styles.rangeTag}>Dal</span>
                   <input
                     type="datetime-local"
                     step={60}
                     className={`${shared.input} ${styles.dateInput}`}
-                    value={atTime}
-                    onChange={(e) => setAtTime(e.target.value)}
-                    aria-label="Data e ora"
+                    value={fromTime}
+                    onChange={(e) => setFromTime(e.target.value)}
+                    aria-label="Data e ora di inizio"
+                  />
+                </label>
+                <label className={styles.rangeField}>
+                  <span className={styles.rangeTag}>Al</span>
+                  <input
+                    type="datetime-local"
+                    step={60}
+                    className={`${shared.input} ${styles.dateInput}`}
+                    value={toTime}
+                    onChange={(e) => setToTime(e.target.value)}
+                    aria-label="Data e ora di fine"
                     title="Vuoto: adesso"
                   />
-                  <select
-                    className={`${shared.select} ${styles.marginSelect}`}
-                    aria-label="Margine prima e dopo"
-                    value={aroundMargin}
-                    onChange={(e) => setAroundMargin(e.target.value)}
-                  >
-                    <option value="5">± 5 min</option>
-                    <option value="15">± 15 min</option>
-                    <option value="30">± 30 min</option>
-                    <option value="60">± 60 min</option>
-                  </select>
-                </div>
-                {aroundPreview ? <span className={styles.rangeHint}>{aroundPreview}</span> : null}
+                </label>
               </div>
             )}
           </div>
@@ -221,7 +212,7 @@ export function TrovaPanel({ environment, activeId, mode, onPick }: TrovaPanelPr
                     <div className={styles.railTop}>
                       <span className={styles.time}>
                         <Clock size={11} aria-hidden="true" />
-                        {formatShortTime(c.at)}
+                        {formatDateTimeCompact(c.at)}
                       </span>
                       {c.status !== null ? (
                         <span
@@ -252,7 +243,7 @@ export function TrovaPanel({ environment, activeId, mode, onPick }: TrovaPanelPr
                   </button>
                 ) : (
                   <>
-                    <span className={styles.time}>{formatShortTime(c.at)}</span>
+                    <span className={styles.time}>{formatDateTimeCompact(c.at)}</span>
                     {c.status !== null ? (
                       <span
                         className={`${shared.statusBadge} ${
