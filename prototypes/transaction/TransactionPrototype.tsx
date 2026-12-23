@@ -44,16 +44,16 @@ function readInitialParams(): {
   theme: "light" | "dark";
 } {
   if (typeof window === "undefined") {
-    return { variant: "d", scenario: "retry-200", theme: "light" };
+    return { variant: "d", scenario: "wonderful-login", theme: "light" };
   }
   const sp = new URLSearchParams(window.location.search);
   const vRaw = (sp.get("variant") ?? "d").toLowerCase();
   const variant: VariantId =
     vRaw === "a" || vRaw === "b" || vRaw === "c" || vRaw === "d" ? vRaw : "d";
 
-  const sRaw = sp.get("scenario") ?? "retry-200";
+  const sRaw = sp.get("scenario") ?? "wonderful-login";
   const validScenario = SCENARIO_META.some((s) => s.id === sRaw);
-  const scenario: ScenarioId = validScenario ? (sRaw as ScenarioId) : "retry-200";
+  const scenario: ScenarioId = validScenario ? (sRaw as ScenarioId) : "wonderful-login";
 
   const tRaw = sp.get("theme");
   const systemDark = typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;

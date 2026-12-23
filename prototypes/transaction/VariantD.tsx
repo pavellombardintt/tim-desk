@@ -126,16 +126,8 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
     setPathFilter("");
     setExpandedModalOpen(false);
     setMapModalOpen(false);
-    if (!state.data || state.data.exchanges.length === 0) {
-      setSelectedKey(null);
-      return;
-    }
-    if (firstBad) {
-      setSelectedKey(firstBad.rowKey);
-    } else if (allRows[0]) {
-      setSelectedKey(allRows[0].key);
-    }
-  }, [state.data?.id, state.scenario, firstBad?.rowKey]);
+    setSelectedKey(null);
+  }, [state.data?.id, state.scenario]);
 
   const selectedEntry = useMemo(
     () => allRows.find((item) => item.key === selectedKey) ?? null,

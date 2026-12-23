@@ -22,7 +22,12 @@ const LONG_BASE = Date.parse("2026-12-23T09:12:10.000Z") / 1000;
 const PAR_BASE = Date.parse("2026-12-23T09:51:02.100Z") / 1000;
 const DEEP_BASE = Date.parse("2026-12-23T09:55:18.000Z") / 1000;
 
+const WF_LOGIN_BASE = Date.parse("2026-12-22T16:07:27.046Z") / 1000;
+const WF_SIM_BASE = Date.parse("2026-12-22T13:59:22.431Z") / 1000;
+
 export const SCENARIO_META: { id: ScenarioId; label: string; short: string }[] = [
+  { id: "wonderful-login", label: "Wonderful reale: Login 401 (KC → wf-login)", short: "WF Login" },
+  { id: "wonderful-sim", label: "Wonderful reale: getSimInfo (19 record, 7 ext)", short: "WF SimInfo" },
   { id: "retry-200", label: "Retry con BFF 200 (Collaudo)", short: "Retry 200" },
   { id: "prod-multi-bff", label: "Multi-BFF 404 (Produzione)", short: "Prod 404" },
   { id: "parallelo", label: "Chiamate parallele (3 BFF)", short: "Parallelo" },
@@ -45,6 +50,28 @@ export function windowLabel(win: TimeWindowName): string {
 }
 
 export const FIND_CANDIDATES: FindCandidate[] = [
+  {
+    id: "W1E56ED5018924D677A1DA00",
+    at: WF_LOGIN_BASE,
+    environment: "collaudo",
+    proxy: "KEYCLOAK-bot-token",
+    method: "POST",
+    url: "/auth/oauth/bot/v1/token",
+    status: 401,
+    error_code: "KC025",
+    scenarioId: "wonderful-login",
+  },
+  {
+    id: "W26AD1AFA0D1EACB1D179000",
+    at: WF_SIM_BASE,
+    environment: "collaudo",
+    proxy: "WF-cbe-wf-consistency-v2-mobile-lines",
+    method: "GET",
+    url: "/cbe/wf/consistency/v2/mobile/lines/888/3312404843/sim",
+    status: 200,
+    error_code: "GWBUS_OK",
+    scenarioId: "wonderful-sim",
+  },
   {
     id: "A15028900548E30FA87722AF",
     at: BASE,
@@ -127,6 +154,306 @@ export function getScenarioPath(
   error: { kind: "level_down" | "kibana_401" | "generic"; text: string; actionLabel?: string; actionHref?: string } | null;
 } {
   const win = options?.window;
+
+  if (scenario === "wonderful-login") {
+    const env = options?.env ?? "collaudo";
+    const w = win ?? "around";
+    return {
+      id: "W1E56ED5018924D677A1DA00",
+      at: WF_LOGIN_BASE,
+      environment: env,
+      defaultWindow: "around",
+      incoming: false,
+      error: null,
+      linkedCalls: [
+        {
+          id: "call-601",
+          at: WF_LOGIN_BASE - 0.02,
+          method: "POST",
+          path: "/auth/oauth/bot/v1/token",
+          status: 401,
+          postmanEnv: "EVO",
+        },
+      ],
+      data: {
+        environment: env,
+        id: "W1E56ED5018924D677A1DA00",
+        window: { name: w, from: WF_LOGIN_BASE - 300, to: WF_LOGIN_BASE + 300 },
+        total: 12,
+        cut: false,
+        first_bad: "evo-svc/wfl-real-us-res",
+        messages: [],
+        missing: [],
+        wider: null,
+        exchanges: [
+          {
+            kind: "gateway",
+            name: "KEYCLOAK-bot-token",
+            rows: [
+              {
+                at: WF_LOGIN_BASE,
+                who: "client → gateway",
+                what: "POST /auth/oauth/bot/v1/token",
+                attempt: null,
+                status: 401,
+                error_code: "KC025",
+                elapsed: 219,
+                level: "ERROR",
+                records: ["evo-gw/wfl-agw-req", "evo-gw/wfl-agw-res"],
+                bad: true,
+              },
+            ],
+          },
+          {
+            kind: "bff",
+            name: "bu-kc-login",
+            rows: [
+              {
+                at: WF_LOGIN_BASE + 0.019,
+                who: "gateway → bu-kc-login",
+                what: "Token Voicebot Wonderful",
+                attempt: null,
+                status: 401,
+                error_code: "LGN_007",
+                elapsed: 195,
+                level: "ERROR",
+                records: ["evo-svc/kc-us-req", "evo-svc/kc-us-res"],
+                bad: true,
+              },
+              {
+                at: WF_LOGIN_BASE + 0.041,
+                who: "bu-kc-login → Session",
+                what: "Session",
+                attempt: null,
+                status: 403,
+                error_code: null,
+                elapsed: 173,
+                level: "WARN",
+                records: ["evo-svc/kc-ext-req", "evo-svc/kc-ext-res"],
+                bad: true,
+              },
+            ],
+          },
+          {
+            kind: "bff",
+            name: "wf-login",
+            rows: [
+              {
+                at: WF_LOGIN_BASE + 0.047,
+                who: "bu-kc-login → wf-login",
+                what: "requestVoicebotSession",
+                attempt: null,
+                status: 403,
+                error_code: "LGN_007",
+                elapsed: 170,
+                level: "ERROR",
+                records: ["evo-svc/wfl-real-us-req", "evo-svc/wfl-real-us-res"],
+                bad: true,
+              },
+              {
+                at: WF_LOGIN_BASE + 0.049,
+                who: "wf-login → csb-ords.example.test",
+                what: "/ords/csbpdb/ords/ent/loginbyline",
+                attempt: 1,
+                status: 200,
+                error_code: null,
+                elapsed: 154,
+                level: "INFO",
+                records: ["evo-svc/wfl-ords1-req", "evo-svc/wfl-ords1-res"],
+                bad: false,
+              },
+              {
+                at: WF_LOGIN_BASE + 0.049,
+                who: "wf-login → csb-ords.example.test",
+                what: "/ords/csbpdb/ords/ent/getinfolinearef",
+                attempt: 1,
+                status: 200,
+                error_code: null,
+                elapsed: 162,
+                level: "INFO",
+                records: ["evo-svc/wfl-ords2-req", "evo-svc/wfl-ords2-res"],
+                bad: false,
+              },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  if (scenario === "wonderful-sim") {
+    const env = options?.env ?? "collaudo";
+    const w = win ?? "around";
+    return {
+      id: "W26AD1AFA0D1EACB1D179000",
+      at: WF_SIM_BASE,
+      environment: env,
+      defaultWindow: "around",
+      incoming: false,
+      error: null,
+      linkedCalls: [
+        {
+          id: "call-602",
+          at: WF_SIM_BASE - 0.03,
+          method: "GET",
+          path: "/cbe/wf/consistency/v2/mobile/lines/888/3310000001/sim",
+          status: 200,
+          postmanEnv: "EVO Direct",
+        },
+      ],
+      data: {
+        environment: env,
+        id: "W26AD1AFA0D1EACB1D179000",
+        window: { name: w, from: WF_SIM_BASE - 300, to: WF_SIM_BASE + 300 },
+        total: 19,
+        cut: false,
+        first_bad: "evo-svc/ext-m2nt-1-res",
+        messages: [],
+        missing: [],
+        wider: null,
+        exchanges: [
+          {
+            kind: "bff",
+            name: "wf-consistency",
+            rows: [
+              {
+                at: WF_SIM_BASE,
+                who: "gateway → wf-consistency",
+                what: "getSimInfo",
+                attempt: null,
+                status: 200,
+                error_code: null,
+                elapsed: 3012,
+                level: "INFO",
+                records: ["evo-svc/us-req", "evo-svc/us-res"],
+                bad: false,
+              },
+              {
+                at: WF_SIM_BASE + 0.002,
+                who: "wf-consistency → CSBHTTPCLIENT",
+                what: "loginByLine",
+                attempt: 1,
+                status: 200,
+                error_code: null,
+                elapsed: 173,
+                level: "INFO",
+                records: ["evo-svc/ext-csb-req", "evo-svc/ext-csb-res"],
+                bad: false,
+              },
+              {
+                at: WF_SIM_BASE + 0.002,
+                who: "wf-consistency → CSBHTTPCLIENT",
+                what: "getInfoLineaRef",
+                attempt: 1,
+                status: 200,
+                error_code: null,
+                elapsed: 210,
+                level: "INFO",
+                records: ["evo-svc/ext-csb2-req", "evo-svc/ext-csb2-res"],
+                bad: false,
+              },
+              {
+                at: WF_SIM_BASE + 0.216,
+                who: "wf-consistency → SDPHTTPCLIENT",
+                what: "getInfoLineeWithContratti",
+                attempt: 1,
+                status: 200,
+                error_code: null,
+                elapsed: 376,
+                level: "INFO",
+                records: ["evo-svc/ext-sdp1-req", "evo-svc/ext-sdp1-res"],
+                bad: false,
+              },
+              {
+                at: WF_SIM_BASE + 0.592,
+                who: "wf-consistency",
+                what: "caller admitted as representative",
+                attempt: null,
+                status: null,
+                error_code: null,
+                elapsed: null,
+                level: "INFO",
+                records: ["evo-svc/us-int-adm"],
+                bad: false,
+              },
+              {
+                at: WF_SIM_BASE + 0.593,
+                who: "wf-consistency → SDPHTTPCLIENT",
+                what: "getInfoSim",
+                attempt: 1,
+                status: 200,
+                error_code: null,
+                elapsed: 422,
+                level: "INFO",
+                records: ["evo-svc/ext-sdp2-req", "evo-svc/ext-sdp2-res"],
+                bad: false,
+              },
+              {
+                at: WF_SIM_BASE + 0.594,
+                who: "wf-consistency → EASYAPIHTTPCLIENT",
+                what: "token",
+                attempt: 1,
+                status: 200,
+                error_code: null,
+                elapsed: 230,
+                level: "INFO",
+                records: ["evo-svc/ext-etok-req", "evo-svc/ext-etok-res"],
+                bad: false,
+              },
+              {
+                at: WF_SIM_BASE + 0.825,
+                who: "wf-consistency → EASYAPIHTTPCLIENT",
+                what: "mobile2NetworkTwin",
+                attempt: 1,
+                status: 502,
+                error_code: "ERROR",
+                elapsed: 60,
+                level: "ERROR",
+                records: ["evo-svc/ext-m2nt-1-req", "evo-svc/ext-m2nt-1-res"],
+                bad: true,
+              },
+              {
+                at: WF_SIM_BASE + 2.887,
+                who: "wf-consistency → EASYAPIHTTPCLIENT",
+                what: "mobile2NetworkTwin",
+                attempt: 2,
+                status: 502,
+                error_code: "ERROR",
+                elapsed: 118,
+                level: "ERROR",
+                records: ["evo-svc/ext-m2nt-2-req", "evo-svc/ext-m2nt-2-res"],
+                bad: true,
+              },
+              {
+                at: WF_SIM_BASE + 3.006,
+                who: "wf-consistency",
+                what: "Unable to fetch M2NT for line, returning null",
+                attempt: null,
+                status: null,
+                error_code: null,
+                elapsed: null,
+                level: "WARN",
+                records: ["evo-svc/us-int-warn"],
+                bad: false,
+              },
+              {
+                at: WF_SIM_BASE + 3.007,
+                who: "wf-consistency",
+                what: "input imsi or mobile2network imsi is null",
+                attempt: null,
+                status: null,
+                error_code: null,
+                elapsed: null,
+                level: "INFO",
+                records: ["evo-svc/us-int-imsi"],
+                bad: false,
+              },
+            ],
+          },
+        ],
+      },
+    };
+  }
 
   if (scenario === "retry-200") {
     const env = options?.env ?? "collaudo";
@@ -1456,6 +1783,24 @@ const RECORD_FIELDS_MAP: Record<string, TransactionRecordFields> = {
       "Evento.log_level": "ERROR",
     },
   },
+  "evo-svc/wfl-real-us-res": {
+    key: "fly.channel.business.application-2026.12.22/wfl-us-res-7712",
+    logType: "us_response",
+    at: WF_LOGIN_BASE + 0.213,
+    fields: {
+      "@timestamp": "2026-12-22T16:07:27.259Z",
+      "Evento.transaction_id": "W1E56ED5018924D677A1DA00",
+      "Evento.log_type": "us_response",
+      "Evento.service_operation": "requestVoicebotSession",
+      "Evento.http_status_code": 403,
+      "Evento.error_code": "LGN_007",
+      "Evento.error_description": "Line not eligible for voicebot session (LGN_007)",
+      "Evento.elapsed_time": 170,
+      "Evento.log_level": "ERROR",
+      "kubernetes.container.name": "wf-login",
+      "kubernetes.namespace": "wf-evo",
+    },
+  },
   "evo-svc/bu-stock-err": {
     key: "fly.channel.business.application-2026.12.23/bu-stock-3011",
     logType: "us_internal",
@@ -1585,6 +1930,27 @@ const RECORD_BODIES_MAP: Record<string, TransactionRecordBodies> = {
       lookupKey: "msisdn:3312404843",
       result: "NOT_FOUND",
       node: "bu-kc-login-67b99-l2m8v",
+    }),
+  },
+  "evo-svc/wfl-real-us-res": {
+    key: "fly.channel.business.application-2026.12.22/wfl-us-res-7712",
+    headers_req: {
+      Authorization: "Bearer ***",
+      "x-transaction-id": "W1E56ED5018924D677A1DA00",
+      "content-type": "application/json",
+    },
+    body_req: JSON.stringify({
+      line: "3310000001",
+      channel: "VOICEBOT",
+    }),
+    headers_res: {
+      "content-type": "application/json;charset=UTF-8",
+      "x-transaction-id": "W1E56ED5018924D677A1DA00",
+    },
+    body_res: JSON.stringify({
+      code: "LGN_007",
+      message: "Line not eligible for voicebot session",
+      status: 403,
     }),
   },
   "evo-svc/bill-ext-1-res": {

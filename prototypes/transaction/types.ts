@@ -12,6 +12,8 @@ export type ExchangeKind = "gateway" | "bff" | "provider";
 export type VariantId = "a" | "b" | "c" | "d";
 
 export type ScenarioId =
+  | "wonderful-login"
+  | "wonderful-sim"
   | "retry-200"
   | "prod-multi-bff"
   | "parallelo"

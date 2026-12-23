@@ -6,7 +6,6 @@ import {
   Globe2,
   Layers,
   Server,
-  User,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -382,12 +381,6 @@ export function HopMapTree({
         onScroll={updateScrollHints}
       >
         <div className={styles.hCanvas}>
-          <div className={styles.originPill} aria-hidden="true">
-            <User size={13} />
-            <span>Bot</span>
-          </div>
-          <ArrowRight size={14} className={styles.arrow} aria-hidden="true" />
-
           {roots.length === 1 ? (
             <HorizontalNode
               node={roots[0]}
