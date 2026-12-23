@@ -7,6 +7,7 @@ import {
   Copy,
   FileCode2,
   KeyRound,
+  Maximize2,
   Search,
   Tag,
   X,
@@ -24,6 +25,7 @@ interface RecordInspectorProps {
   exchangeName: string;
   isFirstBad: boolean;
   onClose?: () => void;
+  onExpand?: () => void;
   onNotify: (msg: string) => void;
   compact?: boolean;
 }
@@ -62,6 +64,7 @@ export function RecordInspector({
   exchangeName,
   isFirstBad,
   onClose,
+  onExpand,
   onNotify,
   compact = false,
 }: RecordInspectorProps) {
@@ -191,11 +194,24 @@ export function RecordInspector({
             </div>
           </div>
 
-          {onClose ? (
-            <button type="button" className="btn icon" aria-label="Chiudi ispettore" onClick={onClose}>
-              <X size={16} aria-hidden="true" />
-            </button>
-          ) : null}
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+            {onExpand ? (
+              <button
+                type="button"
+                className="btn icon"
+                aria-label="Espandi ispettore a schermo ampio"
+                title="Espandi ispettore (utile per JSON grandi)"
+                onClick={onExpand}
+              >
+                <Maximize2 size={15} aria-hidden="true" />
+              </button>
+            ) : null}
+            {onClose ? (
+              <button type="button" className="btn icon" aria-label="Chiudi ispettore" onClick={onClose}>
+                <X size={16} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {/* Paired records switcher (e.g., request + response) */}

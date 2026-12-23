@@ -9,6 +9,7 @@ export const VARIANTS: { id: VariantId; label: string; name: string }[] = [
   { id: "a", label: "A", name: "Percorso + Ispettore" },
   { id: "b", label: "B", name: "Cascata temporale" },
   { id: "c", label: "C", name: "Mappa dei salti + Trova" },
+  { id: "d", label: "D", name: "Sintesi E2E (C + A)" },
 ];
 
 interface PrototypeBarProps {

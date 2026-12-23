@@ -1,0 +1,802 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 22px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.idForm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.idWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.idInput {
+  width: 274px;
+  padding-right: 34px;
+  font-size: 13px;
+}
+
+.copyIdBtn {
+  position: absolute;
+  right: 4px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.copyIdBtn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.tallBtn {
+  height: 36px;
+  padding: 0 14px;
+}
+
+/* Optional collapsible Trova rail + main E2E area */
+.bodyGrid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: calc(100vh - 115px);
+}
+
+.bodyGridWithTrova {
+  grid-template-columns: 300px minmax(0, 1fr);
+}
+
+.trovaRail {
+  position: sticky;
+  top: 56px;
+  height: calc(100vh - 56px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.railHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.railTitle {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.railSub {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.railBody {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 12px 72px;
+  display: flex;
+  flex-direction: column;
+}
+
+.mainArea {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.emptyWrap {
+  padding: 24px;
+  max-width: 920px;
+}
+
+/* Top E2E overview zone */
+.overviewZone {
+  padding: 16px 20px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.hopBox {
+  padding: 13px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hopTopBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.verdictOk {
+  color: var(--ok);
+}
+
+.verdictWarn {
+  color: var(--warn);
+}
+
+.verdictBad {
+  color: var(--bad);
+}
+
+.hopHint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.hopChain {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.originNode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  align-self: center;
+  border-radius: var(--pill-r);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.hopSegment {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.hopArrow {
+  color: var(--border-strong);
+  flex-shrink: 0;
+}
+
+.hopCardWrap {
+  min-width: 185px;
+  max-width: 265px;
+  border-radius: var(--radius);
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: border-color 0.12s ease;
+}
+
+.hopCardWrap:hover {
+  border-color: var(--border-strong);
+}
+
+.hopOk {
+  border-top: 3px solid var(--ok);
+}
+
+.hopWarn {
+  border-top: 3px solid var(--warn);
+}
+
+.hopFirstBad {
+  border-top: 3px solid var(--bad-solid);
+  background: color-mix(in srgb, var(--bad) 4.5%, var(--surface));
+}
+
+.hopMissing {
+  border: 1.5px dashed var(--warn);
+  background: var(--warn-bg);
+}
+
+.hopFocused {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.hopCardMain {
+  width: 100%;
+  padding: 9px 11px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.hopCardMain:disabled {
+  cursor: default;
+}
+
+.hopCardMain:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.hopCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hopKind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.hopName {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hopFoot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.hopVer {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+
+.hopMissingText {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+/* Outbound external providers nested cleanly at the bottom of a BFF hop card */
+.outboundList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px 8px;
+  border-top: 1px dashed var(--border);
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+}
+
+.outChip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.outChip:hover {
+  border-color: var(--accent);
+}
+
+.outChipOk {
+  border-color: color-mix(in srgb, var(--ok) 30%, var(--border));
+}
+
+.outChipBad {
+  border-color: color-mix(in srgb, var(--bad) 36%, var(--border));
+  background: color-mix(in srgb, var(--bad) 6%, var(--surface));
+}
+
+.outChipFirst {
+  border-color: var(--bad-solid);
+  background: color-mix(in srgb, var(--bad) 11%, var(--surface));
+}
+
+.outName {
+  font-family: var(--mono);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.outStatusOk {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--ok);
+}
+
+.outStatusWarn {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--warn);
+}
+
+.outStatusBad {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--bad);
+}
+
+.outCount {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.outFirstTag {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bad-solid);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* First bad card */
+.firstBadCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 15px;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--bad) 38%, transparent);
+  background: color-mix(in srgb, var(--bad) 7.5%, var(--surface));
+}
+
+.firstBadIcon {
+  color: var(--bad);
+  flex-shrink: 0;
+}
+
+.firstBadBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.firstBadTop {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.firstBadEyebrow {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--bad);
+  white-space: nowrap;
+}
+
+.firstBadWhere {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.firstBadDesc {
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.firstBadActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.inspectBtn {
+  border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+  color: var(--bad);
+}
+
+/* Master-detail split */
+.split {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.splitWithInspector {
+  grid-template-columns: minmax(0, 1fr) 5px clamp(350px, var(--insp-w, 430px), 46vw);
+}
+
+.pathCol {
+  padding: 14px 20px 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pathControls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pathSearchWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 220px;
+}
+
+.pathSearchIcon {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.pathSearchInput {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--pill-r);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.pathSearchInput:focus {
+  border-color: var(--focus);
+}
+
+.exchanges {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.exCard {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.exCardBad {
+  border-color: color-mix(in srgb, var(--bad) 30%, var(--border));
+}
+
+.exHead {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 14px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.stepNum {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.exName {
+  font-size: 13.5px;
+  font-weight: 700;
+  font-family: var(--mono);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowCount {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.rowBtn {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 14px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-left: 3px solid transparent;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rowBtn:last-child {
+  border-bottom: none;
+}
+
+.rowBtn:hover {
+  background: var(--hover);
+}
+
+.rowChild {
+  padding-left: 26px;
+}
+
+.rowBad {
+  background: color-mix(in srgb, var(--bad) 4.5%, var(--surface));
+  border-left-color: color-mix(in srgb, var(--bad) 55%, transparent);
+}
+
+.rowFirst {
+  background: color-mix(in srgb, var(--bad) 9%, var(--surface));
+  border-left-color: var(--bad-solid);
+}
+
+.rowSelected {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface)) !important;
+  border-left-color: var(--accent) !important;
+}
+
+.rowTime {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.rowMain {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rowWhoLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.treeMark {
+  width: 10px;
+  height: 10px;
+  border-left: 1.5px solid var(--border-strong);
+  border-bottom: 1.5px solid var(--border-strong);
+  border-bottom-left-radius: 3px;
+  margin-top: -4px;
+  flex-shrink: 0;
+}
+
+.rowWho {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.rowWhat {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.rowCode {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  max-width: 135px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowOkCode {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ok);
+  white-space: nowrap;
+}
+
+.latencyCell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  width: 68px;
+}
+
+.latencyText {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.latencyTrack {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.latencyFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.latencyFillBad {
+  background: var(--bad-solid);
+}
+
+.noMatch {
+  padding: 20px;
+  border-radius: var(--radius);
+  border: 1px dashed var(--border-strong);
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.resizer {
+  background: var(--border);
+  cursor: col-resize;
+  transition: background 0.12s ease;
+}
+
+.resizer:hover,
+.resizerActive {
+  background: var(--accent);
+}
+
+.inspectorCol {
+  position: sticky;
+  top: 56px;
+  height: calc(100vh - 56px);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+/* Expanded Inspector Dialog */
+.modalOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: rgb(5 15 30 / 0.5);
+}
+
+.modalContent {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 66;
+  width: min(1040px, calc(100vw - 48px));
+  height: min(820px, calc(100vh - 64px));
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+@media (max-width: 1220px) {
+  .splitWithInspector {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .resizer {
+    display: none;
+  }
+
+  .inspectorCol {
+    position: static;
+    height: auto;
+    border-top: 2px solid var(--border-strong);
+  }
+}

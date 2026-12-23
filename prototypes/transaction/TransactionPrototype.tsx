@@ -21,6 +21,7 @@ import type {
 import { VariantA } from "./VariantA";
 import { VariantB } from "./VariantB";
 import { VariantC } from "./VariantC";
+import { VariantD } from "./VariantD";
 
 export interface TransactionSidebarSync {
   id: string;
@@ -43,11 +44,12 @@ function readInitialParams(): {
   theme: "light" | "dark";
 } {
   if (typeof window === "undefined") {
-    return { variant: "a", scenario: "retry-200", theme: "light" };
+    return { variant: "d", scenario: "retry-200", theme: "light" };
   }
   const sp = new URLSearchParams(window.location.search);
-  const vRaw = (sp.get("variant") ?? "a").toLowerCase();
-  const variant: VariantId = vRaw === "b" || vRaw === "c" ? vRaw : "a";
+  const vRaw = (sp.get("variant") ?? "d").toLowerCase();
+  const variant: VariantId =
+    vRaw === "a" || vRaw === "b" || vRaw === "c" || vRaw === "d" ? vRaw : "d";
 
   const sRaw = sp.get("scenario") ?? "retry-200";
   const validScenario = SCENARIO_META.some((s) => s.id === sRaw);
@@ -267,8 +269,10 @@ export function TransactionPrototype({
         <VariantA state={state} actions={actions} pendingConfirmations={pendingConfirmations} />
       ) : variant === "b" ? (
         <VariantB state={state} actions={actions} pendingConfirmations={pendingConfirmations} />
-      ) : (
+      ) : variant === "c" ? (
         <VariantC state={state} actions={actions} pendingConfirmations={pendingConfirmations} />
+      ) : (
+        <VariantD state={state} actions={actions} pendingConfirmations={pendingConfirmations} />
       )}
 
       <PrototypeBar

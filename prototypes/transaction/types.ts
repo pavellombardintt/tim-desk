@@ -9,7 +9,7 @@ export type TimeWindowName = "around" | "24h" | "7d" | "30d";
 
 export type ExchangeKind = "gateway" | "bff" | "provider";
 
-export type VariantId = "a" | "b" | "c";
+export type VariantId = "a" | "b" | "c" | "d";
 
 export type ScenarioId =
   | "retry-200"
