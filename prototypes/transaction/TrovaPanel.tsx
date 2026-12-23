@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, CheckCircle2, Clock, Search, XCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
+import { DateTimeRangePicker, type DateRangeValue } from "./DateTimeRangePicker";
 import { FIND_CANDIDATES } from "./fakeData";
 import { formatDateTimeCompact, statusTone } from "./jsonHighlight";
 import shared from "./shared.module.css";
@@ -30,8 +31,11 @@ export function TrovaPanel({ environment, activeId, mode, onPick }: TrovaPanelPr
   const [urlText, setUrlText] = useState("");
   const [whenMode, setWhenMode] = useState<WhenMode>("quick");
   const [quickRange, setQuickRange] = useState<QuickRange>("24h");
-  const [fromTime, setFromTime] = useState("");
-  const [toTime, setToTime] = useState("");
+  const [customRange, setCustomRange] = useState<DateRangeValue>(() => {
+    const to = new Date();
+    const from = new Date(to.getFullYear(), to.getMonth(), to.getDate() - 1, 9, 0);
+    return { from, to };
+  });
   const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
 
   const [submitted, setSubmitted] = useState({ env: environment, proxy: "", url: "" });
@@ -133,31 +137,7 @@ export function TrovaPanel({ environment, activeId, mode, onPick }: TrovaPanelPr
                 ))}
               </div>
             ) : (
-              <div className={styles.rangeStack}>
-                <label className={styles.rangeField}>
-                  <span className={styles.rangeTag}>Dal</span>
-                  <input
-                    type="datetime-local"
-                    step={60}
-                    className={`${shared.input} ${styles.dateInput}`}
-                    value={fromTime}
-                    onChange={(e) => setFromTime(e.target.value)}
-                    aria-label="Data e ora di inizio"
-                  />
-                </label>
-                <label className={styles.rangeField}>
-                  <span className={styles.rangeTag}>Al</span>
-                  <input
-                    type="datetime-local"
-                    step={60}
-                    className={`${shared.input} ${styles.dateInput}`}
-                    value={toTime}
-                    onChange={(e) => setToTime(e.target.value)}
-                    aria-label="Data e ora di fine"
-                    title="Vuoto: adesso"
-                  />
-                </label>
-              </div>
+              <DateTimeRangePicker value={customRange} onChange={setCustomRange} />
             )}
           </div>
 
