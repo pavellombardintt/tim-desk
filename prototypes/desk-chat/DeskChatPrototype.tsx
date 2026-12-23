@@ -310,6 +310,12 @@ export function DeskChatPrototype() {
       setActiveChatId(id);
       setIsStreaming(false);
     },
+    onRenameChat: (chatId, title) => {
+      const clean = title.trim();
+      if (!clean) return;
+      setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, title: clean } : c)));
+      showToast("Chat rinominata");
+    },
     onArchiveChat: (chatId) => {
       setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, archived: true } : c)));
       showToast("Chat spostata in Archiviate");

@@ -15,9 +15,11 @@ import {
   History,
   Maximize2,
   MessageSquare,
+  MoreHorizontal,
   PanelBottom,
   PanelLeft,
   PanelRight,
+  Pencil,
   Plus,
   Route,
   Search,
@@ -29,9 +31,11 @@ import {
 } from "lucide-react";
 import {
   useEffect,
+  useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
 } from "react";
 
@@ -182,6 +186,57 @@ export function VariantD(props: VariantProps) {
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState("");
   const [handOverOpen, setHandOverOpen] = useState(false);
+  const [chatMenu, setChatMenu] = useState<{ chat: SavedChat; x: number; y: number } | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const chatMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Close custom chat context menu on outside click, Escape, or window resize
+  useEffect(() => {
+    if (!chatMenu) return;
+    const onPointerDown = (ev: globalThis.PointerEvent) => {
+      if (chatMenuRef.current && chatMenuRef.current.contains(ev.target as Node)) return;
+      setChatMenu(null);
+    };
+    const onKeyDown = (ev: globalThis.KeyboardEvent) => {
+      if (ev.key === "Escape") setChatMenu(null);
+    };
+    const onDismiss = () => setChatMenu(null);
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onDismiss);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onDismiss);
+    };
+  }, [chatMenu]);
+
+  const openChatContextMenu = (chat: SavedChat, clientX: number, clientY: number) => {
+    const menuW = 196;
+    const menuH = 132;
+    const x = Math.min(clientX, Math.max(8, window.innerWidth - menuW - 8));
+    const y = Math.min(clientY, Math.max(8, window.innerHeight - menuH - 8));
+    setChatMenu({ chat, x, y });
+  };
+
+  const handleChatContextMenu = (ev: MouseEvent<HTMLDivElement>, chat: SavedChat) => {
+    ev.preventDefault();
+    openChatContextMenu(chat, ev.clientX, ev.clientY);
+  };
+
+  const startRename = (chat: SavedChat) => {
+    setChatMenu(null);
+    setRenamingId(chat.id);
+    setRenameDraft(chat.title);
+  };
+
+  const commitRename = () => {
+    if (renamingId && renameDraft.trim()) {
+      actions.onRenameChat(renamingId, renameDraft.trim());
+    }
+    setRenamingId(null);
+  };
 
   // Sync default open state of Contesto e prove when switching chats/scenarios
   useEffect(() => {
@@ -927,86 +982,62 @@ export function VariantD(props: VariantProps) {
               </div>
 
               <div className={styles.railList}>
-                {todayChats.length > 0 ? (
-                  <div className={styles.railGroup}>
-                    <div className={styles.railGroupTitle}>Oggi</div>
-                    {todayChats.map((c) => (
+                {(() => {
+                  const renderRailRow = (c: SavedChat, variant: "today" | "week" | "archived") => {
+                    const isRenaming = renamingId === c.id;
+                    return (
                       <div
                         key={c.id}
                         role="button"
                         tabIndex={0}
-                        className={`${styles.railItem} ${c.id === activeChat.id ? styles.railItemActive : ""}`}
-                        onClick={() => actions.onSelectChat(c.id)}
+                        className={`${styles.railItem} ${variant === "archived" ? styles.railItemArchived : ""} ${c.id === activeChat.id ? styles.railItemActive : ""}`}
+                        onClick={() => {
+                          if (!isRenaming) actions.onSelectChat(c.id);
+                        }}
+                        onContextMenu={(ev) => handleChatContextMenu(ev, c)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
+                          if (!isRenaming && (e.key === "Enter" || e.key === " ")) {
                             e.preventDefault();
                             actions.onSelectChat(c.id);
                           }
                         }}
                       >
-                        <span className={styles.railItemTitle}>{c.title}</span>
-                        <span className={styles.railItemMeta}>
-                          {c.transaction ? (
-                            <>
-                              <EnvBadge env={c.transaction.environment} />
-                              <span className="mono">{shortTxId(c.transaction.id)}</span>
-                            </>
-                          ) : (
-                            <span>Chat libera</span>
-                          )}
-                        </span>
-                        <div className={styles.railRowActions}>
-                          <button
-                            type="button"
-                            className={styles.railActionBtn}
-                            aria-label={`Archivia ${c.title}`}
-                            title="Archivia chat"
-                            onClick={(ev) => {
+                        {isRenaming ? (
+                          <input
+                            type="text"
+                            className={styles.railRenameInput}
+                            value={renameDraft}
+                            autoFocus
+                            aria-label="Nuovo nome della chat"
+                            onClick={(ev) => ev.stopPropagation()}
+                            onChange={(ev) => setRenameDraft(ev.target.value)}
+                            onBlur={commitRename}
+                            onKeyDown={(ev) => {
                               ev.stopPropagation();
-                              actions.onArchiveChat(c.id);
-                            }}
-                          >
-                            <Archive size={13} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-
-                {weekChats.length > 0 ? (
-                  <div className={styles.railGroup}>
-                    <button
-                      type="button"
-                      className={styles.railGroupToggle}
-                      aria-expanded={weekOpen}
-                      onClick={() => setWeekOpen((v) => !v)}
-                    >
-                      {weekOpen ? (
-                        <ChevronDown size={13} aria-hidden="true" />
-                      ) : (
-                        <ChevronRight size={13} aria-hidden="true" />
-                      )}
-                      <span>Ultimi 7 giorni</span>
-                      <span className={styles.railGroupCount}>{weekChats.length}</span>
-                    </button>
-                    {weekOpen
-                      ? weekChats.map((c) => (
-                          <div
-                            key={c.id}
-                            role="button"
-                            tabIndex={0}
-                            className={`${styles.railItem} ${c.id === activeChat.id ? styles.railItemActive : ""}`}
-                            onClick={() => actions.onSelectChat(c.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                actions.onSelectChat(c.id);
+                              if (ev.key === "Enter") {
+                                ev.preventDefault();
+                                commitRename();
+                              } else if (ev.key === "Escape") {
+                                ev.preventDefault();
+                                setRenamingId(null);
                               }
                             }}
-                          >
-                            <span className={styles.railItemTitle}>{c.title}</span>
-                            <span className={styles.railItemMeta}>
+                          />
+                        ) : (
+                          <span className={styles.railItemTitle}>{c.title}</span>
+                        )}
+                        <span className={styles.railItemMeta}>
+                          {variant === "today" ? (
+                            c.transaction ? (
+                              <>
+                                <EnvBadge env={c.transaction.environment} />
+                                <span className="mono">{shortTxId(c.transaction.id)}</span>
+                              </>
+                            ) : (
+                              <span>Chat libera</span>
+                            )
+                          ) : variant === "week" ? (
+                            <>
                               {c.transaction ? (
                                 <EnvBadge env={c.transaction.environment} />
                               ) : (
@@ -1021,98 +1052,93 @@ export function VariantD(props: VariantProps) {
                                   ? "Scade domani"
                                   : `Scade fra ${c.expiresInDays} gg`}
                               </span>
-                            </span>
-                            <div className={styles.railRowActions}>
-                              <button
-                                type="button"
-                                className={styles.railActionBtn}
-                                aria-label={`Archivia ${c.title}`}
-                                title="Archivia chat"
-                                onClick={(ev) => {
-                                  ev.stopPropagation();
-                                  actions.onArchiveChat(c.id);
-                                }}
-                              >
-                                <Archive size={13} aria-hidden="true" />
-                              </button>
-                            </div>
-                          </div>
-                        ))
-                      : null}
-                  </div>
-                ) : null}
-
-                {archivedChats.length > 0 ? (
-                  <div className={styles.railGroup}>
-                    <button
-                      type="button"
-                      className={styles.railGroupToggle}
-                      aria-expanded={archivedOpen}
-                      onClick={() => setArchivedOpen((v) => !v)}
-                    >
-                      {archivedOpen ? (
-                        <ChevronDown size={13} aria-hidden="true" />
-                      ) : (
-                        <ChevronRight size={13} aria-hidden="true" />
-                      )}
-                      <span>Archiviate</span>
-                      <span className={styles.railGroupCount}>{archivedChats.length}</span>
-                    </button>
-                    {archivedOpen
-                      ? archivedChats.map((c) => (
-                          <div
-                            key={c.id}
-                            role="button"
-                            tabIndex={0}
-                            className={`${styles.railItem} ${styles.railItemArchived} ${c.id === activeChat.id ? styles.railItemActive : ""}`}
-                            onClick={() => actions.onSelectChat(c.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                actions.onSelectChat(c.id);
-                              }
-                            }}
-                          >
-                            <span className={styles.railItemTitle}>{c.title}</span>
-                            <span className={styles.railItemMeta}>
+                            </>
+                          ) : (
+                            <>
                               {c.transaction ? (
                                 <EnvBadge env={c.transaction.environment} />
                               ) : (
                                 <span>Libera</span>
                               )}
                               <span>Archiviata</span>
-                            </span>
-                            <div className={styles.railRowActions}>
-                              <button
-                                type="button"
-                                className={styles.railActionBtn}
-                                aria-label={`Ripristina ${c.title}`}
-                                title="Ripristina chat"
-                                onClick={(ev) => {
-                                  ev.stopPropagation();
-                                  actions.onRestoreChat(c.id);
-                                }}
-                              >
-                                <ArchiveRestore size={13} aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                className={`${styles.railActionBtn} ${styles.railActionDanger}`}
-                                aria-label={`Elimina ${c.title}`}
-                                title="Elimina definitivamente"
-                                onClick={(ev) => {
-                                  ev.stopPropagation();
-                                  void handleConfirmDelete(c);
-                                }}
-                              >
-                                <Trash2 size={13} aria-hidden="true" />
-                              </button>
-                            </div>
+                            </>
+                          )}
+                        </span>
+                        {!isRenaming ? (
+                          <div className={styles.railRowActions}>
+                            <button
+                              type="button"
+                              className={styles.railActionBtn}
+                              aria-label={`Azioni per ${c.title}`}
+                              aria-haspopup="menu"
+                              title="Azioni chat (o tasto destro)"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                const rect = ev.currentTarget.getBoundingClientRect();
+                                openChatContextMenu(c, rect.left, rect.bottom + 4);
+                              }}
+                            >
+                              <MoreHorizontal size={14} aria-hidden="true" />
+                            </button>
                           </div>
-                        ))
-                      : null}
-                  </div>
-                ) : null}
+                        ) : null}
+                      </div>
+                    );
+                  };
+
+                  return (
+                    <>
+                      {todayChats.length > 0 ? (
+                        <div className={styles.railGroup}>
+                          <div className={styles.railGroupTitle}>Oggi</div>
+                          {todayChats.map((c) => renderRailRow(c, "today"))}
+                        </div>
+                      ) : null}
+
+                      {weekChats.length > 0 ? (
+                        <div className={styles.railGroup}>
+                          <button
+                            type="button"
+                            className={styles.railGroupToggle}
+                            aria-expanded={weekOpen}
+                            onClick={() => setWeekOpen((v) => !v)}
+                          >
+                            {weekOpen ? (
+                              <ChevronDown size={13} aria-hidden="true" />
+                            ) : (
+                              <ChevronRight size={13} aria-hidden="true" />
+                            )}
+                            <span>Ultimi 7 giorni</span>
+                            <span className={styles.railGroupCount}>{weekChats.length}</span>
+                          </button>
+                          {weekOpen ? weekChats.map((c) => renderRailRow(c, "week")) : null}
+                        </div>
+                      ) : null}
+
+                      {archivedChats.length > 0 ? (
+                        <div className={styles.railGroup}>
+                          <button
+                            type="button"
+                            className={styles.railGroupToggle}
+                            aria-expanded={archivedOpen}
+                            onClick={() => setArchivedOpen((v) => !v)}
+                          >
+                            {archivedOpen ? (
+                              <ChevronDown size={13} aria-hidden="true" />
+                            ) : (
+                              <ChevronRight size={13} aria-hidden="true" />
+                            )}
+                            <span>Archiviate</span>
+                            <span className={styles.railGroupCount}>{archivedChats.length}</span>
+                          </button>
+                          {archivedOpen
+                            ? archivedChats.map((c) => renderRailRow(c, "archived"))
+                            : null}
+                        </div>
+                      ) : null}
+                    </>
+                  );
+                })()}
               </div>
 
               <div className={styles.railFoot}>Le chat salvate vengono eliminate dopo 7 giorni.</div>
@@ -1161,6 +1187,67 @@ export function VariantD(props: VariantProps) {
         </div>
 
         {handOverDialog}
+
+        {chatMenu ? (
+          <div
+            ref={chatMenuRef}
+            className={styles.contextMenu}
+            style={{ left: chatMenu.x, top: chatMenu.y }}
+            role="menu"
+            aria-label={`Azioni per ${chatMenu.chat.title}`}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.contextMenuItem}
+              onClick={() => startRename(chatMenu.chat)}
+            >
+              <Pencil size={14} aria-hidden="true" />
+              Rinomina
+            </button>
+            {chatMenu.chat.archived ? (
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.contextMenuItem}
+                onClick={() => {
+                  actions.onRestoreChat(chatMenu.chat.id);
+                  setChatMenu(null);
+                }}
+              >
+                <ArchiveRestore size={14} aria-hidden="true" />
+                Ripristina
+              </button>
+            ) : (
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.contextMenuItem}
+                onClick={() => {
+                  actions.onArchiveChat(chatMenu.chat.id);
+                  setChatMenu(null);
+                }}
+              >
+                <Archive size={14} aria-hidden="true" />
+                Archivia
+              </button>
+            )}
+            <div className={styles.contextMenuSep} role="separator" />
+            <button
+              type="button"
+              role="menuitem"
+              className={`${styles.contextMenuItem} ${styles.contextMenuDanger}`}
+              onClick={() => {
+                const target = chatMenu.chat;
+                setChatMenu(null);
+                void handleConfirmDelete(target);
+              }}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              Elimina
+            </button>
+          </div>
+        ) : null}
       </div>
     );
   }

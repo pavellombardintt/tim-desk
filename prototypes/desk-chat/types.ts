@@ -113,6 +113,7 @@ export interface SavedChat {
 export interface PrototypeActions {
   onSelectChat: (chatId: string) => void;
   onNewChat: (withPageTransaction: boolean) => void;
+  onRenameChat: (chatId: string, title: string) => void;
   onArchiveChat: (chatId: string) => void;
   onRestoreChat: (chatId: string) => void;
   onDeleteChat: (chatId: string) => void;

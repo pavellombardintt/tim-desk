@@ -462,7 +462,7 @@ export function buildScenario(scenario: ScenarioId): ScenarioData {
           kind: "kubernetes",
           title: "Pod wf-order-bff-7c9d4f-x82k1",
           subtitle: "GKE evo-wf · Running · 0 restart",
-          snippet: `READY 1/1 · STATUS Running · RESTARTS 0 · AGE 3d · CPU 42m · MEM 318Mi`,
+          snippet: `READY: 1/1\nSTATUS: Running\nRESTARTS: 0\nAGE: 3d\nCPU: 42m\nMEM: 318Mi`,
           messageId: "m2",
         },
       ],
