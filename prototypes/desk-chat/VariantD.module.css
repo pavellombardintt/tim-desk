@@ -893,12 +893,13 @@
 .nbTitle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
+  gap: 5px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
+  white-space: nowrap;
 }
 
 .nbTxId {
@@ -906,6 +907,12 @@
   font-size: 12.5px;
   font-weight: 700;
   word-break: break-all;
+}
+
+.nbMetaStack {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .nbMetaRow {
@@ -921,19 +928,20 @@
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   --ctl: 28px;
 }
 
-.nbActionBtn {
-  padding: 0 7px;
-  font-size: 11.5px;
+.nbActionRow .nbActionBtn {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12px;
   gap: 4px;
   flex-shrink: 0;
 }
 
-.nbActionEnd {
+.nbActionRow .nbActionEnd {
   margin-left: auto;
 }
 
@@ -985,6 +993,46 @@
 
 .evidenceSnippetWrap {
   border-top: 1px solid var(--border);
+  background: #f6f8fb;
+}
+
+:root[data-theme="dark"] .evidenceSnippetWrap {
+  background: #1c1f24;
+}
+
+.evidenceSnippetBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px 4px 11px;
+  background: #ebf0f7;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+:root[data-theme="dark"] .evidenceSnippetBar {
+  background: #252930;
+}
+
+.evidenceCopyBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.evidenceCopyBtn:hover {
+  background: var(--hover);
 }
 
 /* Landscape 2-column bottom drawer (from C) */

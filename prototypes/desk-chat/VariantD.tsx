@@ -375,19 +375,35 @@ export function VariantD(props: VariantProps) {
         {activeChat.transaction ? (
           <>
             <div className={styles.nbTxId}>{activeChat.transaction.id}</div>
-            <div className={styles.nbMetaRow}>
-              {activeChat.transaction.bff ? (
-                <span className="mono">{activeChat.transaction.bff}</span>
-              ) : null}
-              <span>· {activeChat.transaction.recordCount} record</span>
-              {activeChat.transaction.deployedVersion ? (
-                <span>
-                  · versione deployata{" "}
-                  <strong className="mono">{activeChat.transaction.deployedVersion}</strong>
-                </span>
-              ) : (
-                <span>· versione deployata assente</span>
-              )}
+            <div className={styles.nbMetaStack}>
+              <div className={styles.nbMetaRow}>
+                {activeChat.transaction.bff ? (
+                  <>
+                    <span className="mono">{activeChat.transaction.bff}</span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                ) : null}
+                <span>{activeChat.transaction.recordCount} record</span>
+              </div>
+              <div className={styles.nbMetaRow}>
+                <span>Versione deployata:</span>
+                {activeChat.transaction.deployedVersion ? (
+                  <span
+                    className={`${styles.contextVersion} ${
+                      activeChat.transaction.tagRewrittenWarning ? styles.contextVersionWarn : ""
+                    }`}
+                  >
+                    {activeChat.transaction.tagRewrittenWarning ? (
+                      <AlertTriangle size={11} aria-hidden="true" />
+                    ) : (
+                      <GitBranch size={11} aria-hidden="true" />
+                    )}
+                    {activeChat.transaction.deployedVersion}
+                  </span>
+                ) : (
+                  <span style={{ fontStyle: "italic" }}>assente nei log</span>
+                )}
+              </div>
             </div>
             {activeChat.transaction.tagRewrittenWarning ? (
               <div className={styles.nbMetaRow} style={{ color: "var(--warn)", fontWeight: 600 }}>
@@ -487,6 +503,34 @@ export function VariantD(props: VariantProps) {
                 </button>
                 {isOpen ? (
                   <div className={styles.evidenceSnippetWrap}>
+                    <div className={styles.evidenceSnippetBar}>
+                      <span>
+                        {ev.kind === "kibana"
+                          ? "Kibana · JSON"
+                          : ev.kind === "gitlab"
+                            ? `GitLab${ev.versionTag ? ` · ${ev.versionTag}` : ""}`
+                            : "Kubernetes"}
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.evidenceCopyBtn}
+                        onClick={() => {
+                          let formatted = ev.snippet;
+                          const trimmed = ev.snippet.trim();
+                          if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+                            try {
+                              formatted = JSON.stringify(JSON.parse(trimmed), null, 2);
+                            } catch {
+                              formatted = ev.snippet;
+                            }
+                          }
+                          actions.onCopyText(formatted, "Prova copiata negli appunti");
+                        }}
+                      >
+                        <Copy size={11} aria-hidden="true" />
+                        Copia
+                      </button>
+                    </div>
                     <HighlightedCode code={ev.snippet} compact />
                   </div>
                 ) : null}
