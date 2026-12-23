@@ -6,7 +6,6 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
-  KeyRound,
   List,
   Maximize2,
   Search,
@@ -431,12 +430,6 @@ export function RecordInspector({
                     {activeTab === "request" ? "Header della richiesta" : "Header della risposta"} ({headerEntries.length})
                   </span>
                 </button>
-                {headerEntries.length > 0 ? (
-                  <span className={styles.maskBadge} title="Authorization, Cookie e API key vengono mascherati">
-                    <KeyRound size={11} aria-hidden="true" />
-                    sensibili mascherati
-                  </span>
-                ) : null}
               </div>
 
               {headersOpen ? (
