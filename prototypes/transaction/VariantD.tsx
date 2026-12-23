@@ -1,41 +1,41 @@
 /**
- * Variant D — "Sintesi E2E" (C + A + B synthesis)
- * Designed for maximum end-to-end clarity for every colleague:
- * - Collapsible "Trova la transaction" left rail: closed by default when a transaction is loaded,
- *   auto-opened when no transaction is under review yet.
- * - Top plain-Italian E2E verdict + interactive "Mappa dei salti" (including outbound provider chips
- *   on BFF nodes and dashed nodes for missing BFFs).
- * - Clear "Primo record andato male" banner with plain description, "Ispeziona" & "Chiedi in chat".
- * - Master-detail split below: grouped exchange cards with "Solo errori" filter + keyboard ↑/↓
- *   on the left; resizable sticky RecordInspector on the right (with full-width Expand modal for large JSON).
+ * Variant D — "Sintesi E2E" (C + A + B synthesis, refined)
+ * Includes 3 switchable Hop-Map layouts so the user can compare them side by side
+ * across short (2 hops), parallel (3 BFFs), and deep (6 hops) chains:
+ *   1. left-tree     : Full-height Inspector on right; branching L->R tree inside left column
+ *   2. compact-top   : Slim 2-col top band (compact tree left + diagnosis/summary right, zero dead space)
+ *   3. vertical-tree : Full-height Inspector on right; indented vertical tree in left col (zero horizontal scroll)
  */
 
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   AlertCircle,
   AlertTriangle,
-  ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Copy,
-  CornerDownRight,
   Filter,
   FlaskConical,
   Globe2,
   Layers,
   Link2,
+  Maximize2,
   MessageSquare,
   PanelLeftClose,
   Search,
   Server,
   Tag,
-  User,
+  X,
   XCircle,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import { EmptyAndErrorState } from "./EmptyAndErrorState";
 import { getRecordFields, TIME_WINDOWS } from "./fakeData";
+import { HopMapTree, type HopMapMode } from "./HopMapTree";
+import { buildHopTree, treeMetrics } from "./hopTree";
 import {
   findFirstBadRow,
   formatElapsed,
@@ -58,14 +58,11 @@ interface VariantDProps {
   pendingConfirmations: number;
 }
 
-interface OutboundSummary {
-  target: string;
-  count: number;
-  worstStatus: number | null;
-  hasBad: boolean;
-  hasFirstBad: boolean;
-  firstRowKey: string;
-}
+const MAP_MODE_OPTIONS: { id: HopMapMode; label: string }[] = [
+  { id: "left-tree", label: "1. Colonna sx" },
+  { id: "compact-top", label: "2. Fascia alta 2 col." },
+  { id: "vertical-tree", label: "3. Albero verticale" },
+];
 
 function KindIcon({ kind, size = 14 }: { kind: ExchangeKind; size?: number }) {
   if (kind === "gateway") return <Globe2 size={size} aria-hidden="true" />;
@@ -75,18 +72,23 @@ function KindIcon({ kind, size = 14 }: { kind: ExchangeKind; size?: number }) {
 
 export function VariantD({ state, actions, pendingConfirmations }: VariantDProps) {
   const [trovaOpen, setTrovaOpen] = useState(() => !state.activeId);
+  const [mapMode, setMapMode] = useState<HopMapMode>("left-tree");
+  const [mapCollapsed, setMapCollapsed] = useState(false);
+  const [mapModalOpen, setMapModalOpen] = useState(false);
+
   const [focusedService, setFocusedService] = useState<string | null>(null);
   const [onlyErrors, setOnlyErrors] = useState(false);
   const [pathFilter, setPathFilter] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [expandedModalOpen, setExpandedModalOpen] = useState(false);
-  const [inspectorW, setInspectorW] = useState(430);
+  const [inspectorW, setInspectorW] = useState(440);
   const [dragging, setDragging] = useState(false);
   const splitRef = useRef<HTMLDivElement | null>(null);
 
   const firstBad = useMemo(() => findFirstBadRow(state.data), [state.data]);
+  const hopRoots = useMemo(() => buildHopTree(state.data), [state.data]);
+  const metrics = useMemo(() => treeMetrics(hopRoots), [hopRoots]);
 
-  // Auto-open Trova when the page has no transaction under review; auto-close when one loads.
   useEffect(() => {
     if (!state.activeId && !state.error) {
       setTrovaOpen(true);
@@ -110,12 +112,12 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
     return list;
   }, [state.data]);
 
-  // Reset filters & auto-select first bad row (or first row) on transaction/scenario change.
   useEffect(() => {
     setFocusedService(null);
     setOnlyErrors(false);
     setPathFilter("");
     setExpandedModalOpen(false);
+    setMapModalOpen(false);
     if (!state.data || state.data.exchanges.length === 0) {
       setSelectedKey(null);
       return;
@@ -142,7 +144,6 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
     return m;
   }, [allRows]);
 
-  // Plain-Italian first-bad error description from its Kibana fields (helps non-senior readers immediately).
   const firstBadDetailNote = useMemo(() => {
     if (!firstBad || !state.data?.first_bad) return null;
     const rec = getRecordFields(state.data.first_bad);
@@ -150,7 +151,6 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
     return typeof desc === "string" && desc.trim() ? desc.trim() : null;
   }, [firstBad, state.data?.first_bad]);
 
-  // Plain-Italian E2E verdict sentence above the Hop-Map.
   const e2eVerdict = useMemo(() => {
     if (!state.data || state.data.exchanges.length === 0) return null;
     const gwRow = state.data.exchanges.find((x) => x.kind === "gateway")?.rows[0] ?? allRows[0]?.row;
@@ -180,102 +180,24 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
         tone: "warn" as const,
         text: `Risposta finale ${finalStatus} OK (${formatElapsed(totalMs)}), ma con ${badCount} ${
           badCount === 1 ? "errore interno" : "errori interni"
-        } durante il percorso (primo errore in ${firstBad?.exchangeName ?? "un servizio"}).`,
+        } (primo errore in ${firstBad?.exchangeName ?? "un servizio"}).`,
       };
     }
     if (finalStatus !== null && finalStatus >= 400) {
       return {
         tone: "bad" as const,
-        text: `Chiamata fallita con HTTP ${finalStatus}${totalMs ? ` in ${formatElapsed(totalMs)}` : ""} · primo errore in ${
+        text: `Fallita con HTTP ${finalStatus}${totalMs ? ` in ${formatElapsed(totalMs)}` : ""} · primo errore in ${
           firstBad?.exchangeName ?? "gateway"
         }.`,
       };
     }
     return {
       tone: "ok" as const,
-      text: `Percorso completato senza errori${finalStatus ? ` (HTTP ${finalStatus})` : ""}${
+      text: `Percorso regolare${finalStatus ? ` (HTTP ${finalStatus})` : ""}${
         totalMs ? ` in ${formatElapsed(totalMs)}` : ""
       }.`,
     };
   }, [state.data, state.incoming, allRows, badCount, firstBad]);
-
-  // Hop-Map nodes, enriched with compact outbound external provider chips on BFFs.
-  const hopNodes = useMemo(() => {
-    if (!state.data) return [];
-    const bffNames = new Set(state.data.exchanges.filter((e) => e.kind === "bff").map((e) => e.name.toLowerCase()));
-
-    const nodes = state.data.exchanges.map((ex) => {
-      const badRows = ex.rows.filter((r) => r.bad);
-      const primary = ex.rows[0];
-      const hasFirstBad = Boolean(
-        state.data!.first_bad && ex.rows.some((r) => r.records.includes(state.data!.first_bad!)),
-      );
-
-      // Summarize external calls inside a BFF (excluding calls that already appear as their own BFF node).
-      const outMap = new Map<string, OutboundSummary>();
-      if (ex.kind === "bff") {
-        for (const r of ex.rows.slice(1)) {
-          const arrowIdx = r.who.indexOf("→");
-          if (arrowIdx === -1) continue;
-          const target = r.who.slice(arrowIdx + 1).trim();
-          const normalized = target.toLowerCase().replace(/httpclient$|client$/, "");
-          if ([...bffNames].some((b) => b.replace(/-/g, "") === normalized.replace(/-/g, ""))) {
-            continue; // Already represented as a separate BFF node downstream!
-          }
-          const rowKey = r.records.join(",");
-          const isRowFirst = Boolean(state.data!.first_bad && r.records.includes(state.data!.first_bad!));
-          const existing = outMap.get(target);
-          if (!existing) {
-            outMap.set(target, {
-              target,
-              count: 1,
-              worstStatus: r.status,
-              hasBad: r.bad,
-              hasFirstBad: isRowFirst,
-              firstRowKey: rowKey,
-            });
-          } else {
-            existing.count += 1;
-            if (r.bad) existing.hasBad = true;
-            if (isRowFirst) {
-              existing.hasFirstBad = true;
-              existing.firstRowKey = rowKey;
-            }
-            if (r.status !== null && (existing.worstStatus === null || r.status > existing.worstStatus)) {
-              existing.worstStatus = r.status;
-            }
-          }
-        }
-      }
-
-      return {
-        id: ex.name,
-        kind: ex.kind as ExchangeKind | "missing",
-        name: ex.name,
-        deployedVersion: ex.deployedVersion,
-        status: primary?.status ?? null,
-        elapsed: primary?.elapsed ?? null,
-        badCount: badRows.length,
-        hasFirstBad,
-        outbounds: [...outMap.values()],
-      };
-    });
-
-    for (const missingBff of state.data.missing) {
-      nodes.push({
-        id: `missing:${missingBff}`,
-        kind: "missing",
-        name: missingBff,
-        deployedVersion: undefined,
-        status: null,
-        elapsed: null,
-        badCount: 1,
-        hasFirstBad: false,
-        outbounds: [],
-      });
-    }
-    return nodes;
-  }, [state.data]);
 
   const visibleExchanges = useMemo(() => {
     if (!state.data) return [];
@@ -301,7 +223,6 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
     [visibleExchanges],
   );
 
-  // Resize inspector drag handler
   useEffect(() => {
     if (!dragging) return;
     const onMove = (ev: globalThis.PointerEvent) => {
@@ -344,6 +265,7 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
     setOnlyErrors(false);
     setPathFilter("");
     setSelectedKey(rowKey);
+    setMapModalOpen(false);
     window.requestAnimationFrame(() => {
       document.getElementById(`txd-row-${rowKey}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
     });
@@ -352,11 +274,140 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
   const availableWindows = TIME_WINDOWS.filter((w) => w.id !== "around" || state.activeAt !== null);
   const hasPath = Boolean(state.data && state.data.exchanges.length > 0 && !state.error);
 
+  const firstBadCard = firstBad ? (
+    <div className={styles.firstBadCard} role="region" aria-label="Primo record andato male">
+      <AlertCircle size={17} className={styles.firstBadIcon} aria-hidden="true" />
+      <div className={styles.firstBadBody}>
+        <div className={styles.firstBadTop}>
+          <span className={styles.firstBadEyebrow}>Primo record andato male</span>
+          <span className={styles.firstBadWhere}>
+            <b>{firstBad.row.who}</b> · <code className="mono">{firstBad.row.what}</code>
+            {firstBad.row.attempt ? ` (tent. ${firstBad.row.attempt})` : ""}
+            {firstBad.row.status !== null ? ` · HTTP ${firstBad.row.status}` : ""}
+          </span>
+        </div>
+        {firstBadDetailNote ? <div className={styles.firstBadDesc}>{firstBadDetailNote}</div> : null}
+      </div>
+      <div className={styles.firstBadActions}>
+        <button type="button" className={`${shared.btnSm} ${styles.inspectBtn}`} onClick={() => jumpToRow(firstBad.rowKey)}>
+          Ispeziona
+        </button>
+        <button type="button" className={shared.btnSm} onClick={actions.onOpenChat}>
+          <MessageSquare size={13} aria-hidden="true" />
+          Chat
+        </button>
+      </div>
+    </div>
+  ) : null;
+
+  const hopMapCard = (
+    <section className={styles.hopBox} aria-label="Mappa dei salti end-to-end">
+      <div className={styles.hopHeader}>
+        <button
+          type="button"
+          className={styles.collapseToggle}
+          aria-expanded={!mapCollapsed}
+          onClick={() => setMapCollapsed((c) => !c)}
+          title={mapCollapsed ? "Mostra mappa dei salti" : "Comprimi mappa dei salti"}
+        >
+          {mapCollapsed ? <ChevronRight size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
+          {e2eVerdict ? (
+            <span
+              className={`${styles.verdict} ${
+                e2eVerdict.tone === "ok"
+                  ? styles.verdictOk
+                  : e2eVerdict.tone === "warn"
+                    ? styles.verdictWarn
+                    : styles.verdictBad
+              }`}
+            >
+              {e2eVerdict.tone === "ok" ? (
+                <CheckCircle2 size={15} aria-hidden="true" />
+              ) : e2eVerdict.tone === "warn" ? (
+                <AlertTriangle size={15} aria-hidden="true" />
+              ) : (
+                <XCircle size={15} aria-hidden="true" />
+              )}
+              <span>{e2eVerdict.text}</span>
+            </span>
+          ) : null}
+        </button>
+
+        <div className={styles.hopHeaderRight}>
+          {focusedService ? (
+            <button type="button" className={shared.btnSm} onClick={() => setFocusedService(null)}>
+              Tutti i servizi
+            </button>
+          ) : null}
+
+          <div className={styles.modeSwitch} role="group" aria-label="Opzione layout mappa">
+            {MAP_MODE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`${styles.modeBtn} ${mapMode === opt.id ? styles.modeBtnActive : ""}`}
+                onClick={() => {
+                  setMapMode(opt.id);
+                  setMapCollapsed(false);
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {!mapCollapsed ? (
+            <button
+              type="button"
+              className="btn icon"
+              style={{ width: 28, height: 28 }}
+              aria-label="Espandi mappa a schermo intero"
+              title={`Espandi mappa (${metrics.nodeCount} nodi, profondità ${metrics.maxDepth})`}
+              onClick={() => setMapModalOpen(true)}
+            >
+              <Maximize2 size={14} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {!mapCollapsed ? (
+        <HopMapTree
+          roots={hopRoots}
+          mode={mapMode}
+          focusedService={focusedService}
+          onFocusService={setFocusedService}
+          onJumpToRow={jumpToRow}
+        />
+      ) : null}
+    </section>
+  );
+
+  const noticesBlock = (
+    <>
+      {state.data?.messages.map((m, idx) => (
+        <div key={idx} className={shared.noticeWarn} role="status">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>{m.text}</span>
+        </div>
+      ))}
+      {state.data?.cut ? (
+        <div className={shared.noticeWarn} role="status">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>
+            Mostrati solo i primi{" "}
+            {state.data.exchanges.flatMap((x) => x.rows).flatMap((r) => r.records).length} record di{" "}
+            {state.data.total}.
+          </span>
+        </div>
+      ) : null}
+    </>
+  );
+
   return (
     <div className={styles.page}>
       <SectionTopBar state={state} actions={actions} pendingConfirmations={pendingConfirmations} />
 
-      {/* Single clean search & controls toolbar */}
       <div className={styles.toolbar}>
         <form
           className={styles.idForm}
@@ -440,7 +491,6 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
         </button>
       </div>
 
-      {/* Main body: optional collapsible Trova rail + main E2E area */}
       <div className={`${styles.bodyGrid} ${trovaOpen ? styles.bodyGridWithTrova : ""}`}>
         {trovaOpen ? (
           <aside className={styles.trovaRail} aria-label="Trova la transaction">
@@ -463,9 +513,7 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
                 environment={state.environment}
                 activeId={state.activeId}
                 mode="rail"
-                onPick={(c) => {
-                  actions.onPickCandidate(c);
-                }}
+                onPick={(c) => actions.onPickCandidate(c)}
               />
             </div>
           </aside>
@@ -478,225 +526,42 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
             </div>
           ) : (
             <>
-              {/* Top E2E summary zone: plain-Italian verdict + Hop-Map + First Bad Callout */}
-              <div className={styles.overviewZone}>
-                <section className={styles.hopBox} aria-label="Mappa dei salti end-to-end">
-                  <div className={styles.hopTopBar}>
-                    {e2eVerdict ? (
-                      <div
-                        className={`${styles.verdict} ${
-                          e2eVerdict.tone === "ok"
-                            ? styles.verdictOk
-                            : e2eVerdict.tone === "warn"
-                              ? styles.verdictWarn
-                              : styles.verdictBad
-                        }`}
-                      >
-                        {e2eVerdict.tone === "ok" ? (
-                          <CheckCircle2 size={16} aria-hidden="true" />
-                        ) : e2eVerdict.tone === "warn" ? (
-                          <AlertTriangle size={16} aria-hidden="true" />
-                        ) : (
-                          <XCircle size={16} aria-hidden="true" />
-                        )}
-                        <span>{e2eVerdict.text}</span>
-                      </div>
-                    ) : null}
-
-                    {focusedService ? (
-                      <button type="button" className={shared.btnSm} onClick={() => setFocusedService(null)}>
-                        Mostra tutti i servizi
-                      </button>
-                    ) : (
-                      <span className={styles.hopHint}>Clicca un nodo per filtrare il percorso</span>
-                    )}
-                  </div>
-
-                  <div className={styles.hopChain}>
-                    <div className={styles.originNode} aria-hidden="true">
-                      <User size={14} />
-                      <span>Bot</span>
-                    </div>
-
-                    {hopNodes.map((node) => {
-                      const isMissing = node.kind === "missing";
-                      const isFocused = focusedService === node.name;
-                      const tone = statusTone(node.status, node.badCount > 0);
-
-                      return (
-                        <div key={node.id} className={styles.hopSegment}>
-                          <ArrowRight size={15} className={styles.hopArrow} aria-hidden="true" />
-                          <div
-                            className={`${styles.hopCardWrap} ${
-                              isMissing
-                                ? styles.hopMissing
-                                : node.hasFirstBad
-                                  ? styles.hopFirstBad
-                                  : node.badCount > 0
-                                    ? styles.hopWarn
-                                    : styles.hopOk
-                            } ${isFocused ? styles.hopFocused : ""}`}
-                          >
-                            <button
-                              type="button"
-                              disabled={isMissing}
-                              aria-pressed={isFocused}
-                              className={styles.hopCardMain}
-                              onClick={() => setFocusedService(isFocused ? null : node.name)}
-                            >
-                              <div className={styles.hopCardHead}>
-                                <span className={styles.hopKind}>
-                                  {isMissing ? (
-                                    <AlertTriangle size={12} aria-hidden="true" />
-                                  ) : (
-                                    <KindIcon kind={node.kind as ExchangeKind} size={13} />
-                                  )}
-                                  {isMissing ? "Nessun log" : kindLabel(node.kind as ExchangeKind)}
-                                </span>
-                                {node.status !== null ? (
-                                  <span
-                                    className={`${shared.statusBadge} ${
-                                      tone === "ok"
-                                        ? shared.statusOk
-                                        : tone === "warn"
-                                          ? shared.statusWarn
-                                          : shared.statusBad
-                                    }`}
-                                  >
-                                    {node.status}
-                                  </span>
-                                ) : null}
-                              </div>
-
-                              <div className={styles.hopName} title={node.name}>
-                                {node.name}
-                              </div>
-
-                              <div className={styles.hopFoot}>
-                                {isMissing ? (
-                                  <span className={styles.hopMissingText}>Nessuna riga in Kibana</span>
-                                ) : (
-                                  <>
-                                    {node.elapsed !== null ? <span className="mono">{node.elapsed} ms</span> : null}
-                                    {node.deployedVersion ? (
-                                      <span className={styles.hopVer}>v{node.deployedVersion}</span>
-                                    ) : null}
-                                    {node.hasFirstBad && node.outbounds.every((o) => !o.hasFirstBad) ? (
-                                      <span className={shared.firstBadBadge}>1° errore</span>
-                                    ) : null}
-                                  </>
-                                )}
-                              </div>
-                            </button>
-
-                            {/* Outbound external providers called by this BFF — visible right on the map! */}
-                            {node.outbounds.length > 0 ? (
-                              <div className={styles.outboundList}>
-                                {node.outbounds.map((out) => {
-                                  const outTone = statusTone(out.worstStatus, out.hasBad);
-                                  return (
-                                    <button
-                                      key={out.target}
-                                      type="button"
-                                      className={`${styles.outChip} ${
-                                        out.hasFirstBad
-                                          ? styles.outChipFirst
-                                          : out.hasBad
-                                            ? styles.outChipBad
-                                            : styles.outChipOk
-                                      }`}
-                                      title={`Apri la chiamata a ${out.target}`}
-                                      onClick={() => jumpToRow(out.firstRowKey)}
-                                    >
-                                      <CornerDownRight size={11} aria-hidden="true" />
-                                      <span className={styles.outName}>{out.target}</span>
-                                      {out.worstStatus !== null ? (
-                                        <span
-                                          className={
-                                            outTone === "ok"
-                                              ? styles.outStatusOk
-                                              : outTone === "warn"
-                                                ? styles.outStatusWarn
-                                                : styles.outStatusBad
-                                          }
-                                        >
-                                          {out.worstStatus}
-                                        </span>
-                                      ) : null}
-                                      {out.count > 1 ? <span className={styles.outCount}>×{out.count}</span> : null}
-                                      {out.hasFirstBad ? <span className={styles.outFirstTag}>1° err</span> : null}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            ) : null}
+              {mapMode === "compact-top" ? (
+                <div className={styles.compactTopBand}>
+                  <div className={styles.compactTopGrid}>
+                    <div className={styles.compactTopLeft}>{hopMapCard}</div>
+                    <div className={styles.compactTopRight}>
+                      {firstBadCard ?? (
+                        <div className={styles.okSummaryBox}>
+                          <CheckCircle2 size={18} color="var(--ok)" aria-hidden="true" />
+                          <div>
+                            <div className={styles.okSummaryTitle}>Nessuna anomalia rilevata</div>
+                            <div className={styles.okSummarySub}>
+                              {state.data!.total} record · {state.data!.exchanges.length} servizi attraversati
+                            </div>
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                </section>
-
-                {/* Plain-language First Bad callout */}
-                {firstBad ? (
-                  <div className={styles.firstBadCard} role="region" aria-label="Primo record andato male">
-                    <AlertCircle size={18} className={styles.firstBadIcon} aria-hidden="true" />
-                    <div className={styles.firstBadBody}>
-                      <div className={styles.firstBadTop}>
-                        <span className={styles.firstBadEyebrow}>Primo record andato male</span>
-                        <span className={styles.firstBadWhere}>
-                          <b>{firstBad.row.who}</b> · <code className="mono">{firstBad.row.what}</code>
-                          {firstBad.row.attempt ? ` (tentativo ${firstBad.row.attempt})` : ""}
-                          {firstBad.row.status !== null ? ` · HTTP ${firstBad.row.status}` : ""}
-                          {firstBad.row.error_code ? ` · ${firstBad.row.error_code}` : ""}
-                        </span>
-                      </div>
-                      {firstBadDetailNote ? <div className={styles.firstBadDesc}>{firstBadDetailNote}</div> : null}
-                    </div>
-                    <div className={styles.firstBadActions}>
-                      <button
-                        type="button"
-                        className={`${shared.btnSm} ${styles.inspectBtn}`}
-                        onClick={() => jumpToRow(firstBad.rowKey)}
-                      >
-                        Ispeziona
-                      </button>
-                      <button type="button" className={shared.btnSm} onClick={actions.onOpenChat}>
-                        <MessageSquare size={13} aria-hidden="true" />
-                        Chiedi in chat
-                      </button>
+                      )}
                     </div>
                   </div>
-                ) : null}
+                  {noticesBlock}
+                </div>
+              ) : null}
 
-                {/* Diagnostic notices & truncated warning */}
-                {state.data!.messages.map((m, idx) => (
-                  <div key={idx} className={shared.noticeWarn} role="status">
-                    <AlertTriangle size={16} aria-hidden="true" />
-                    <span>{m.text}</span>
-                  </div>
-                ))}
-
-                {state.data!.cut ? (
-                  <div className={shared.noticeWarn} role="status">
-                    <AlertTriangle size={16} aria-hidden="true" />
-                    <span>
-                      Mostrati solo i primi{" "}
-                      {state.data!.exchanges.flatMap((x) => x.rows).flatMap((r) => r.records).length} record di{" "}
-                      {state.data!.total}.
-                    </span>
-                  </div>
-                ) : null}
-              </div>
-
-              {/* Bottom Master-Detail split: Path (left) + Sticky Resizable Inspector (right) */}
               <div
                 ref={splitRef}
                 className={`${styles.split} ${selectedEntry ? styles.splitWithInspector : ""}`}
                 style={{ "--insp-w": `${inspectorW}px` } as React.CSSProperties}
               >
                 <div className={styles.pathCol}>
-                  {/* Path sub-toolbar: Solo errori toggle + linked calls + search on long paths */}
+                  {mapMode !== "compact-top" ? (
+                    <>
+                      {hopMapCard}
+                      {firstBadCard}
+                      {noticesBlock}
+                    </>
+                  ) : null}
+
                   <div className={styles.pathControls}>
                     <div className={shared.segmented} role="group" aria-label="Filtra righe del percorso">
                       <button
@@ -743,7 +608,6 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
                     ))}
                   </div>
 
-                  {/* Exchange cards */}
                   <div className={styles.exchanges}>
                     {visibleExchanges.map((ex, exIdx) => {
                       const hasBad = ex.rows.some((r) => r.bad);
@@ -896,7 +760,6 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
                   </div>
                 </div>
 
-                {/* Sticky resizable right Inspector */}
                 {selectedEntry ? (
                   <>
                     <div
@@ -924,7 +787,40 @@ export function VariantD({ state, actions, pendingConfirmations }: VariantDProps
         </div>
       </div>
 
-      {/* Full-width Expanded Inspector Dialog (for large JSON payloads) */}
+      <Dialog.Root open={mapModalOpen} onOpenChange={setMapModalOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className={styles.modalOverlay} />
+          <Dialog.Content className={styles.mapModalContent} aria-label="Mappa dei salti espansa">
+            <div className={styles.mapModalHead}>
+              <div>
+                <Dialog.Title className={styles.mapModalTitle}>Mappa dei salti end-to-end</Dialog.Title>
+                <Dialog.Description className={styles.mapModalDesc}>
+                  {e2eVerdict?.text} Clicca un nodo per filtrare il percorso o un provider per aprire il record.
+                </Dialog.Description>
+              </div>
+              <Dialog.Close asChild>
+                <button type="button" className="btn icon" aria-label="Chiudi mappa espansa">
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </Dialog.Close>
+            </div>
+            <div className={styles.mapModalBody}>
+              <HopMapTree
+                roots={hopRoots}
+                mode="left-tree"
+                expanded
+                focusedService={focusedService}
+                onFocusService={(svc) => {
+                  setFocusedService(svc);
+                  setMapModalOpen(false);
+                }}
+                onJumpToRow={jumpToRow}
+              />
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
       <Dialog.Root open={expandedModalOpen && selectedEntry !== null} onOpenChange={setExpandedModalOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className={styles.modalOverlay} />

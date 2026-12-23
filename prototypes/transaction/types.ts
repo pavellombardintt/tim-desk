@@ -14,6 +14,8 @@ export type VariantId = "a" | "b" | "c" | "d";
 export type ScenarioId =
   | "retry-200"
   | "prod-multi-bff"
+  | "parallelo"
+  | "catena-lunga"
   | "gateway-refusal"
   | "in-arrivo"
   | "vuota-e-errori"
