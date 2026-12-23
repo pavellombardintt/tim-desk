@@ -181,6 +181,11 @@ export function DeskProvider({
   const [clockSkew, setClockSkew] = useState(0);
   const [answeringId, setAnsweringId] = useState<number | null>(null);
   const [transaction, setTransaction] = useState<TransactionUnderReview | null>(initialValue?.transaction ?? null);
+  useEffect(() => {
+    if (disableLive && initialValue && "transaction" in initialValue) {
+      setTransaction(initialValue.transaction ?? null);
+    }
+  }, [disableLive, initialValue?.transaction]);
   const [locked, setLocked] = useState(initialValue?.locked ?? false);
   const [toastMessage, setToastMessage] = useState("");
   const [tick, setTick] = useState(() => Date.now() / 1000);

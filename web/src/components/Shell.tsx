@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 
+import {
+  TransactionPrototype,
+  type TransactionSidebarSync,
+} from "../../../prototypes/transaction/TransactionPrototype";
 import { t } from "../i18n";
 import { tUi } from "../i18n/ui";
 import { parseHash, sectionHash, type SectionId } from "../router";
@@ -21,11 +25,18 @@ import styles from "./Shell.module.css";
 
 const NARROW_BREAKPOINT = 1200;
 
-export function Shell() {
-  const { locale, locked, toastMessage } = useDesk();
+interface ShellProps {
+  onPrototypeTransactionSync?: (tx: TransactionSidebarSync | null) => void;
+}
 
-  const initialRoute = parseHash(typeof window !== "undefined" ? window.location.hash : "");
-  const [section, setSection] = useState<SectionId>(initialRoute.section);
+export function Shell({ onPrototypeTransactionSync }: ShellProps = {}) {
+  const { locale, locked, toastMessage, pendingConfirmations, showToast } = useDesk();
+
+  const rawHash = typeof window !== "undefined" ? window.location.hash : "";
+  const initialRoute = parseHash(rawHash);
+  const [section, setSection] = useState<SectionId>(() =>
+    !rawHash || rawHash === "#" || rawHash === "#/" ? "transaction" : initialRoute.section,
+  );
   const [cfOpen, setCfOpen] = useState(initialRoute.confirmationId !== null);
   const [cfFocusId, setCfFocusId] = useState<number | null>(initialRoute.confirmationId);
 
@@ -126,18 +137,30 @@ export function Shell() {
       />
 
       <div className={styles.column}>
-        <Header onOpenConfirmations={openConfirmations} />
+        {section === "transaction" ? (
+          <TransactionPrototype
+            pendingConfirmations={pendingConfirmations.length}
+            onOpenConfirmations={openConfirmations}
+            onOpenChat={() => setChatOpen(true)}
+            onNotify={showToast}
+            onTransactionSync={onPrototypeTransactionSync}
+          />
+        ) : (
+          <>
+            <Header onOpenConfirmations={openConfirmations} />
 
-        <main className={`${styles.main} ${chatDockActive && chatPos === "bottom" ? styles.mainChatBottom : ""}`}>
-          <div className={styles.content}>
-            <ConfirmationsNotice onOpen={openConfirmations} />
-            {section === "chat" ? (
-              <ChatSection onOpenInPanel={openChatInPanel} />
-            ) : (
-              <SectionPlaceholder section={section} />
-            )}
-          </div>
-        </main>
+            <main className={`${styles.main} ${chatDockActive && chatPos === "bottom" ? styles.mainChatBottom : ""}`}>
+              <div className={styles.content}>
+                <ConfirmationsNotice onOpen={openConfirmations} />
+                {section === "chat" ? (
+                  <ChatSection onOpenInPanel={openChatInPanel} />
+                ) : (
+                  <SectionPlaceholder section={section} />
+                )}
+              </div>
+            </main>
+          </>
+        )}
 
         {chatDockActive && chatPos === "bottom" ? (
           <ChatPanel

@@ -1,0 +1,486 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 24px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.idForm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.idWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.idInput {
+  width: 270px;
+  padding-right: 34px;
+  font-size: 13px;
+}
+
+.copyIconBtn {
+  position: absolute;
+  right: 4px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.copyIconBtn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.tallBtn {
+  height: 36px;
+  padding: 0 14px;
+}
+
+.trovaDrawer {
+  padding: 14px 24px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.canvas {
+  padding: 18px 24px 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kpiStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.kpiGroup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.kpiItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.kpiItem b {
+  color: var(--text);
+  font-family: var(--mono);
+}
+
+.kpiBad,
+.kpiBad b {
+  color: var(--bad);
+}
+
+.kpiDot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.kpiActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.jumpBadBtn {
+  border-color: color-mix(in srgb, var(--bad) 42%, transparent);
+  background: color-mix(in srgb, var(--bad) 10%, var(--surface));
+  color: var(--bad);
+}
+
+.filterBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pathSearchWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 280px;
+}
+
+.pathSearchIcon {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.pathSearchInput {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px 0 30px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--pill-r);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+
+.pathSearchInput:focus {
+  border-color: var(--focus);
+}
+
+/* Waterfall table */
+.waterfall {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.wfHead {
+  display: grid;
+  grid-template-columns: minmax(320px, 44%) 160px minmax(260px, 1fr);
+  align-items: center;
+  height: 38px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.wfHead .wfColService {
+  padding-left: 16px;
+}
+
+.wfHead .wfColStatus {
+  padding: 0 10px;
+}
+
+.wfHead .wfColTimeline {
+  padding: 0 16px;
+}
+
+.ruler {
+  position: relative;
+  height: 20px;
+}
+
+.rulerTick {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: none;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.rulerTick:first-child {
+  transform: none;
+}
+
+.rulerTick:last-child {
+  transform: translateX(-100%);
+}
+
+.wfGroup {
+  border-bottom: 1px solid var(--border);
+}
+
+.wfGroup:last-child {
+  border-bottom: none;
+}
+
+.wfRow {
+  display: grid;
+  grid-template-columns: minmax(320px, 44%) 160px minmax(260px, 1fr);
+  align-items: center;
+  min-height: 48px;
+  border-left: 3px solid transparent;
+  background: var(--surface);
+  transition: background 0.1s ease;
+}
+
+.wfRow:hover {
+  background: var(--hover);
+}
+
+.wfRowBad {
+  background: color-mix(in srgb, var(--bad) 4.5%, var(--surface));
+  border-left-color: color-mix(in srgb, var(--bad) 55%, transparent);
+}
+
+.wfRowFirst {
+  background: color-mix(in srgb, var(--bad) 9.5%, var(--surface));
+  border-left-color: var(--bad-solid);
+}
+
+.wfRowOpen {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface)) !important;
+  border-left-color: var(--accent) !important;
+}
+
+.wfColService {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-right: 10px;
+}
+
+.treeToggle {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.treeToggle:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.treeSpacer {
+  width: 22px;
+  flex-shrink: 0;
+}
+
+.spanBtn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kindDot {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dotGw {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-text);
+}
+
+.dotBff {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.dotProv {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
+}
+
+.spanLabels {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.spanTop {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.spanWho {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.spanWhat {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wfColStatus {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.wfErrCode {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mutedMono {
+  font-family: var(--mono);
+  color: var(--muted);
+}
+
+.wfColTimeline {
+  padding: 0 16px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.trackArea {
+  position: relative;
+  width: 100%;
+  height: 32px;
+  display: flex;
+  align-items: center;
+}
+
+.gridLine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--border) 65%, transparent);
+  pointer-events: none;
+}
+
+.ganttBar {
+  position: absolute;
+  top: 7px;
+  height: 16px;
+  border-radius: 4px;
+  min-width: 4px;
+  opacity: 0.92;
+}
+
+.barGw {
+  background: var(--accent);
+}
+
+.barBff {
+  background: #2f77c7;
+}
+
+.barExt {
+  background: var(--ok);
+}
+
+.barBad {
+  background: var(--bad-solid);
+}
+
+.eventDiamond {
+  position: absolute;
+  top: 10px;
+  width: 10px;
+  height: 10px;
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 2px;
+}
+
+.diamondWarn {
+  background: var(--warn);
+}
+
+.diamondBad {
+  background: var(--bad-solid);
+}
+
+.barLabel {
+  position: relative;
+  z-index: 1;
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.inlineInspector {
+  padding: 12px 16px 16px;
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+}
+
+.wfEmpty {
+  padding: 24px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+@media (max-width: 1100px) {
+  .wfHead,
+  .wfRow {
+    grid-template-columns: minmax(260px, 50%) 130px minmax(180px, 1fr);
+  }
+}
