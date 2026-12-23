@@ -1059,7 +1059,7 @@
 
 .evidenceSnippetWrap {
   border-top: 1px solid var(--border);
-  background: #f6f8fb;
+  background: #ffffff;
 }
 
 :root[data-theme="dark"] .evidenceSnippetWrap {

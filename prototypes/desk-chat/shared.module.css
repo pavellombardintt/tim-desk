@@ -244,29 +244,31 @@
   margin-top: 2px;
 }
 
-/* Code excerpt block — theme-aware light & graphite dark surfaces + syntax highlighting */
+/* Code excerpt block — crisp GitHub Light / VS Code Light+ & graphite dark surfaces */
 .codeCard {
   min-width: 0;
   max-width: 100%;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   overflow: hidden;
-  background: #f6f8fb;
-  color: #0b1f3a;
+  background: #ffffff;
+  color: #1f2328;
+  box-shadow: 0 1px 3px rgb(11 31 58 / 0.07);
 }
 
 :root[data-theme="dark"] .codeCard {
   background: #1c1f24;
-  border-color: var(--border);
+  border-color: var(--border-strong);
   color: #e6edf3;
+  box-shadow: none;
 }
 
 .codeHead {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  background: #ebf0f7;
+  padding: 7px 11px;
+  background: #e9eff7;
   border-bottom: 1px solid var(--border);
   color: var(--muted);
   font-size: 12px;
@@ -335,8 +337,8 @@
   font-family: var(--mono);
   font-size: 11.5px;
   line-height: 1.55;
-  background: #f6f8fb;
-  color: #0b1f3a;
+  background: #ffffff;
+  color: #1f2328;
   overflow-x: hidden;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -348,37 +350,44 @@
   color: #e6edf3;
 }
 
-/* Syntax token colours — WCAG AA in both light and graphite dark themes */
+/* Syntax token colours — GitHub Light / VS Code Light+ & Graphite Dark (WCAG AA) */
 .tokComment {
-  color: #5c6f84;
+  color: #57606a;
   font-style: italic;
 }
 
 .tokKey {
-  color: #004c97;
+  color: #0550ae;
   font-weight: 600;
 }
 
 .tokString {
-  color: #0b6e3c;
+  color: #116329;
+  font-weight: 500;
 }
 
 .tokKeyword {
-  color: #6b2fa0;
+  color: #cf222e;
+  font-weight: 600;
+}
+
+.tokMethod {
+  color: #8250df;
   font-weight: 600;
 }
 
 .tokNumber {
-  color: #9a4300;
-}
-
-.tokType {
-  color: #0c5f73;
+  color: #953800;
   font-weight: 600;
 }
 
+.tokType {
+  color: #0550ae;
+  font-weight: 700;
+}
+
 .tokPunct {
-  color: #55687d;
+  color: #4b5563;
 }
 
 :root[data-theme="dark"] .tokComment {
@@ -394,15 +403,19 @@
 }
 
 :root[data-theme="dark"] .tokKeyword {
-  color: #cca2ff;
+  color: #ff7b72;
+}
+
+:root[data-theme="dark"] .tokMethod {
+  color: #d2a8ff;
 }
 
 :root[data-theme="dark"] .tokNumber {
-  color: #ffc273;
+  color: #ffa657;
 }
 
 :root[data-theme="dark"] .tokType {
-  color: #6fd5e8;
+  color: #79c0ff;
 }
 
 :root[data-theme="dark"] .tokPunct {

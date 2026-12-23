@@ -267,7 +267,7 @@ function formatMaybeJson(raw: string): string {
 function renderHighlightedLine(line: string, lineIdx: number): ReactNode {
   const tokens: ReactNode[] = [];
   const regex =
-    /(\/\/.*$)|("(?:\\.|[^"\\])*"(?=\s*:))|("(?:\\.|[^"\\])*")|(\b[A-Za-z_][A-Za-z0-9_]*\b(?=\s*:))|(\b\d+(?:\.\d+)?(?:ms|s|m|d|Mi|Gi)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)|([{}[\]():,;])/g;
+    /(\/\/.*$)|("(?:\\.|[^"\\])*"(?=\s*:))|("(?:\\.|[^"\\])*")|(\b[A-Za-z_][A-Za-z0-9_]*\b(?=\s*:))|(\b[A-Za-z_][A-Za-z0-9_]*\b(?=\s*\())|(\b\d+(?:\.\d+)?(?:ms|s|m|d|Mi|Gi)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)|([{}[\]():,;]|==|!=|<=|>=|\|\||&&|[=+\-*<>])/g;
 
   let last = 0;
   let match: RegExpExecArray | null;
@@ -276,7 +276,7 @@ function renderHighlightedLine(line: string, lineIdx: number): ReactNode {
     if (match.index > last) {
       tokens.push(<span key={`${lineIdx}-t-${key++}`}>{line.slice(last, match.index)}</span>);
     }
-    const [full, comment, jsonKey, str, yamlKey, num, ident, punct] = match;
+    const [full, comment, jsonKey, str, yamlKey, methodCall, num, ident, punct] = match;
     if (comment) {
       tokens.push(
         <span key={`${lineIdx}-c-${key++}`} className={styles.tokComment}>
@@ -295,6 +295,26 @@ function renderHighlightedLine(line: string, lineIdx: number): ReactNode {
           {full}
         </span>,
       );
+    } else if (methodCall) {
+      if (CODE_KEYWORDS.has(methodCall)) {
+        tokens.push(
+          <span key={`${lineIdx}-kw-${key++}`} className={styles.tokKeyword}>
+            {full}
+          </span>,
+        );
+      } else if (CODE_TYPES.has(methodCall)) {
+        tokens.push(
+          <span key={`${lineIdx}-ty-${key++}`} className={styles.tokType}>
+            {full}
+          </span>,
+        );
+      } else {
+        tokens.push(
+          <span key={`${lineIdx}-fn-${key++}`} className={styles.tokMethod}>
+            {full}
+          </span>,
+        );
+      }
     } else if (num) {
       tokens.push(
         <span key={`${lineIdx}-n-${key++}`} className={styles.tokNumber}>
