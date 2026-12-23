@@ -1,90 +1,92 @@
-.picker {
+.wrap {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.endsGrid {
+.fieldRow {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: center;
   gap: 6px;
 }
 
-.endBtn {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 9px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.endBtn:hover {
-  background: var(--hover);
-}
-
-.endBtnActive {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-
-.endLabel {
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-}
-
-.endVal {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: var(--mono);
+.fieldTag {
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-}
-
-.shortcuts {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-}
-
-.shortcutBtn {
-  height: 24px;
-  padding: 0 6px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
 }
 
-.shortcutBtn:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-
-.calBox {
-  padding: 10px;
+.triggerBtn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 6px 0 11px;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.triggerBtn:hover {
+  border-color: var(--accent);
+}
+
+.triggerActive {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 20%, transparent);
+}
+
+.triggerText {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: pre;
+}
+
+.calIconWrap {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+/* Floating TIM-brand Popover */
+.popover {
+  position: fixed;
+  z-index: 95;
+  width: 354px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border-strong);
   background: var(--surface);
-  box-shadow: var(--shadow);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.popBody {
+  display: grid;
+  grid-template-columns: 236px 1fr;
+  border-bottom: 1px solid var(--border);
+}
+
+.calCol {
+  padding: 11px 10px 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  border-right: 1px solid var(--border);
 }
 
 .calHead {
@@ -161,101 +163,124 @@
   border-radius: 4px;
 }
 
-.dayEndpoint {
+.dayOtherEnd {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.daySelected {
   background: var(--accent) !important;
   color: var(--on-accent) !important;
   font-weight: 700;
 }
 
-.timeRow {
+/* Vertical scrollable Hours & Minutes columns */
+.timeCols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--surface-2);
+}
+
+.timeColWrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.timeColWrap:first-child {
+  border-right: 1px solid var(--border);
+}
+
+.timeColHead {
+  padding: 8px 0 6px;
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.timeList {
+  height: 214px;
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.timeList::-webkit-scrollbar {
+  width: 5px;
+}
+
+.timeList::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+.timeItem {
+  flex-shrink: 0;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.timeItem:hover {
+  background: var(--hover);
+}
+
+.timeItemActive {
+  background: var(--accent) !important;
+  color: var(--on-accent) !important;
+  font-weight: 700;
+}
+
+.popFoot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-}
-
-.timeLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.timeInputs {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.numInput {
-  width: 44px;
-  height: 28px;
-  padding: 0 6px;
-  border-radius: 6px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
-  color: var(--text);
-  font-family: var(--mono);
-  font-size: 12.5px;
-  font-weight: 600;
-  text-align: center;
-}
-
-.numInput:focus {
-  outline: none;
-  border-color: var(--focus);
+  padding: 8px 12px;
   background: var(--surface);
 }
 
-.colon {
-  font-family: var(--mono);
-  font-weight: 700;
-  color: var(--muted);
-}
-
-.timePresets {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
-.tpBtn {
-  height: 22px;
-  padding: 0 6px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 10.5px;
-  cursor: pointer;
-}
-
-.tpBtn:hover {
-  color: var(--text);
-}
-
-.tpBtnActive {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+.footLink {
+  border: none;
+  background: transparent;
   color: var(--accent-text);
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
 }
 
-.doneBtn {
-  margin-left: auto;
-  height: 22px;
-  padding: 0 9px;
-  border-radius: 5px;
+.footLink:hover {
+  background: var(--hover);
+}
+
+.okBtn {
+  height: 26px;
+  padding: 0 14px;
+  border-radius: 999px;
   border: none;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.okBtn:hover {
+  background: var(--accent-hover);
 }

@@ -1,5 +1,5 @@
-import { Calendar, ChevronLeft, ChevronRight, Clock } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import styles from "./DateTimeRangePicker.module.css";
 
@@ -28,9 +28,9 @@ const MONTHS_FULL = [
   "Dicembre",
 ];
 
-const MONTHS_SHORT = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
 const WEEKDAYS = ["Lu", "Ma", "Me", "Gi", "Ve", "Sa", "Do"];
-const TIME_PRESETS = ["00:00", "09:00", "13:00", "18:00", "23:59"];
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+const MINUTES = Array.from({ length: 60 }, (_, i) => i);
 
 function pad(n: number): string {
   return String(n).padStart(2, "0");
@@ -44,13 +44,12 @@ function startOfDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
 }
 
-function formatSummary(d: Date): string {
-  return `${pad(d.getDate())} ${MONTHS_SHORT[d.getMonth()]} · ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function formatField(d: Date): string {
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}  ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function buildMonthGrid(year: number, month: number): (Date | null)[] {
   const first = new Date(year, month, 1);
-  // Monday = 0 ... Sunday = 6
   const lead = (first.getDay() + 6) % 7;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const cells: (Date | null)[] = [];
@@ -61,14 +60,75 @@ function buildMonthGrid(year: number, month: number): (Date | null)[] {
 }
 
 export function DateTimeRangePicker({ value, onChange }: DateTimeRangePickerProps) {
-  const [editing, setEditing] = useState<"from" | "to" | null>("from");
+  const [openSide, setOpenSide] = useState<"from" | "to" | null>(null);
+  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number } | null>(null);
   const [viewYear, setViewYear] = useState(() => value.from.getFullYear());
   const [viewMonth, setViewMonth] = useState(() => value.from.getMonth());
 
+  const fromBtnRef = useRef<HTMLButtonElement | null>(null);
+  const toBtnRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const hoursRef = useRef<HTMLDivElement | null>(null);
+  const minsRef = useRef<HTMLDivElement | null>(null);
+
   const today = useMemo(() => new Date(), []);
   const cells = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth]);
+  const activeDate = openSide === "to" ? value.to : value.from;
 
-  const activeDate = editing === "to" ? value.to : value.from;
+  const openFor = (side: "from" | "to") => {
+    if (openSide === side) {
+      setOpenSide(null);
+      return;
+    }
+    const anchor = (side === "from" ? fromBtnRef.current : toBtnRef.current)?.getBoundingClientRect();
+    if (anchor) {
+      const popH = 312;
+      const top =
+        anchor.bottom + 6 + popH > window.innerHeight
+          ? Math.max(12, anchor.top - popH - 6)
+          : anchor.bottom + 6;
+      const left = Math.min(anchor.left, window.innerWidth - 368);
+      setPopoverPos({ top, left });
+    }
+    const d = side === "to" ? value.to : value.from;
+    setViewYear(d.getFullYear());
+    setViewMonth(d.getMonth());
+    setOpenSide(side);
+  };
+
+  // Scroll selected hour and minute into view when popover opens.
+  useEffect(() => {
+    if (!openSide) return;
+    window.requestAnimationFrame(() => {
+      hoursRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "center" });
+      minsRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "center" });
+    });
+  }, [openSide]);
+
+  // Close on click outside or Escape.
+  useEffect(() => {
+    if (!openSide) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      const target = ev.target as Node;
+      if (
+        popoverRef.current?.contains(target) ||
+        fromBtnRef.current?.contains(target) ||
+        toBtnRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setOpenSide(null);
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setOpenSide(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openSide]);
 
   const shiftMonth = (delta: number) => {
     const next = new Date(viewYear, viewMonth + delta, 1);
@@ -76,218 +136,185 @@ export function DateTimeRangePicker({ value, onChange }: DateTimeRangePickerProp
     setViewMonth(next.getMonth());
   };
 
-  const applyShortcut = (kind: "today" | "yesterday" | "3d" | "week") => {
-    const now = new Date();
-    let from: Date;
-    let to: Date;
-    if (kind === "today") {
-      from = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0);
-      to = now;
-    } else if (kind === "yesterday") {
-      const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-      from = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 0, 0);
-      to = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 23, 59);
-    } else if (kind === "3d") {
-      from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 2, 0, 0);
-      to = now;
+  const updateActive = (nextDate: Date) => {
+    if (openSide === "to") {
+      onChange({
+        from: nextDate < value.from ? nextDate : value.from,
+        to: nextDate,
+      });
     } else {
-      from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0);
-      to = now;
+      onChange({
+        from: nextDate,
+        to: nextDate > value.to ? nextDate : value.to,
+      });
     }
-    setViewYear(from.getFullYear());
-    setViewMonth(from.getMonth());
-    onChange({ from, to });
   };
 
   const pickDay = (day: Date) => {
-    if (editing === "from" || editing === null) {
-      const nextFrom = new Date(day.getFullYear(), day.getMonth(), day.getDate(), value.from.getHours(), value.from.getMinutes());
-      const nextTo = nextFrom > value.to ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59) : value.to;
-      onChange({ from: nextFrom, to: nextTo });
-      setEditing("to");
-    } else {
-      const nextTo = new Date(day.getFullYear(), day.getMonth(), day.getDate(), value.to.getHours(), value.to.getMinutes());
-      if (nextTo < value.from) {
-        onChange({
-          from: new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, 0),
-          to: value.from,
-        });
-      } else {
-        onChange({ from: value.from, to: nextTo });
-      }
-    }
+    updateActive(new Date(day.getFullYear(), day.getMonth(), day.getDate(), activeDate.getHours(), activeDate.getMinutes()));
   };
 
-  const setTime = (hh: number, mm: number) => {
-    const h = Math.max(0, Math.min(23, Number.isNaN(hh) ? 0 : hh));
-    const m = Math.max(0, Math.min(59, Number.isNaN(mm) ? 0 : mm));
-    if (editing === "to") {
-      const nextTo = new Date(value.to.getFullYear(), value.to.getMonth(), value.to.getDate(), h, m);
-      onChange({ from: value.from, to: nextTo < value.from ? value.from : nextTo });
-    } else {
-      const nextFrom = new Date(value.from.getFullYear(), value.from.getMonth(), value.from.getDate(), h, m);
-      onChange({ from: nextFrom, to: nextFrom > value.to ? nextFrom : value.to });
-    }
+  const pickHour = (hh: number) => {
+    updateActive(new Date(activeDate.getFullYear(), activeDate.getMonth(), activeDate.getDate(), hh, activeDate.getMinutes()));
+  };
+
+  const pickMinute = (mm: number) => {
+    updateActive(new Date(activeDate.getFullYear(), activeDate.getMonth(), activeDate.getDate(), activeDate.getHours(), mm));
   };
 
   const fromDayStart = startOfDay(value.from).getTime();
   const toDayStart = startOfDay(value.to).getTime();
 
   return (
-    <div className={styles.picker}>
-      {/* Two crisp clickable Dal / Al summary pills */}
-      <div className={styles.endsGrid}>
+    <div className={styles.wrap}>
+      <div className={styles.fieldRow}>
+        <span className={styles.fieldTag}>Dal</span>
         <button
+          ref={fromBtnRef}
           type="button"
-          className={`${styles.endBtn} ${editing === "from" ? styles.endBtnActive : ""}`}
-          onClick={() => {
-            setEditing(editing === "from" ? null : "from");
-            setViewYear(value.from.getFullYear());
-            setViewMonth(value.from.getMonth());
-          }}
+          className={`${styles.triggerBtn} ${openSide === "from" ? styles.triggerActive : ""}`}
+          aria-expanded={openSide === "from"}
+          aria-label="Scegli data e ora di inizio"
+          onClick={() => openFor("from")}
         >
-          <span className={styles.endLabel}>Dal</span>
-          <span className={styles.endVal}>
-            <Calendar size={12} aria-hidden="true" />
-            {formatSummary(value.from)}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className={`${styles.endBtn} ${editing === "to" ? styles.endBtnActive : ""}`}
-          onClick={() => {
-            setEditing(editing === "to" ? null : "to");
-            setViewYear(value.to.getFullYear());
-            setViewMonth(value.to.getMonth());
-          }}
-        >
-          <span className={styles.endLabel}>Al</span>
-          <span className={styles.endVal}>
-            <Calendar size={12} aria-hidden="true" />
-            {formatSummary(value.to)}
+          <span className={styles.triggerText}>{formatField(value.from)}</span>
+          <span className={styles.calIconWrap} aria-hidden="true">
+            <Calendar size={14} />
           </span>
         </button>
       </div>
 
-      {/* Quick shortcuts */}
-      <div className={styles.shortcuts}>
-        <button type="button" className={styles.shortcutBtn} onClick={() => applyShortcut("today")}>
-          Oggi
-        </button>
-        <button type="button" className={styles.shortcutBtn} onClick={() => applyShortcut("yesterday")}>
-          Ieri
-        </button>
-        <button type="button" className={styles.shortcutBtn} onClick={() => applyShortcut("3d")}>
-          3 giorni
-        </button>
-        <button type="button" className={styles.shortcutBtn} onClick={() => applyShortcut("week")}>
-          7 giorni
+      <div className={styles.fieldRow}>
+        <span className={styles.fieldTag}>Al</span>
+        <button
+          ref={toBtnRef}
+          type="button"
+          className={`${styles.triggerBtn} ${openSide === "to" ? styles.triggerActive : ""}`}
+          aria-expanded={openSide === "to"}
+          aria-label="Scegli data e ora di fine"
+          onClick={() => openFor("to")}
+        >
+          <span className={styles.triggerText}>{formatField(value.to)}</span>
+          <span className={styles.calIconWrap} aria-hidden="true">
+            <Calendar size={14} />
+          </span>
         </button>
       </div>
 
-      {/* Custom TIM-brand inline calendar + time picker */}
-      {editing !== null ? (
-        <div className={styles.calBox} role="region" aria-label={`Scegli data e ora (${editing === "from" ? "Dal" : "Al"})`}>
-          <div className={styles.calHead}>
-            <button
-              type="button"
-              className={styles.navBtn}
-              aria-label="Mese precedente"
-              onClick={() => shiftMonth(-1)}
-            >
-              <ChevronLeft size={14} aria-hidden="true" />
-            </button>
-            <span className={styles.monthLabel}>
-              {MONTHS_FULL[viewMonth]} {viewYear}
-            </span>
-            <button
-              type="button"
-              className={styles.navBtn}
-              aria-label="Mese successivo"
-              onClick={() => shiftMonth(1)}
-            >
-              <ChevronRight size={14} aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className={styles.weekdays} aria-hidden="true">
-            {WEEKDAYS.map((w) => (
-              <span key={w}>{w}</span>
-            ))}
-          </div>
-
-          <div className={styles.daysGrid}>
-            {cells.map((day, idx) => {
-              if (!day) {
-                return <span key={`empty-${idx}`} className={styles.dayEmpty} />;
-              }
-              const t = day.getTime();
-              const isStart = sameDay(day, value.from);
-              const isEnd = sameDay(day, value.to);
-              const inRange = t > fromDayStart && t < toDayStart;
-              const isToday = sameDay(day, today);
-              return (
-                <button
-                  key={t}
-                  type="button"
-                  className={`${styles.dayBtn} ${isStart || isEnd ? styles.dayEndpoint : ""} ${
-                    inRange ? styles.dayInRange : ""
-                  } ${isToday ? styles.dayToday : ""}`}
-                  aria-pressed={isStart || isEnd}
-                  onClick={() => pickDay(day)}
-                >
-                  {day.getDate()}
+      {openSide && popoverPos ? (
+        <div
+          ref={popoverRef}
+          className={styles.popover}
+          style={{ top: popoverPos.top, left: popoverPos.left }}
+          role="dialog"
+          aria-label={`Calendario ${openSide === "from" ? "Dal" : "Al"}`}
+        >
+          <div className={styles.popBody}>
+            {/* Left: Month calendar */}
+            <div className={styles.calCol}>
+              <div className={styles.calHead}>
+                <button type="button" className={styles.navBtn} aria-label="Mese precedente" onClick={() => shiftMonth(-1)}>
+                  <ChevronLeft size={14} aria-hidden="true" />
                 </button>
-              );
-            })}
-          </div>
+                <span className={styles.monthLabel}>
+                  {MONTHS_FULL[viewMonth]} {viewYear}
+                </span>
+                <button type="button" className={styles.navBtn} aria-label="Mese successivo" onClick={() => shiftMonth(1)}>
+                  <ChevronRight size={14} aria-hidden="true" />
+                </button>
+              </div>
 
-          {/* Clean time row */}
-          <div className={styles.timeRow}>
-            <span className={styles.timeLabel}>
-              <Clock size={12} aria-hidden="true" />
-              Ora ({editing === "from" ? "Dal" : "Al"})
-            </span>
-            <div className={styles.timeInputs}>
-              <input
-                type="number"
-                min={0}
-                max={23}
-                className={styles.numInput}
-                aria-label="Ore"
-                value={pad(activeDate.getHours())}
-                onChange={(e) => setTime(Number(e.target.value), activeDate.getMinutes())}
-              />
-              <span className={styles.colon}>:</span>
-              <input
-                type="number"
-                min={0}
-                max={59}
-                className={styles.numInput}
-                aria-label="Minuti"
-                value={pad(activeDate.getMinutes())}
-                onChange={(e) => setTime(activeDate.getHours(), Number(e.target.value))}
-              />
+              <div className={styles.weekdays} aria-hidden="true">
+                {WEEKDAYS.map((w) => (
+                  <span key={w}>{w}</span>
+                ))}
+              </div>
+
+              <div className={styles.daysGrid}>
+                {cells.map((day, idx) => {
+                  if (!day) return <span key={`e-${idx}`} className={styles.dayEmpty} />;
+                  const t = day.getTime();
+                  const isSelected = sameDay(day, activeDate);
+                  const isOtherEnd = sameDay(day, openSide === "from" ? value.to : value.from);
+                  const inRange = t > fromDayStart && t < toDayStart;
+                  const isToday = sameDay(day, today);
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      className={`${styles.dayBtn} ${isSelected ? styles.daySelected : ""} ${
+                        !isSelected && isOtherEnd ? styles.dayOtherEnd : ""
+                      } ${inRange ? styles.dayInRange : ""} ${isToday ? styles.dayToday : ""}`}
+                      aria-pressed={isSelected}
+                      onClick={() => pickDay(day)}
+                    >
+                      {day.getDate()}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Right: Vertical scrollable Hours & Minutes columns */}
+            <div className={styles.timeCols}>
+              <div className={styles.timeColWrap}>
+                <span className={styles.timeColHead}>Ore</span>
+                <div ref={hoursRef} className={styles.timeList} role="listbox" aria-label="Ore">
+                  {HOURS.map((h) => {
+                    const selected = activeDate.getHours() === h;
+                    return (
+                      <button
+                        key={h}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        className={`${styles.timeItem} ${selected ? styles.timeItemActive : ""}`}
+                        onClick={() => pickHour(h)}
+                      >
+                        {pad(h)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className={styles.timeColWrap}>
+                <span className={styles.timeColHead}>Min</span>
+                <div ref={minsRef} className={styles.timeList} role="listbox" aria-label="Minuti">
+                  {MINUTES.map((m) => {
+                    const selected = activeDate.getMinutes() === m;
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        className={`${styles.timeItem} ${selected ? styles.timeItemActive : ""}`}
+                        onClick={() => pickMinute(m)}
+                      >
+                        {pad(m)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className={styles.timePresets}>
-            {TIME_PRESETS.map((tp) => {
-              const [h, m] = tp.split(":").map(Number);
-              const active = activeDate.getHours() === h && activeDate.getMinutes() === m;
-              return (
-                <button
-                  key={tp}
-                  type="button"
-                  className={`${styles.tpBtn} ${active ? styles.tpBtnActive : ""}`}
-                  onClick={() => setTime(h, m)}
-                >
-                  {tp}
-                </button>
-              );
-            })}
-            <button type="button" className={styles.doneBtn} onClick={() => setEditing(null)}>
+          <div className={styles.popFoot}>
+            <button
+              type="button"
+              className={styles.footLink}
+              onClick={() => {
+                const now = new Date();
+                setViewYear(now.getFullYear());
+                setViewMonth(now.getMonth());
+                updateActive(now);
+              }}
+            >
+              Adesso
+            </button>
+            <button type="button" className={styles.okBtn} onClick={() => setOpenSide(null)}>
               Ok
             </button>
           </div>
