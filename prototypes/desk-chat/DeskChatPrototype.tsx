@@ -617,6 +617,7 @@ export function DeskChatPrototype() {
                   aria-label="Altezza pannello chat"
                   aria-valuenow={chatH}
                   onPointerDown={startDrag}
+                  onDoubleClick={() => setChatH(CHAT_DEFAULT_H)}
                   onKeyDown={onKeyResize}
                 />
                 {renderVariant()}
@@ -638,6 +639,7 @@ export function DeskChatPrototype() {
                 aria-label="Larghezza pannello chat"
                 aria-valuenow={chatW}
                 onPointerDown={startDrag}
+                onDoubleClick={() => setChatW(CHAT_DEFAULT_W)}
                 onKeyDown={onKeyResize}
               />
               {renderVariant()}

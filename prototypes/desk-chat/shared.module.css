@@ -244,15 +244,21 @@
   margin-top: 2px;
 }
 
-/* Code excerpt block */
+/* Code excerpt block — theme-aware light & graphite dark surfaces + syntax highlighting */
 .codeCard {
   min-width: 0;
   max-width: 100%;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow: hidden;
-  background: var(--code-bg);
-  color: var(--code-fg);
+  background: #f6f8fb;
+  color: #0b1f3a;
+}
+
+:root[data-theme="dark"] .codeCard {
+  background: #1c1f24;
+  border-color: var(--border);
+  color: #e6edf3;
 }
 
 .codeHead {
@@ -260,13 +266,21 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  background: rgb(255 255 255 / 0.06);
-  border-bottom: 1px solid rgb(255 255 255 / 0.1);
+  background: #ebf0f7;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
   font-size: 12px;
+}
+
+:root[data-theme="dark"] .codeHead {
+  background: #252930;
+  border-bottom-color: var(--border);
+  color: var(--muted);
 }
 
 .codeFile {
   font-family: var(--mono);
+  color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -276,8 +290,8 @@
 .codeTag {
   padding: 1px 7px;
   border-radius: var(--pill-r);
-  background: rgb(143 186 255 / 0.18);
-  color: #b7d3ff;
+  background: var(--accent-soft);
+  color: var(--accent-text);
   font-family: var(--mono);
   font-size: 11px;
   font-weight: 600;
@@ -289,16 +303,17 @@
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
-  border: 1px solid rgb(255 255 255 / 0.18);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
-  background: transparent;
-  color: var(--code-fg);
+  background: var(--surface);
+  color: var(--text);
   font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
 }
 
 .codeCopy:hover {
-  background: rgb(255 255 255 / 0.12);
+  background: var(--hover);
 }
 
 .codePre {
@@ -306,9 +321,88 @@
   padding: 10px 12px;
   font-family: var(--mono);
   font-size: 12.5px;
-  line-height: 1.5;
+  line-height: 1.55;
   overflow-x: auto;
   white-space: pre;
+}
+
+/* Evidence compact code surface (used inside Contesto e prove) */
+.codeSurface {
+  margin: 0;
+  padding: 9px 11px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  background: #f6f8fb;
+  color: #0b1f3a;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+:root[data-theme="dark"] .codeSurface {
+  background: #1c1f24;
+  color: #e6edf3;
+}
+
+/* Syntax token colours — WCAG AA in both light and graphite dark themes */
+.tokComment {
+  color: #5c6f84;
+  font-style: italic;
+}
+
+.tokKey {
+  color: #004c97;
+  font-weight: 600;
+}
+
+.tokString {
+  color: #0b6e3c;
+}
+
+.tokKeyword {
+  color: #6b2fa0;
+  font-weight: 600;
+}
+
+.tokNumber {
+  color: #9a4300;
+}
+
+.tokType {
+  color: #0c5f73;
+  font-weight: 600;
+}
+
+.tokPunct {
+  color: #55687d;
+}
+
+:root[data-theme="dark"] .tokComment {
+  color: #8b96a6;
+}
+
+:root[data-theme="dark"] .tokKey {
+  color: #79b8ff;
+}
+
+:root[data-theme="dark"] .tokString {
+  color: #7ee2a8;
+}
+
+:root[data-theme="dark"] .tokKeyword {
+  color: #cca2ff;
+}
+
+:root[data-theme="dark"] .tokNumber {
+  color: #ffc273;
+}
+
+:root[data-theme="dark"] .tokType {
+  color: #6fd5e8;
+}
+
+:root[data-theme="dark"] .tokPunct {
+  color: #96a1b0;
 }
 
 /* Missing deployed version choice card */
@@ -533,12 +627,18 @@
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--code-bg);
-  color: var(--code-fg);
+  background: #f6f8fb;
+  color: #0b1f3a;
   font-family: var(--mono);
   font-size: 11.5px;
   overflow-x: auto;
+}
+
+:root[data-theme="dark"] .cliBox {
+  background: #1c1f24;
+  color: #e6edf3;
 }
 
 .cliBox code {

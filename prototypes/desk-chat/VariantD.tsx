@@ -41,6 +41,7 @@ import {
   CopilotConnectCard,
   EnvBadge,
   HandOverContent,
+  HighlightedCode,
   MessageRichBody,
   ModelSelector,
   ToolIcon,
@@ -50,7 +51,11 @@ import {
 import type { ChatMessage, SavedChat, VariantProps } from "./types";
 import styles from "./VariantD.module.css";
 
-const CTX_MIN_W = 300;
+const RAIL_MIN_W = 220;
+const RAIL_DEFAULT_W = 268;
+const RAIL_MAX_W = 420;
+
+const CTX_MIN_W = 320;
 const CTX_DEFAULT_W = 380;
 const CTX_MAX_W = 620;
 
@@ -160,6 +165,9 @@ export function VariantD(props: VariantProps) {
   const askConfirm = useConfirmDialog();
 
   const [railOpen, setRailOpen] = useState(true);
+  const [railW, setRailW] = useState(RAIL_DEFAULT_W);
+  const [railDragging, setRailDragging] = useState(false);
+  const [railDragStart, setRailDragStart] = useState<{ x: number; startW: number } | null>(null);
   const [weekOpen, setWeekOpen] = useState(true);
   const [archivedOpen, setArchivedOpen] = useState(true);
   const [contextOpen, setContextOpen] = useState(
@@ -185,6 +193,40 @@ export function VariantD(props: VariantProps) {
       setContextOpen(true);
     }
   }, [activeChat.id, activeChat.evidence.length]);
+
+  // Drag-resize for left Chat salvate rail
+  useEffect(() => {
+    if (!railDragging || !railDragStart) return;
+    const onMove = (ev: globalThis.PointerEvent) => {
+      const next = railDragStart.startW + (ev.clientX - railDragStart.x);
+      setRailW(Math.max(RAIL_MIN_W, Math.min(RAIL_MAX_W, Math.round(next))));
+    };
+    const onUp = () => {
+      setRailDragging(false);
+      setRailDragStart(null);
+      document.body.style.userSelect = "";
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [railDragging, railDragStart]);
+
+  const startRailDrag = (ev: PointerEvent<HTMLDivElement>) => {
+    ev.preventDefault();
+    setRailDragging(true);
+    setRailDragStart({ x: ev.clientX, startW: railW });
+    document.body.style.userSelect = "none";
+  };
+
+  const onRailKeyResize = (ev: KeyboardEvent<HTMLDivElement>) => {
+    const step = ({ ArrowLeft: -16, ArrowRight: 16 } as Record<string, number>)[ev.key];
+    if (!step) return;
+    ev.preventDefault();
+    setRailW((w) => Math.max(RAIL_MIN_W, Math.min(RAIL_MAX_W, w + step)));
+  };
 
   // Drag-resize for right Contesto e prove pane
   useEffect(() => {
@@ -285,11 +327,12 @@ export function VariantD(props: VariantProps) {
           role="separator"
           tabIndex={0}
           aria-orientation="vertical"
-          aria-label="Larghezza pannello Contesto e prove (trascina, o ← →)"
+          aria-label="Larghezza pannello Contesto e prove (trascina, doppio clic per ripristinare, o ← →)"
           aria-valuemin={CTX_MIN_W}
           aria-valuemax={CTX_MAX_W}
           aria-valuenow={ctxW}
           onPointerDown={startCtxDrag}
+          onDoubleClick={() => setCtxW(CTX_DEFAULT_W)}
           onKeyDown={onCtxKeyResize}
         />
       ) : null}
@@ -442,7 +485,11 @@ export function VariantD(props: VariantProps) {
                     <ChevronRight size={14} aria-hidden="true" />
                   )}
                 </button>
-                {isOpen ? <pre className={styles.evidenceSnippet}>{ev.snippet}</pre> : null}
+                {isOpen ? (
+                  <div className={styles.evidenceSnippetWrap}>
+                    <HighlightedCode code={ev.snippet} compact />
+                  </div>
+                ) : null}
               </div>
             );
           })
@@ -795,7 +842,24 @@ export function VariantD(props: VariantProps) {
 
         <div className={styles.sectionBody}>
           {railOpen ? (
-            <aside className={styles.rail} aria-label="Chat salvate">
+            <aside
+              className={styles.rail}
+              style={{ "--rail-w": `${railW}px` } as CSSProperties}
+              aria-label="Chat salvate"
+            >
+              <div
+                className={`${styles.railResize} ${railDragging ? styles.railResizeDragging : ""}`}
+                role="separator"
+                tabIndex={0}
+                aria-orientation="vertical"
+                aria-label="Larghezza pannello Chat salvate (trascina, doppio clic per ripristinare, o ← →)"
+                aria-valuemin={RAIL_MIN_W}
+                aria-valuemax={RAIL_MAX_W}
+                aria-valuenow={railW}
+                onPointerDown={startRailDrag}
+                onDoubleClick={() => setRailW(RAIL_DEFAULT_W)}
+                onKeyDown={onRailKeyResize}
+              />
               <div className={styles.railHead}>
                 <button
                   type="button"

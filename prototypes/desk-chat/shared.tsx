@@ -216,6 +216,145 @@ export function ModelSelector({
   );
 }
 
+const CODE_KEYWORDS = new Set([
+  "if",
+  "else",
+  "for",
+  "while",
+  "return",
+  "throw",
+  "new",
+  "int",
+  "long",
+  "boolean",
+  "void",
+  "final",
+  "public",
+  "private",
+  "const",
+  "let",
+  "var",
+  "true",
+  "false",
+  "null",
+]);
+
+const CODE_TYPES = new Set([
+  "Duration",
+  "ValidationException",
+  "ReadTimeoutException",
+  "Running",
+  "READY",
+  "STATUS",
+  "RESTARTS",
+  "AGE",
+  "CPU",
+  "MEM",
+]);
+
+function formatMaybeJson(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      return JSON.stringify(JSON.parse(trimmed), null, 2);
+    } catch {
+      return raw;
+    }
+  }
+  return raw;
+}
+
+function renderHighlightedLine(line: string, lineIdx: number): ReactNode {
+  const tokens: ReactNode[] = [];
+  const regex =
+    /(\/\/.*$)|("(?:\\.|[^"\\])*"(?=\s*:))|("(?:\\.|[^"\\])*")|(\b[A-Za-z_][A-Za-z0-9_]*\b(?=\s*:))|(\b\d+(?:\.\d+)?(?:ms|s|m|d|Mi|Gi)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)|([{}[\]():,;])/g;
+
+  let last = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+  while ((match = regex.exec(line)) !== null) {
+    if (match.index > last) {
+      tokens.push(<span key={`${lineIdx}-t-${key++}`}>{line.slice(last, match.index)}</span>);
+    }
+    const [full, comment, jsonKey, str, yamlKey, num, ident, punct] = match;
+    if (comment) {
+      tokens.push(
+        <span key={`${lineIdx}-c-${key++}`} className={styles.tokComment}>
+          {full}
+        </span>,
+      );
+    } else if (jsonKey || yamlKey) {
+      tokens.push(
+        <span key={`${lineIdx}-k-${key++}`} className={styles.tokKey}>
+          {full}
+        </span>,
+      );
+    } else if (str) {
+      tokens.push(
+        <span key={`${lineIdx}-s-${key++}`} className={styles.tokString}>
+          {full}
+        </span>,
+      );
+    } else if (num) {
+      tokens.push(
+        <span key={`${lineIdx}-n-${key++}`} className={styles.tokNumber}>
+          {full}
+        </span>,
+      );
+    } else if (ident) {
+      if (CODE_KEYWORDS.has(ident)) {
+        tokens.push(
+          <span key={`${lineIdx}-kw-${key++}`} className={styles.tokKeyword}>
+            {full}
+          </span>,
+        );
+      } else if (CODE_TYPES.has(ident)) {
+        tokens.push(
+          <span key={`${lineIdx}-ty-${key++}`} className={styles.tokType}>
+            {full}
+          </span>,
+        );
+      } else {
+        tokens.push(<span key={`${lineIdx}-id-${key++}`}>{full}</span>);
+      }
+    } else if (punct) {
+      tokens.push(
+        <span key={`${lineIdx}-p-${key++}`} className={styles.tokPunct}>
+          {full}
+        </span>,
+      );
+    }
+    last = regex.lastIndex;
+  }
+  if (last < line.length) {
+    tokens.push(<span key={`${lineIdx}-end`}>{line.slice(last)}</span>);
+  }
+  return tokens;
+}
+
+export function HighlightedCode({
+  code,
+  compact = false,
+  className,
+}: {
+  code: string;
+  compact?: boolean;
+  className?: string;
+}) {
+  const formatted = formatMaybeJson(code);
+  const lines = formatted.split("\n");
+  return (
+    <pre className={`${compact ? styles.codeSurface : styles.codePre} ${className ?? ""}`}>
+      {lines.map((line, i) => (
+        <span key={i}>
+          {renderHighlightedLine(line, i)}
+          {i < lines.length - 1 ? "\n" : null}
+        </span>
+      ))}
+    </pre>
+  );
+}
+
 /** Lightweight inline markdown renderer for bold (**...**) and inline code (`...`). */
 export function InlineRichText({ text }: { text: string }) {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
@@ -323,7 +462,7 @@ export function MessageRichBody({
               Copia
             </button>
           </div>
-          <pre className={styles.codePre}>{message.codeBlock.code}</pre>
+          <HighlightedCode code={message.codeBlock.code} />
         </div>
       ) : null}
 
