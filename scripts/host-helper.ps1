@@ -99,12 +99,14 @@ public static class DeskPathPicker {
             Form owner = null;
             try {
                 Application.EnableVisualStyles();
+                var area = Screen.FromPoint(Cursor.Position).WorkingArea;
                 owner = new Form {
                     ShowInTaskbar = false,
                     FormBorderStyle = FormBorderStyle.None,
                     StartPosition = FormStartPosition.Manual,
-                    Location = new Point(-32000, -32000),
+                    Location = new Point(area.Left + area.Width / 2, area.Top + area.Height / 2),
                     Size = new Size(1, 1),
+                    Opacity = 0,
                     TopMost = true,
                 };
                 owner.Show();
