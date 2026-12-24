@@ -336,10 +336,34 @@ export function VariantB({ state }: VariantBProps) {
 
         {envList.length > 0 ? (
           <>
-            <h3 className={styles.sectionLabel}>
-              <KeyRound size={13} aria-hidden="true" />
-              <span>Segreti per ambiente ({envList.length})</span>
-            </h3>
+            <div className={styles.sectionBar}>
+              <h3 className={styles.sectionLabel}>
+                <KeyRound size={13} aria-hidden="true" />
+                <span>Segreti per ambiente ({envList.length})</span>
+              </h3>
+              {!searchResults ? (
+                <div className={styles.sectionBarActions}>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ height: 32, padding: "0 12px", fontSize: 12.5 }}
+                    onClick={() => setPmOpen(true)}
+                  >
+                    <FileJson size={14} aria-hidden="true" />
+                    <span>Importa da Postman…</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    style={{ height: 32, padding: "0 12px", fontSize: 12.5 }}
+                    onClick={() => setAddOpen(true)}
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    <span>Nuovo segreto</span>
+                  </button>
+                </div>
+              ) : null}
+            </div>
             <div className={styles.matrixWrap}>
               <table className={styles.matrixTable}>
                 <thead>
@@ -725,19 +749,9 @@ export function VariantB({ state }: VariantBProps) {
               <div>
                 <h2 className={styles.paneTitle}>Segreti del Desk</h2>
                 <p className={styles.paneSub}>
-                  Valori salvati nel Desk e mai visibili all&apos;agente; nelle richieste si richiamano con{" "}
-                  <code>{"{{secret:NOME}}"}</code>.
+                  Password e chiavi salvate nel Desk. L&apos;agente non vede mai i valori: nelle richieste si usano i
+                  segnaposto <code>{"{{secret:NOME}}"}</code>.
                 </p>
-              </div>
-              <div className={styles.paneActions}>
-                <button type="button" className="btn" onClick={() => setPmOpen(true)}>
-                  <FileJson size={15} aria-hidden="true" />
-                  <span>Importa da Postman…</span>
-                </button>
-                <button type="button" className="btn primary" onClick={() => setAddOpen(true)}>
-                  <Plus size={15} aria-hidden="true" />
-                  <span>Nuovo segreto</span>
-                </button>
               </div>
             </div>
             {renderSecretsMatrix(state.secrets)}
@@ -749,7 +763,9 @@ export function VariantB({ state }: VariantBProps) {
             <div className={styles.paneHeader}>
               <div>
                 <h2 className={styles.paneTitle}>1° e 2° livello</h2>
-                <p className={styles.paneSub}>Parametri di rete e instradamento del 1° e 2° livello.</p>
+                <p className={styles.paneSub}>
+                  Indirizzi, certificati e domini necessari per collegare la rete TIM.
+                </p>
               </div>
             </div>
             <div className={styles.cardsGrid}>
@@ -765,7 +781,7 @@ export function VariantB({ state }: VariantBProps) {
               <div>
                 <h2 className={styles.paneTitle}>Rete aziendale e ambienti</h2>
                 <p className={styles.paneSub}>
-                  Host riconosciuti dalla guardia, Kibana di collaudo e produzione e proxy aziendale.
+                  Indirizzi di collaudo e produzione, pagine Kibana e proxy aziendale.
                 </p>
               </div>
             </div>
@@ -783,8 +799,7 @@ export function VariantB({ state }: VariantBProps) {
               <div>
                 <h2 className={styles.paneTitle}>GitLab e cluster Kubernetes</h2>
                 <p className={styles.paneSub}>
-                  Host GitLab TIM e cluster GKE usati da <strong>Client sull&apos;host</strong> per configurare git e
-                  kubectl.
+                  Indirizzo GitLab TIM e cluster Kubernetes utilizzati dai programmi configurati su questo PC.
                 </p>
               </div>
             </div>
@@ -797,7 +812,7 @@ export function VariantB({ state }: VariantBProps) {
             <div className={styles.paneHeader}>
               <div>
                 <h2 className={styles.paneTitle}>Configurazione personale</h2>
-                <p className={styles.paneSub}>Impostazioni locali di questo PC.</p>
+                <p className={styles.paneSub}>Preferenze e percorsi validi solo su questo PC.</p>
               </div>
             </div>
             <div className={styles.cardsGrid}>
@@ -805,7 +820,7 @@ export function VariantB({ state }: VariantBProps) {
                 <div className={styles.cardHead}>
                   <div>
                     <h3 className={styles.subTitle}>Profilo e interfaccia</h3>
-                    <p className={styles.paneSub}>Matricola, lingua, tema e browser della pagina.</p>
+                    <p className={styles.paneSub}>Matricola, lingua, tema e browser predefinito per la pagina.</p>
                   </div>
                 </div>
                 <div className={styles.twoColFields}>
@@ -836,7 +851,7 @@ export function VariantB({ state }: VariantBProps) {
                 <div className={styles.cardHead}>
                   <div>
                     <h3 className={styles.subTitle}>Cartelle locali</h3>
-                    <p className={styles.paneSub}>Cartelle lette da Chiamate e dalla chat su questo PC.</p>
+                    <p className={styles.paneSub}>Cartelle di questo PC lette da Chiamate e dalla chat.</p>
                   </div>
                 </div>
                 <div className={styles.twoColFields}>
@@ -869,8 +884,7 @@ export function VariantB({ state }: VariantBProps) {
               <div>
                 <h2 className={styles.paneTitle}>Client sull&apos;host</h2>
                 <p className={styles.paneSub}>
-                  Configura su questo PC i collegamenti del menu Start, git, contesti kube, skill dell&apos;agente e
-                  profili TIM Desk dei browser.
+                  Programmi e collegamenti configurabili automaticamente su questo PC per usare la rete TIM.
                 </p>
               </div>
               <button
@@ -947,7 +961,7 @@ export function VariantB({ state }: VariantBProps) {
               <div>
                 <h2 className={styles.paneTitle}>Configurazione guidata</h2>
                 <p className={styles.paneSub}>
-                  Percorso guidato passo per passo con verifiche sui due livelli, Kibana e client.
+                  Procedura guidata per impostare e verificare i collegamenti iniziali passo dopo passo.
                 </p>
               </div>
             </div>
@@ -959,7 +973,8 @@ export function VariantB({ state }: VariantBProps) {
                     : "Non ancora completata"}
                 </strong>
                 <p className={styles.paneSub}>
-                  Rifarla ripropone i passi con i valori attuali senza scollegare i livelli già attivi.
+                  Riavviandola vengono riproposti i passi con i valori attuali; i collegamenti già attivi restano
+                  aperti.
                 </p>
               </div>
               {state.setup.missing.length > 0 ? (
@@ -987,13 +1002,15 @@ export function VariantB({ state }: VariantBProps) {
             <div className={styles.paneHeader}>
               <div>
                 <h2 className={styles.paneTitle}>Chiave della pagina</h2>
-                <p className={styles.paneSub}>Chiave che sblocca l&apos;accesso a questa pagina dal browser.</p>
+                <p className={styles.paneSub}>
+                  Chiave di sicurezza che consente al browser di accedere a TIM Desk.
+                </p>
               </div>
             </div>
             <section className={styles.surfaceCard}>
               <p className={styles.paneSub} style={{ margin: 0 }}>
-                Rigenerandola, ogni altro browser aperto perde l&apos;accesso e va riaperto da{" "}
-                <strong>Apri TIM Desk</strong> nel menu Start o da una notifica. Questo browser resta sbloccato.
+                La rigenerazione revoca subito l&apos;accesso agli altri browser aperti, che andranno riaperti da{" "}
+                <strong>Apri TIM Desk</strong> o da una notifica. Il browser attuale resta collegato.
               </p>
               <div>
                 <button type="button" className="btn danger" onClick={() => void state.regeneratePageKey()}>

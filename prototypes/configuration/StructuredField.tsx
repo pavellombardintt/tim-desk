@@ -677,7 +677,8 @@ export function StructuredField({
 
           <div className={styles.clusterFoot}>
             <span className={styles.emptyHint}>
-              Dopo il salvataggio, applica i contesti da <strong>Client sull&apos;host → Contesti kube</strong>.
+              Le modifiche diventano attive dopo il riavvio del Desk e l&apos;aggiornamento di{" "}
+              <strong>Client sull&apos;host → Contesti kube</strong>.
             </span>
             <button
               type="button"
@@ -708,7 +709,8 @@ export function StructuredField({
 
               <div className={styles.clusterDlgBody}>
                 <p id="gke-dlg-desc" className={styles.emptyHint} style={{ margin: 0, padding: 0 }}>
-                  Il Desk crea un contesto kube dedicato (<code>tim-desk-&lt;nome&gt;</code>) con inoltro TCP e token gcloud.
+                  Genera un contesto Kubernetes dedicato (<code>tim-desk-&lt;nome&gt;</code>) accessibile tramite il
+                  Desk.
                 </p>
 
                 <div className={styles.gcloudPasteBox}>

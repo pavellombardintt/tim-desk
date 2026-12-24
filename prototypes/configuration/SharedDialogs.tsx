@@ -59,8 +59,8 @@ export function AddSecretDialog({ open, onOpenChange, state }: AddSecretDialogPr
 
           <div className={styles.dialogBody}>
             <p id="add-secret-desc" className={styles.muted}>
-              Salvato nel volume <code>tim-desk-secrets</code> e mai mostrato all&apos;agente. L&apos;agente lo usa
-              scrivendo il segnaposto <code>{`{{secret:${name.trim() || "NOME"}}}`}</code>.
+              Il valore viene salvato nel Desk e resta nascosto all&apos;agente, che può richiamarlo solo con il
+              segnaposto <code>{`{{secret:${name.trim() || "NOME"}}}`}</code>.
             </p>
 
             <div className={styles.formGrid}>
@@ -187,14 +187,14 @@ export function PostmanImportDialog({ open, onOpenChange, state }: PostmanImport
 
           <div className={styles.dialogBody}>
             <p id="pm-dlg-desc" className={styles.muted}>
-              Collection e ambienti Postman (v2.1) vengono letti solo nel browser: solo i campi che spunti entrano nei
-              segreti del Desk, poi usabili come <code>{"{{secret:NOME}}"}</code>.
+              I file di Postman vengono letti solo nel browser: vengono salvati nel Desk esclusivamente i campi
+              selezionati, richiamabili poi con <code>{"{{secret:NOME}}"}</code>.
             </p>
 
             <div className={styles.dropBox}>
               <div>
-                <strong>Scegli uno o più file JSON di Postman</strong>
-                <div className={styles.muted}>Oppure carica l&apos;esempio per provare subito la selezione.</div>
+                <strong>File JSON esportati da Postman</strong>
+                <div className={styles.muted}>Collection o ambienti, oppure un esempio dimostrativo.</div>
               </div>
               <div className={styles.dropActions}>
                 <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
@@ -348,8 +348,8 @@ export function SharedImportDialog({ open, onOpenChange, state }: SharedImportDi
               <div className={`${styles.exportCard} ${styles.exportCardSafe}`}>
                 <ShieldCheck size={17} className={styles.exportIconOk} aria-hidden="true" />
                 <div>
-                  <strong>Cosa resta invariato:</strong> i segreti del Desk e la tua configurazione personale
-                  (matricola, cartelle locali, browser).
+                  <strong>Cosa resta invariato:</strong> i segreti del Desk e la configurazione personale (matricola,
+                  cartelle locali, tema, lingua e browser).
                 </div>
               </div>
             </div>
@@ -357,9 +357,7 @@ export function SharedImportDialog({ open, onOpenChange, state }: SharedImportDi
             <div className={styles.dropBox}>
               <div>
                 <strong>File JSON di configurazione condivisa</strong>
-                <div className={styles.muted}>
-                  Formato esportato da TIM Desk (<code>shared</code>).
-                </div>
+                <div className={styles.muted}>File esportato da TIM Desk.</div>
               </div>
               <div className={styles.dropActions}>
                 <button type="button" className="btn primary" onClick={() => fileRef.current?.click()}>
@@ -448,8 +446,8 @@ export function SharedExportDialog({ open, onOpenChange, onConfirmExport }: Shar
               <div className={`${styles.exportCard} ${styles.exportCardSafe}`}>
                 <ShieldCheck size={17} className={styles.exportIconOk} aria-hidden="true" />
                 <div>
-                  <strong>Cosa resta escluso:</strong> nessun segreto del Desk (PSK, password, API key) e nessun dato
-                  personale (matricola, cartelle locali, browser).
+                  <strong>Cosa resta escluso:</strong> i segreti del Desk (PSK, password, chiavi API) e la
+                  configurazione personale (matricola, cartelle locali, tema, lingua e browser).
                 </div>
               </div>
             </div>

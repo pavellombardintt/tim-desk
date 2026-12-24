@@ -25,13 +25,13 @@ export const GROUP_LABELS: Record<ConfigGroup, string> = {
 };
 
 export const GROUP_DESCRIPTIONS: Record<ConfigGroup, string> = {
-  level1: "Accesso IPsec con PSK e OTP PingID, base per tutta la rete TIM.",
-  level2: "Accesso su 1° livello per GitLab, GKE e console Google.",
-  corporate_network: "URL del PAC aziendale per il traffico fuori dai due livelli.",
-  collaudo: "Host consentiti nella corsia agente e indirizzo di Kibana evo.",
-  produzione: "Host di produzione soggetti alle regole della guardia e indirizzo di Kibana green.",
-  clients: "Indirizzo GitLab TIM e contesti Kubernetes esposti tramite il Desk.",
-  personal: "Matricola, cartelle locali, browser e lingua della pagina.",
+  level1: "Primo collegamento alla rete TIM, necessario per tutti gli altri accessi.",
+  level2: "Secondo collegamento, necessario per GitLab, Kubernetes e console Google.",
+  corporate_network: "Indirizzo del file proxy aziendale per il traffico fuori dalla rete TIM.",
+  collaudo: "Indirizzi di collaudo e pagina Kibana evo.",
+  produzione: "Indirizzi di produzione e pagina Kibana green.",
+  clients: "Indirizzo GitLab TIM e cluster Kubernetes usati dai programmi su questo PC.",
+  personal: "Matricola, cartelle locali, tema, lingua e browser della pagina.",
 };
 
 export const FIELDS: readonly ConfigFieldDef[] = [
@@ -68,7 +68,7 @@ export const FIELDS: readonly ConfigFieldDef[] = [
     label: "Domini",
     kind: "domains",
     placeholder: "uno per riga, es. .tim.it o api-evo.esempio.it",
-    hint: "Nomi raggiungibili solo con il 1° livello su (senza https://). Il profilo TIM Desk li instrada al Desk; a livello giù risponde 503.",
+    hint: "Domini raggiungibili solo con il 1° livello attivo (senza https://), ad esempio .tim.it o un singolo indirizzo.",
   },
   {
     path: "shared.level1.networks",
@@ -77,7 +77,7 @@ export const FIELDS: readonly ConfigFieldDef[] = [
     label: "Reti",
     kind: "networks",
     placeholder: "uno per riga, es. 10.80.0.0/16",
-    hint: "Reti CIDR raggiungibili solo con il 1° livello su (host chiamati per IP).",
+    hint: "Intervalli di indirizzi IP raggiungibili solo con il 1° livello attivo, nel formato rete/maschera (es. 10.80.0.0/16).",
   },
   {
     path: "shared.level2.server",
@@ -96,7 +96,7 @@ export const FIELDS: readonly ConfigFieldDef[] = [
     kind: "list",
     mandatory: true,
     placeholder: "pin-sha256:...",
-    hint: "Impronte del certificato del server di 2° livello (una per riga).",
+    hint: "Codice di verifica del certificato del server di 2° livello (formato pin-sha256:…).",
   },
   {
     path: "shared.level2.domains",
@@ -105,7 +105,7 @@ export const FIELDS: readonly ConfigFieldDef[] = [
     label: "Domini",
     kind: "domains",
     placeholder: "uno per riga, es. gitlab.tim.it o .gke.tim.it",
-    hint: "Nomi raggiungibili solo con il 2° livello su (senza https://). A livello giù la corsia utente risponde subito 503.",
+    hint: "Domini raggiungibili solo con il 2° livello attivo (senza https://).",
   },
   {
     path: "shared.level2.networks",
@@ -114,7 +114,7 @@ export const FIELDS: readonly ConfigFieldDef[] = [
     label: "Reti",
     kind: "networks",
     placeholder: "uno per riga, es. 10.81.0.0/16",
-    hint: "Reti CIDR di 2° livello, es. endpoint privati dei cluster GKE.",
+    hint: "Intervalli di indirizzi IP raggiungibili solo con il 2° livello attivo, ad esempio gli indirizzi dei cluster.",
   },
   {
     path: "shared.pac_url",
@@ -131,7 +131,7 @@ export const FIELDS: readonly ConfigFieldDef[] = [
     label: "Host",
     kind: "hosts",
     placeholder: "wf-*-evo.tim.it o api-evo.tim.it/cbe/wf/",
-    hint: "Host riconosciuti dalla guardia in collaudo (* per parte di etichetta, .dominio per sottodomini, prefisso percorso opzionale).",
+    hint: "Indirizzi di collaudo ammessi per l'agente. Supporta * come jolly, .dominio per i sottodomini e un percorso opzionale per limitare le chiamate.",
   },
   {
     path: "shared.environments.collaudo.kibana",
@@ -148,7 +148,7 @@ export const FIELDS: readonly ConfigFieldDef[] = [
     label: "Host",
     kind: "hosts",
     placeholder: "wf-*-green.tim.it o api.tim.it/cbe/wf/",
-    hint: "Host di produzione: la guardia consente letture e chiede conferma per scritture; gli host fuori da entrambi gli ambienti sono bloccati.",
+    hint: "Indirizzi di produzione riconosciuti dalla guardia: le letture passano, le scritture richiedono conferma. Gli indirizzi non elencati sono bloccati.",
   },
   {
     path: "shared.environments.produzione.kibana",
@@ -173,7 +173,7 @@ export const FIELDS: readonly ConfigFieldDef[] = [
     label: "Cluster Kubernetes",
     kind: "clusters",
     placeholder: "collaudo=tim-evo-prj/europe-west4/gke-evo",
-    hint: "Formato nome=progetto/location/cluster: crea il contesto tim-desk-<nome>.",
+    hint: "Ogni cluster genera un contesto Kubernetes chiamato tim-desk-<nome>. Le modifiche diventano attive dopo il riavvio del Desk.",
   },
   {
     path: "personal.matricola",
@@ -190,7 +190,7 @@ export const FIELDS: readonly ConfigFieldDef[] = [
     label: "Cartelle Postman",
     kind: "list",
     placeholder: "C:\\Users\\nome\\Postman\\collections",
-    hint: "Cartelle lette da Chiamate (una per riga). Richiede riavvio del Desk se aggiungi nuove cartelle.",
+    hint: "Cartelle lette dalla sezione Chiamate. Le nuove cartelle sono visibili dopo il riavvio del Desk.",
   },
   {
     path: "personal.chat_folders",
@@ -199,7 +199,7 @@ export const FIELDS: readonly ConfigFieldDef[] = [
     label: "Cartelle della chat",
     kind: "list",
     placeholder: "C:\\Users\\nome\\Projects\\wonderful-bff",
-    hint: "Repository locali usati dalla chat per leggere il codice alla versione deployata.",
+    hint: "Cartelle di codice locale consultabili dalla chat. Le nuove cartelle sono visibili dopo il riavvio del Desk.",
   },
   {
     path: "personal.chat_model",
@@ -365,49 +365,49 @@ const BASE_CLIENTS = [
   {
     name: "menu",
     label: "Collegamenti nel menu Start",
-    description: "Start > TIM Desk: Avvia TIM Desk, Arresta TIM Desk e Apri TIM Desk (scheda già sbloccata).",
+    description: "Aggiunge nel menu Start le voci per avviare, aprire e arrestare TIM Desk.",
     installed: true,
     canAdd: true,
   },
   {
     name: "git",
     label: "Proxy git per GitLab TIM",
-    description: "Instrada git sulla corsia utente solo per l'host GitLab TIM configurato; gli altri remote restano invariati.",
+    description: "Fa passare git dal Desk solo per GitLab TIM, lasciando invariati gli altri repository.",
     installed: true,
     canAdd: true,
   },
   {
     name: "kube",
     label: "Contesti kube attraverso il Desk",
-    description: "Crea tim-desk-<nome> per ogni cluster (inoltro TCP + token gcloud via kube-token.ps1) per kubectl e Lens.",
+    description: "Configura i contesti Kubernetes tim-desk-<nome> per kubectl e Lens tramite il Desk.",
     installed: true,
     canAdd: true,
   },
   {
     name: "skills",
     label: "Skill dell'agente",
-    description: "Copia le skill di TIM Desk (tim-access, trace-request) nella cartella utente dell'agente.",
+    description: "Installa le skill di TIM Desk nella cartella dell'agente.",
     installed: true,
     canAdd: true,
   },
   {
     name: "browser-edge",
     label: "Profilo TIM Desk di Edge",
-    description: "Profilo Edge separato con collegamento Start > TIM Desk - Edge: invia al Desk solo i domini dei due livelli.",
+    description: "Crea un profilo Edge dedicato alla rete TIM; i profili abituali restano invariati.",
     installed: true,
     canAdd: true,
   },
   {
     name: "browser-chrome",
     label: "Profilo TIM Desk di Chrome",
-    description: "Profilo Chrome separato per la rete TIM; i profili di tutti i giorni non cambiano.",
+    description: "Crea un profilo Chrome dedicato alla rete TIM; i profili abituali restano invariati.",
     installed: false,
     canAdd: true,
   },
   {
     name: "browser-firefox",
     label: "Profilo TIM Desk di Firefox (legacy)",
-    description: "Profilo creato da una versione precedente: può solo essere rimosso.",
+    description: "Profilo di una versione precedente: disponibile solo per la rimozione.",
     installed: true,
     canAdd: false,
   },
