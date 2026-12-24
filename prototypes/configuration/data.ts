@@ -25,13 +25,13 @@ export const GROUP_LABELS: Record<ConfigGroup, string> = {
 };
 
 export const GROUP_DESCRIPTIONS: Record<ConfigGroup, string> = {
-  level1: "IPsec con PSK e OTP PingID, sotto ogni altro accesso.",
-  level2: "Seconda VPN su 1° livello per GitLab, GKE e console Google.",
-  corporate_network: "Proxy aziendale per il traffico fuori dai due livelli.",
-  collaudo: "Host ammessi senza conferma nella corsia agente e Kibana evo.",
-  produzione: "Host di produzione nella corsia agente e Kibana green.",
-  clients: "GitLab TIM e cluster Kubernetes letti dai client sull'host.",
-  personal: "Dati e preferenze solo tuoi, mai inclusi in Esporta.",
+  level1: "Accesso IPsec con PSK e OTP PingID, base per tutta la rete TIM.",
+  level2: "Accesso su 1° livello per GitLab, GKE e console Google.",
+  corporate_network: "URL del PAC aziendale per il traffico fuori dai due livelli.",
+  collaudo: "Host consentiti nella corsia agente e indirizzo di Kibana evo.",
+  produzione: "Host di produzione soggetti alle regole della guardia e indirizzo di Kibana green.",
+  clients: "Indirizzo GitLab TIM e contesti Kubernetes esposti tramite il Desk.",
+  personal: "Matricola, cartelle locali, browser e lingua della pagina.",
 };
 
 export const FIELDS: readonly ConfigFieldDef[] = [

@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { AlertCircle, FileJson, KeyRound, Sparkles, Upload, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Download, FileJson, KeyRound, ShieldCheck, Sparkles, Upload, X } from "lucide-react";
 import { useRef, useState } from "react";
 
 import type { ConfigPrototypeState } from "./useConfigPrototypeState";
@@ -146,7 +146,7 @@ export function AddSecretDialog({ open, onOpenChange, state }: AddSecretDialogPr
 
           <div className={styles.dialogFoot}>
             <Dialog.Close asChild>
-              <button type="button" className="btn quiet">
+              <button type="button" className="btn">
                 Annulla
               </button>
             </Dialog.Close>
@@ -286,7 +286,7 @@ export function PostmanImportDialog({ open, onOpenChange, state }: PostmanImport
               </button>
             ) : null}
             <Dialog.Close asChild>
-              <button type="button" className="btn quiet">
+              <button type="button" className="btn">
                 Chiudi
               </button>
             </Dialog.Close>
@@ -333,14 +333,33 @@ export function SharedImportDialog({ open, onOpenChange, state }: SharedImportDi
 
           <div className={styles.dialogBody}>
             <p id="imp-shared-desc" className={styles.muted}>
-              Sostituisce solo i campi condivisi (1°/2° livello, rete aziendale, ambienti, client). La tua
-              configurazione personale e i segreti del Desk restano intatti.
+              Carica un file JSON con la configurazione condivisa di TIM Desk.
             </p>
+
+            <div className={styles.exportList}>
+              <div className={styles.exportCard}>
+                <CheckCircle2 size={17} className={styles.exportIconAccent} aria-hidden="true" />
+                <div>
+                  <strong>Cosa viene sostituito:</strong> le impostazioni condivise (1° e 2° livello, rete aziendale,
+                  host e Kibana di collaudo e produzione, GitLab TIM e cluster Kubernetes).
+                </div>
+              </div>
+
+              <div className={`${styles.exportCard} ${styles.exportCardSafe}`}>
+                <ShieldCheck size={17} className={styles.exportIconOk} aria-hidden="true" />
+                <div>
+                  <strong>Cosa resta invariato:</strong> i segreti del Desk e la tua configurazione personale
+                  (matricola, cartelle locali, browser).
+                </div>
+              </div>
+            </div>
 
             <div className={styles.dropBox}>
               <div>
-                <strong>File JSON esportato da un collega</strong>
-                <div className={styles.muted}>Formato esportato da TIM Desk (`shared`).</div>
+                <strong>File JSON di configurazione condivisa</strong>
+                <div className={styles.muted}>
+                  Formato esportato da TIM Desk (<code>shared</code>).
+                </div>
               </div>
               <div className={styles.dropActions}>
                 <button type="button" className="btn primary" onClick={() => fileRef.current?.click()}>
@@ -356,9 +375,8 @@ export function SharedImportDialog({ open, onOpenChange, state }: SharedImportDi
                     const f = e.target.files?.[0];
                     e.target.value = "";
                     if (f) {
-                      void state.importSharedFromFile(f).then((ok) => {
-                        if (ok) onOpenChange(false);
-                      });
+                      onOpenChange(false);
+                      void state.importSharedFromFile(f);
                     }
                   }}
                 />
@@ -369,22 +387,91 @@ export function SharedImportDialog({ open, onOpenChange, state }: SharedImportDi
               type="button"
               className="btn"
               onClick={() => {
-                void state.importSampleShared().then((ok) => {
-                  if (ok) onOpenChange(false);
-                });
+                onOpenChange(false);
+                void state.importSampleShared();
               }}
             >
               <Sparkles size={14} aria-hidden="true" />
-              <span>Simula import da file di un collega</span>
+              <span>Simula import con file di esempio</span>
             </button>
           </div>
 
           <div className={styles.dialogFoot}>
             <Dialog.Close asChild>
-              <button type="button" className="btn quiet">
+              <button type="button" className="btn">
                 Annulla
               </button>
             </Dialog.Close>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+interface SharedExportDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirmExport: () => void;
+}
+
+export function SharedExportDialog({ open, onOpenChange, onConfirmExport }: SharedExportDialogProps) {
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={styles.overlay} />
+        <Dialog.Content className={styles.dialog} aria-describedby="exp-shared-desc">
+          <div className={styles.dialogHead}>
+            <Download size={18} aria-hidden="true" />
+            <Dialog.Title className={styles.dialogTitle}>Esporta configurazione condivisa</Dialog.Title>
+            <Dialog.Close asChild>
+              <button type="button" className="btn icon" aria-label="Chiudi">
+                <X size={16} aria-hidden="true" />
+              </button>
+            </Dialog.Close>
+          </div>
+
+          <div className={styles.dialogBody}>
+            <p id="exp-shared-desc" className={styles.muted}>
+              Scarica un file JSON con la configurazione condivisa di TIM Desk.
+            </p>
+
+            <div className={styles.exportList}>
+              <div className={styles.exportCard}>
+                <CheckCircle2 size={17} className={styles.exportIconAccent} aria-hidden="true" />
+                <div>
+                  <strong>Cosa contiene il file:</strong> le impostazioni condivise (1° e 2° livello, rete aziendale,
+                  host e Kibana di collaudo e produzione, GitLab TIM e cluster Kubernetes).
+                </div>
+              </div>
+
+              <div className={`${styles.exportCard} ${styles.exportCardSafe}`}>
+                <ShieldCheck size={17} className={styles.exportIconOk} aria-hidden="true" />
+                <div>
+                  <strong>Cosa resta escluso:</strong> nessun segreto del Desk (PSK, password, API key) e nessun dato
+                  personale (matricola, cartelle locali, browser).
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className={styles.dialogFoot}>
+            <Dialog.Close asChild>
+              <button type="button" className="btn">
+                Annulla
+              </button>
+            </Dialog.Close>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => {
+                onConfirmExport();
+                onOpenChange(false);
+              }}
+            >
+              <Download size={14} aria-hidden="true" />
+              <span>Scarica file JSON</span>
+            </button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

@@ -34,7 +34,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 
 import { useDesk } from "../../web/src/state/DeskContext";
 import { FIELDS, GROUP_DESCRIPTIONS, GROUP_LABELS } from "./data";
-import { SharedImportDialog, AddSecretDialog, PostmanImportDialog } from "./SharedDialogs";
+import { AddSecretDialog, PostmanImportDialog, SharedExportDialog, SharedImportDialog } from "./SharedDialogs";
 import { StructuredField } from "./StructuredField";
 import type { ConfigGroup, DeskSecretItem, SecretSlot } from "./types";
 import { slotKey, type ConfigPrototypeState } from "./useConfigPrototypeState";
@@ -77,6 +77,7 @@ export function VariantB({ state }: VariantBProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [pmOpen, setPmOpen] = useState(false);
   const [impOpen, setImpOpen] = useState(false);
+  const [expOpen, setExpOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
   const [dialogValue, setDialogValue] = useState("");
   const [dialogShowVal, setDialogShowVal] = useState(false);
@@ -468,10 +469,7 @@ export function VariantB({ state }: VariantBProps) {
 
         <nav aria-label="Categorie di configurazione" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <div className={styles.railSection}>
-            <div className={styles.railHeading}>
-              <span>Segreti e PC</span>
-              <span className={styles.railHeadingHint}>locale</span>
-            </div>
+            <div className={styles.railHeading}>Segreti e PC</div>
             <button
               ref={(el) => {
                 navRefs.current.secrets = el;
@@ -524,10 +522,7 @@ export function VariantB({ state }: VariantBProps) {
           </div>
 
           <div className={styles.railSection}>
-            <div className={styles.railHeading}>
-              <span>Condivisa</span>
-              <span className={styles.railHeadingHint}>esportabile</span>
-            </div>
+            <div className={styles.railHeading}>Configurazione condivisa</div>
             <button
               ref={(el) => {
                 navRefs.current.levels = el;
@@ -577,10 +572,7 @@ export function VariantB({ state }: VariantBProps) {
           </div>
 
           <div className={styles.railSection}>
-            <div className={styles.railHeading}>
-              <span>Personale e avvio</span>
-              <span className={styles.railHeadingHint}>solo tua</span>
-            </div>
+            <div className={styles.railHeading}>Personale e avvio</div>
             <button
               ref={(el) => {
                 navRefs.current.personal = el;
@@ -614,13 +606,11 @@ export function VariantB({ state }: VariantBProps) {
         </nav>
 
         <div className={styles.railFoot}>
-          <div className={styles.railFootLabel}>Configurazione condivisa (senza segreti)</div>
           <div className={styles.railFootBtns}>
             <button
               type="button"
               className={`btn ${styles.railFootBtn}`}
-              title="Esporta solo configurazione condivisa (senza segreti né dati personali)"
-              onClick={state.exportShared}
+              onClick={() => setExpOpen(true)}
             >
               <Download size={13} aria-hidden="true" />
               <span>Esporta</span>
@@ -628,7 +618,6 @@ export function VariantB({ state }: VariantBProps) {
             <button
               type="button"
               className={`btn ${styles.railFootBtn}`}
-              title="Importa configurazione condivisa JSON"
               onClick={() => setImpOpen(true)}
             >
               <Upload size={13} aria-hidden="true" />
@@ -736,7 +725,7 @@ export function VariantB({ state }: VariantBProps) {
               <div>
                 <h2 className={styles.paneTitle}>Segreti del Desk</h2>
                 <p className={styles.paneSub}>
-                  Confronto rapido collaudo/produzione. L&apos;agente non li legge mai: usa i segnaposto{" "}
+                  Valori salvati nel Desk e mai visibili all&apos;agente; nelle richieste si richiamano con{" "}
                   <code>{"{{secret:NOME}}"}</code>.
                 </p>
               </div>
@@ -760,9 +749,7 @@ export function VariantB({ state }: VariantBProps) {
             <div className={styles.paneHeader}>
               <div>
                 <h2 className={styles.paneTitle}>1° e 2° livello</h2>
-                <p className={styles.paneSub}>
-                  Parte della <strong>configurazione condivisa</strong> esportabile per i colleghi.
-                </p>
+                <p className={styles.paneSub}>Parametri di rete e instradamento del 1° e 2° livello.</p>
               </div>
             </div>
             <div className={styles.cardsGrid}>
@@ -778,7 +765,7 @@ export function VariantB({ state }: VariantBProps) {
               <div>
                 <h2 className={styles.paneTitle}>Rete aziendale e ambienti</h2>
                 <p className={styles.paneSub}>
-                  PAC aziendale, host riconosciuti dalla guardia e Kibana di collaudo e produzione (condivisa).
+                  Host riconosciuti dalla guardia, Kibana di collaudo e produzione e proxy aziendale.
                 </p>
               </div>
             </div>
@@ -796,7 +783,8 @@ export function VariantB({ state }: VariantBProps) {
               <div>
                 <h2 className={styles.paneTitle}>GitLab e cluster Kubernetes</h2>
                 <p className={styles.paneSub}>
-                  Parte condivisa letta da <strong>Client sull&apos;host</strong> quando configuri git e kube.
+                  Host GitLab TIM e cluster GKE usati da <strong>Client sull&apos;host</strong> per configurare git e
+                  kubectl.
                 </p>
               </div>
             </div>
@@ -809,7 +797,7 @@ export function VariantB({ state }: VariantBProps) {
             <div className={styles.paneHeader}>
               <div>
                 <h2 className={styles.paneTitle}>Configurazione personale</h2>
-                <p className={styles.paneSub}>Solo su questo PC: non viene mai esportata né condivisa.</p>
+                <p className={styles.paneSub}>Impostazioni locali di questo PC.</p>
               </div>
             </div>
             {renderGroupCard("personal")}
@@ -822,7 +810,8 @@ export function VariantB({ state }: VariantBProps) {
               <div>
                 <h2 className={styles.paneTitle}>Client sull&apos;host</h2>
                 <p className={styles.paneSub}>
-                  Esegue <code>desk-clients.ps1</code> tramite <code>host-helper.ps1</code> su questo PC.
+                  Configura su questo PC i collegamenti del menu Start, git, contesti kube, skill dell&apos;agente e
+                  profili TIM Desk dei browser.
                 </p>
               </div>
               <button
@@ -899,7 +888,7 @@ export function VariantB({ state }: VariantBProps) {
               <div>
                 <h2 className={styles.paneTitle}>Configurazione guidata</h2>
                 <p className={styles.paneSub}>
-                  Percorso passo-passo con verifiche live sui due livelli, Kibana e client.
+                  Percorso guidato passo per passo con verifiche sui due livelli, Kibana e client.
                 </p>
               </div>
             </div>
@@ -939,9 +928,7 @@ export function VariantB({ state }: VariantBProps) {
             <div className={styles.paneHeader}>
               <div>
                 <h2 className={styles.paneTitle}>Chiave della pagina</h2>
-                <p className={styles.paneSub}>
-                  Controlla l&apos;accesso dei browser locali a questa pagina e a segreti, configurazione e conferme.
-                </p>
+                <p className={styles.paneSub}>Chiave che sblocca l&apos;accesso a questa pagina dal browser.</p>
               </div>
             </div>
             <section className={styles.surfaceCard}>
@@ -1090,7 +1077,7 @@ export function VariantB({ state }: VariantBProps) {
                   </div>
                   <div className={styles.paneActions}>
                     <Dialog.Close asChild>
-                      <button type="button" className="btn quiet">
+                      <button type="button" className="btn">
                         Annulla
                       </button>
                     </Dialog.Close>
@@ -1108,6 +1095,7 @@ export function VariantB({ state }: VariantBProps) {
       <AddSecretDialog open={addOpen} onOpenChange={setAddOpen} state={state} />
       <PostmanImportDialog open={pmOpen} onOpenChange={setPmOpen} state={state} />
       <SharedImportDialog open={impOpen} onOpenChange={setImpOpen} state={state} />
+      <SharedExportDialog open={expOpen} onOpenChange={setExpOpen} onConfirmExport={state.exportShared} />
     </div>
   );
 }

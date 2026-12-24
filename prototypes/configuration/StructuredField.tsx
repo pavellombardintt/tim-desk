@@ -779,7 +779,7 @@ export function StructuredField({
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
                   <Dialog.Close asChild>
-                    <button type="button" className="btn quiet">
+                    <button type="button" className="btn">
                       Annulla
                     </button>
                   </Dialog.Close>

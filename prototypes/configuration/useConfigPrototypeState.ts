@@ -264,7 +264,7 @@ export function useConfigPrototypeState(scenarioKey: ScenarioKey, resetToken: nu
   );
 
   const importSampleShared = useCallback(() => {
-    return importSharedMap(SAMPLE_SHARED_IMPORT, "collega-tim-desk.json (esempio)");
+    return importSharedMap(SAMPLE_SHARED_IMPORT, "tim-desk-condivisa.json (esempio)");
   }, [importSharedMap]);
 
   // ---- Secrets actions ----
