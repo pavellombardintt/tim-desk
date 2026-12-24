@@ -439,7 +439,7 @@ export const SCENARIOS: Record<ScenarioId, SetupScenario> = {
       kibanaProduzione: "https://kibana-prod.tim.example.it:5601",
       gitlabHost: "gitlab.tim.example.it",
       kubeClusters: "collaudo=prj-example-evo/europe-west8/gke-evo-01",
-      matricola: "A012345",
+      matricola: "X012345",
     },
     secrets: {
       psk: { set: true, setAt: "oggi, 09:12" },
@@ -489,7 +489,7 @@ export const SCENARIOS: Record<ScenarioId, SetupScenario> = {
       kibanaProduzione: "https://kibana-prod.tim.example.it:5601",
       gitlabHost: "gitlab.tim.example.it",
       kubeClusters: "collaudo=prj-example-evo/europe-west8/gke-evo-01",
-      matricola: "A012345",
+      matricola: "X012345",
     },
     secrets: {
       psk: { set: false, setAt: null },
@@ -543,7 +543,7 @@ export const SCENARIOS: Record<ScenarioId, SetupScenario> = {
       gitlabHost: "gitlab.tim.example.it",
       kubeClusters:
         "collaudo=prj-example-evo/europe-west8/gke-evo-01\nproduzione=prj-example-prod/europe-west8/gke-prod-01",
-      matricola: "A012345",
+      matricola: "X012345",
     },
     secrets: {
       psk: { set: true, setAt: "oggi, 09:10" },
@@ -593,7 +593,7 @@ export const SCENARIOS: Record<ScenarioId, SetupScenario> = {
       kibanaProduzione: "https://kibana-prod.tim.example.it:5601",
       gitlabHost: "gitlab.tim.example.it",
       kubeClusters: "collaudo=prj-example-evo/europe-west8/gke-evo-01",
-      matricola: "A012345",
+      matricola: "X012345",
     },
     secrets: {
       psk: { set: true, setAt: "20 dic, 09:58" },

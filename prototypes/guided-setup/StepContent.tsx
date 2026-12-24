@@ -439,7 +439,7 @@ export function StepBody({
             label="Matricola"
             required
             value={ctrl.config.matricola}
-            placeholder="A012345"
+            placeholder="X012345"
             helpDisplay={options.helpDisplay}
             onChange={(v) => ctrl.setConfigField("matricola", v)}
             onEnter={ctrl.continueCurrentStep}
@@ -559,7 +559,7 @@ export function StepBody({
               id="gs-otp-l1"
               className={styles.otpInput}
               inputMode="numeric"
-              maxLength={8}
+              maxLength={6}
               placeholder="123456"
               value={ctrl.otpDraft}
               onChange={(e) => ctrl.setOtpDraft(e.target.value)}
@@ -769,7 +769,7 @@ export function StepBody({
               id="gs-otp-l2"
               className={styles.otpInput}
               inputMode="numeric"
-              maxLength={8}
+              maxLength={6}
               placeholder="654321"
               value={ctrl.otpDraft}
               onChange={(e) => ctrl.setOtpDraft(e.target.value)}
