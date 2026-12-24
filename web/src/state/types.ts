@@ -106,6 +106,7 @@ export interface DeskContextValue {
   theme: Theme;
   themePreference: ThemePreference;
   setThemePreference: (pref: ThemePreference) => void;
+  saveThemePreference: (pref: ThemePreference) => Promise<void>;
   containerState: "connecting" | "up" | "down";
   connection: ConnectionSnapshot | null;
   statusLights: StatusLightView[];

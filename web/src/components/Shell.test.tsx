@@ -142,6 +142,14 @@ describe("TIM Desk shell", () => {
     expect(screen.getByRole("heading", { name: "Status" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Connection" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirmations" })).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("theme-trigger"));
+    await user.click(screen.getByRole("menuitemradio", { name: "Dark" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+
+    await user.click(screen.getByTestId("theme-trigger"));
+    await user.click(screen.getByRole("menuitemradio", { name: "Light" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
   });
 
   it("shows the confirmations notice, opens the side panel, and answers a pending confirmation", async () => {

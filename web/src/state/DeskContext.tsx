@@ -426,6 +426,27 @@ export function DeskProvider({
     setThemePreferenceState(normalizeThemePreference(pref));
   }, []);
 
+  const saveThemePreference = useCallback(
+    async (pref: ThemePreference) => {
+      const normalized = normalizeThemePreference(pref);
+      setThemePreferenceState(normalized);
+      if (disableLive) return;
+      try {
+        const res = await fetch("/api/config", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ personal: { theme: normalized } }),
+        });
+        if (res.status === 401 || res.status === 403) {
+          setLocked(true);
+        }
+      } catch {
+        // Keep the chosen theme in memory even if the Desk is temporarily unreachable.
+      }
+    },
+    [disableLive],
+  );
+
   const value: DeskContextValue = {
     locale,
     setLanguage: initialValue?.setLanguage ?? setLanguage,
@@ -433,6 +454,7 @@ export function DeskProvider({
     theme,
     themePreference,
     setThemePreference: initialValue?.setThemePreference ?? setThemePreference,
+    saveThemePreference: initialValue?.saveThemePreference ?? saveThemePreference,
     containerState,
     connection,
     statusLights,

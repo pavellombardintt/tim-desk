@@ -339,12 +339,18 @@ async def test_next_configuration_section_e2e(tmp_path):
                 await expect(exp_dlg.get_by_text("Cosa resta escluso:")).to_be_visible()
                 await exp_dlg.get_by_role("button", name="Annulla").click()
 
-                # 4. Switch language to English via top-bar globe menu and verify English copy.
+                # 4. Switch language to English via top-bar globe menu and toggle theme from top-bar theme menu.
                 await page.get_by_test_id("language-trigger").click()
                 await page.get_by_role("menuitemradio", name="English").click()
                 await expect(page.locator("html")).to_have_attribute("lang", "en")
                 await expect(page.get_by_role("heading", name="Configuration", level=1)).to_be_visible()
                 await expect(page.get_by_role("heading", name="Desk secrets", level=2)).to_be_visible()
+
+                await page.get_by_test_id("theme-trigger").click()
+                await page.get_by_role("menuitemradio", name="Light").click()
+                await expect(page.locator("html")).to_have_attribute("data-theme", "light")
+                await page.reload()
+                await expect(page.locator("html")).to_have_attribute("data-theme", "light")
 
                 # 5. Page key regenerate with danger ConfirmDialog keeps this browser connected.
                 await page.get_by_role("button", name="Page key").click()

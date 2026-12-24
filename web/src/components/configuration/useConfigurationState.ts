@@ -81,7 +81,7 @@ function mapRawClients(list: RawHostClient[] | undefined): HostClientItem[] {
 }
 
 export function useConfigurationState() {
-  const { locale, applyLocale, setLanguage, setThemePreference, showToast } = useDesk();
+  const { locale, applyLocale, setLanguage, setThemePreference, saveThemePreference, showToast } = useDesk();
   const confirm = useConfirmDialog();
 
   const [loading, setLoading] = useState(true);
@@ -313,6 +313,20 @@ export function useConfigurationState() {
       );
     },
     [savedValues, setLanguage],
+  );
+
+  const changeThemeFromTopBar = useCallback(
+    async (nextTheme: ThemePreference) => {
+      await saveThemePreference(nextTheme);
+      savedThemeRef.current = nextTheme;
+      const wasClean = (draft["personal.theme"] ?? "") === (savedValues["personal.theme"] ?? "");
+      setSavedValues((prev) => ({ ...prev, "personal.theme": nextTheme }));
+      if (wasClean) {
+        draftThemeRef.current = nextTheme;
+        setDraft((prev) => ({ ...prev, "personal.theme": nextTheme }));
+      }
+    },
+    [draft, saveThemePreference, savedValues],
   );
 
   const postSaveEffects = useCallback(
@@ -911,6 +925,7 @@ export function useConfigurationState() {
     discardDraft,
     saveConfig,
     changeLanguageFromTopBar,
+    changeThemeFromTopBar,
     exportShared,
     importSharedFromFile,
     toggleReveal,

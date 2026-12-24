@@ -4,6 +4,7 @@ import { Check, ChevronDown, Globe, ShieldCheck } from "lucide-react";
 import { t, type Locale } from "../i18n";
 import { tUi } from "../i18n/ui";
 import { useDesk } from "../state/DeskContext";
+import { ThemeMenu } from "./ThemeMenu";
 import styles from "./Header.module.css";
 
 interface HeaderProps {
@@ -39,6 +40,8 @@ export function Header({ onOpenConfirmations }: HeaderProps) {
           </span>
         ) : null}
       </button>
+
+      <ThemeMenu />
 
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>

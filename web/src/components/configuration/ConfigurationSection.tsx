@@ -5,6 +5,7 @@ import { t, type Locale } from "../../i18n";
 import { tUi } from "../../i18n/ui";
 import { useDesk } from "../../state/DeskContext";
 import { ConfirmationsNotice } from "../ConfirmationsNotice";
+import { ThemeMenu } from "../ThemeMenu";
 import { useConfigurationState } from "./useConfigurationState";
 import { VariantB } from "./VariantB";
 import styles from "./ConfigurationSection.module.css";
@@ -75,6 +76,8 @@ export function ConfigurationSection({
             </span>
           ) : null}
         </button>
+
+        <ThemeMenu onSelectTheme={state.changeThemeFromTopBar} />
 
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
