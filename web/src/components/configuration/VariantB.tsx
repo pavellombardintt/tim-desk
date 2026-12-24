@@ -495,6 +495,7 @@ export function VariantB({ state }: VariantBProps) {
                 dirty={(state.draft[f.path] ?? "") !== (state.savedValues[f.path] ?? "")}
                 error={state.fieldErrors[f.path]}
                 hostHelperPresent={state.hostHelperPresent}
+                hostHelperLoading={!state.clientsLoaded}
                 onChange={(val) => state.updateDraft(f.path, val)}
                 onPickFolder={state.pickFolder}
                 onPickFile={state.pickFile}
@@ -792,6 +793,7 @@ export function VariantB({ state }: VariantBProps) {
                             dirty={(state.draft[f.path] ?? "") !== (state.savedValues[f.path] ?? "")}
                             error={state.fieldErrors[f.path]}
                             hostHelperPresent={state.hostHelperPresent}
+                            hostHelperLoading={!state.clientsLoaded}
                             onChange={(val) => state.updateDraft(f.path, val)}
                             onPickFolder={state.pickFolder}
                             onPickFile={state.pickFile}
@@ -916,6 +918,7 @@ export function VariantB({ state }: VariantBProps) {
                             dirty={(state.draft[f.path] ?? "") !== (state.savedValues[f.path] ?? "")}
                             error={state.fieldErrors[f.path]}
                             hostHelperPresent={state.hostHelperPresent}
+                            hostHelperLoading={!state.clientsLoaded}
                             onChange={(val) => state.updateDraft(f.path, val)}
                             onPickFolder={state.pickFolder}
                             onPickFile={state.pickFile}
@@ -947,6 +950,7 @@ export function VariantB({ state }: VariantBProps) {
                           dirty={(state.draft[f.path] ?? "") !== (state.savedValues[f.path] ?? "")}
                           error={state.fieldErrors[f.path]}
                           hostHelperPresent={state.hostHelperPresent}
+                          hostHelperLoading={!state.clientsLoaded}
                           onChange={(val) => state.updateDraft(f.path, val)}
                           onPickFolder={state.pickFolder}
                           onPickFile={state.pickFile}

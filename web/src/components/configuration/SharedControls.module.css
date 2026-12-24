@@ -188,6 +188,66 @@
   gap: 12px;
 }
 
+.envSegmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  height: 36px;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.envSegBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.envSegBtn:hover {
+  color: var(--text);
+}
+
+.envSegActiveCollaudo {
+  background: color-mix(in srgb, var(--ok) 13%, var(--surface));
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+  color: var(--ok);
+  box-shadow: var(--shadow);
+}
+
+.envSegActiveProduzione {
+  background: color-mix(in srgb, var(--brand-red) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--brand-red) 45%, transparent);
+  color: var(--bad);
+  box-shadow: var(--shadow);
+}
+
+.envDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.envDotCollaudo {
+  background: var(--ok);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ok) 22%, transparent);
+}
+
+.envDotProduzione {
+  background: var(--brand-red);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--brand-red) 24%, transparent);
+}
+
 .fullSpan {
   grid-column: 1 / -1;
 }

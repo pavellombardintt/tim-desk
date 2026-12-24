@@ -413,9 +413,14 @@ describe("ConfigurationSection (Variant B wired to backend)", () => {
       expect(state.secretValues["KIBANA_API_KEY|collaudo"]).toBe("new-kibana-key");
     });
 
-    // Add a new custom secret via Nuovo segreto.
+    // Add a new custom secret via Nuovo segreto (testing segmented Collaudo/Produzione control).
     await user.click(screen.getByRole("button", { name: "Nuovo segreto" }));
     const addDlg = screen.getByRole("dialog", { name: "Nuovo segreto del Desk" });
+    const envGroup = within(addDlg).getByRole("radiogroup", { name: "Ambiente" });
+    expect(within(envGroup).getByRole("radio", { name: "Collaudo" })).toHaveAttribute("aria-checked", "true");
+    await user.click(within(envGroup).getByRole("radio", { name: "Produzione" }));
+    expect(within(envGroup).getByRole("radio", { name: "Produzione" })).toHaveAttribute("aria-checked", "true");
+    await user.click(within(envGroup).getByRole("radio", { name: "Collaudo" }));
     await user.type(within(addDlg).getByLabelText("Nome"), "CLIENT_SECRET_MAILBOT");
     await user.type(within(addDlg).getByLabelText("A cosa serve"), "BFF Mailbot OAuth2");
     await user.type(within(addDlg).getByLabelText("Valore"), "mailbot-secret-1");
@@ -529,9 +534,14 @@ describe("ConfigurationSection (Variant B wired to backend)", () => {
       screen.findByDisplayValue("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"),
     ).resolves.toBeInTheDocument();
 
-    // Add a level1 domain and save -> auto-reapplies installed browser-edge.
+    // Add a level1 domain (verifying input is above the list and duplicates are rejected) and save -> auto-reapplies browser-edge.
     await user.click(screen.getByRole("button", { name: /1° e 2° livello/ }));
     const domInputs = screen.getAllByPlaceholderText("Es. .tim.it o gitlab.tim.it (Invio)");
+    const existingDom = screen.getByText(".evo.example.test");
+    expect(Boolean(domInputs[0]!.compareDocumentPosition(existingDom) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    await user.type(domInputs[0]!, ".evo.example.test{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent(/già presente/);
+    await user.clear(domInputs[0]!);
     await user.type(domInputs[0]!, "extra.example.test{Enter}");
     await user.click(screen.getByRole("button", { name: "Salva configurazione" }));
     await waitFor(() => {

@@ -96,18 +96,35 @@ export function AddSecretDialog({ open, onOpenChange, state }: AddSecretDialogPr
               </div>
 
               <div className={styles.field}>
-                <label className={styles.labelRow} htmlFor="dlg-sec-env">
+                <span className={styles.labelRow} id="dlg-sec-env-label">
                   {tUi(locale, "cfgAddSecretEnvLabel")}
-                </label>
-                <select
-                  id="dlg-sec-env"
-                  className={styles.select}
-                  value={env}
-                  onChange={(e) => setEnv(e.target.value as "collaudo" | "produzione")}
+                </span>
+                <div
+                  className={styles.envSegmented}
+                  role="radiogroup"
+                  aria-labelledby="dlg-sec-env-label"
                 >
-                  <option value="collaudo">collaudo</option>
-                  <option value="produzione">produzione</option>
-                </select>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={env === "collaudo"}
+                    className={`${styles.envSegBtn} ${env === "collaudo" ? styles.envSegActiveCollaudo : ""}`}
+                    onClick={() => setEnv("collaudo")}
+                  >
+                    <span className={`${styles.envDot} ${styles.envDotCollaudo}`} aria-hidden="true" />
+                    <span>{tUi(locale, "cfgSecretsColCollaudo")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={env === "produzione"}
+                    className={`${styles.envSegBtn} ${env === "produzione" ? styles.envSegActiveProduzione : ""}`}
+                    onClick={() => setEnv("produzione")}
+                  >
+                    <span className={`${styles.envDot} ${styles.envDotProduzione}`} aria-hidden="true" />
+                    <span>{tUi(locale, "cfgSecretsColProduzione")}</span>
+                  </button>
+                </div>
               </div>
 
               <div className={`${styles.field} ${styles.fullSpan}`}>

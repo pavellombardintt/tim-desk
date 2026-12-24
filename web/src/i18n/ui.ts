@@ -342,6 +342,7 @@ const UI_STRINGS = {
     cfgRemoveRuleAria: "Rimuovi regola {rule}",
     cfgAddBtn: "Aggiungi",
     cfgBrowseBtn: "Sfoglia…",
+    cfgBrowsing: "Apertura…",
     cfgBrowseFolderTitle: "Apre la finestra di Windows per scegliere una cartella",
     cfgBrowseFolderOfflineTitle: "Aiutante sull'host offline: inserisci il percorso a mano nel campo accanto",
     cfgPinsEmpty: "Nessun pin salvato (obbligatorio per il 2° livello).",
@@ -377,8 +378,11 @@ const UI_STRINGS = {
     cfgClusterDlgSave: "Salva cluster",
     cfgClusterDlgErrAllFour: "Compila tutti e 4 i campi: nome breve, progetto GCP, location e cluster GKE.",
     cfgClusterDlgErrPart: "{label} \"{value}\": usa solo lettere minuscole, cifre e trattini.",
+    cfgClusterDlgErrDupName: "Esiste già un cluster con nome breve \"{name}\".",
+    cfgClusterDlgErrDup: "Questo cluster è già presente nell'elenco.",
 
     // Validation messages
+    cfgValDuplicate: "\"{value}\" è già presente nell'elenco.",
     cfgValMandatory: "Campo obbligatorio per collegare il Desk.",
     cfgValInvalidHostSimple: "Inserisci un nome host valido senza spazi (es. vpn1.tim.it).",
     cfgValSuggestNoScheme: "Suggerito senza schema: {bare}",
@@ -735,6 +739,7 @@ const UI_STRINGS = {
     cfgRemoveRuleAria: "Remove rule {rule}",
     cfgAddBtn: "Add",
     cfgBrowseBtn: "Browse…",
+    cfgBrowsing: "Opening…",
     cfgBrowseFolderTitle: "Opens the Windows dialog to pick a folder",
     cfgBrowseFolderOfflineTitle: "Host helper offline: enter the path manually in the field next to it",
     cfgPinsEmpty: "No pin saved (mandatory for the 2nd level).",
@@ -770,8 +775,11 @@ const UI_STRINGS = {
     cfgClusterDlgSave: "Save cluster",
     cfgClusterDlgErrAllFour: "Fill in all 4 fields: short name, GCP project, location and GKE cluster.",
     cfgClusterDlgErrPart: "{label} \"{value}\": use only lowercase letters, digits and hyphens.",
+    cfgClusterDlgErrDupName: "A cluster with short name \"{name}\" already exists.",
+    cfgClusterDlgErrDup: "This cluster is already in the list.",
 
     // Validation messages
+    cfgValDuplicate: "\"{value}\" is already in the list.",
     cfgValMandatory: "Mandatory field to connect the Desk.",
     cfgValInvalidHostSimple: "Enter a valid host name with no spaces (e.g. gateway.example.test).",
     cfgValSuggestNoScheme: "Suggested without scheme: {bare}",

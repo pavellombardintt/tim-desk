@@ -99,6 +99,7 @@ export function useConfigurationState() {
     missing: [],
   });
   const [clients, setClients] = useState<HostClientItem[]>([]);
+  const [clientsLoaded, setClientsLoaded] = useState(false);
   const [hostHelperPresent, setHostHelperPresent] = useState<boolean>(false);
   const [rawHelperMessage, setRawHelperMessage] = useState<CodedMessage | string>("");
   const [selectedClients, setSelectedClients] = useState<Record<string, boolean>>({});
@@ -166,32 +167,36 @@ export function useConfigurationState() {
   }, []);
 
   const fetchClients = useCallback(async () => {
-    const res = await fetch("/api/clients");
-    if (!res.ok) {
-      setHostHelperPresent(false);
-      setClients([]);
-      let rawErr: CodedMessage | string = "";
-      try {
-        const errData = (await res.json()) as { error?: CodedMessage | string };
-        if (errData?.error) rawErr = errData.error;
-      } catch {
-        // Non-JSON error body
+    try {
+      const res = await fetch("/api/clients");
+      if (!res.ok) {
+        setHostHelperPresent(false);
+        setClients([]);
+        let rawErr: CodedMessage | string = "";
+        try {
+          const errData = (await res.json()) as { error?: CodedMessage | string };
+          if (errData?.error) rawErr = errData.error;
+        } catch {
+          // Non-JSON error body
+        }
+        setRawHelperMessage(rawErr);
+        return { helper: false, clients: [] as HostClientItem[] };
       }
-      setRawHelperMessage(rawErr);
-      return { helper: false, clients: [] as HostClientItem[] };
+      const data = (await res.json()) as {
+        helper?: boolean;
+        clients?: RawHostClient[];
+        message?: CodedMessage | string;
+      };
+      const helper = Boolean(data.helper);
+      const mapped = mapRawClients(data.clients);
+      setHostHelperPresent(helper);
+      setClients(mapped);
+      setRawHelperMessage(helper ? "" : (data.message ?? ""));
+      return { helper, clients: mapped };
+    } finally {
+      setClientsLoaded(true);
     }
-    const data = (await res.json()) as {
-      helper?: boolean;
-      clients?: RawHostClient[];
-      message?: CodedMessage | string;
-    };
-    const helper = Boolean(data.helper);
-    const mapped = mapRawClients(data.clients);
-    setHostHelperPresent(helper);
-    setClients(mapped);
-    setRawHelperMessage(helper ? "" : (data.message ?? ""));
-    return { helper, clients: mapped };
-  }, [readError]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -909,6 +914,7 @@ export function useConfigurationState() {
     copiedKey,
     setup,
     clients,
+    clientsLoaded,
     hostHelperPresent,
     hostHelperMessage,
     selectedClients,

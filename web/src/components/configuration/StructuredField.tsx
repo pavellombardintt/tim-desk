@@ -12,6 +12,7 @@ import {
   Network,
   Pencil,
   Plus,
+  RefreshCw,
   Server,
   Shield,
   Sun,
@@ -102,12 +103,17 @@ function validateSingleTextLive(
   return { level: "ok" };
 }
 
+function normalizeFolderKey(raw: string): string {
+  return raw.trim().replace(/[\\/]+$/, "").toLowerCase();
+}
+
 interface StructuredFieldProps {
   field: ConfigFieldDef;
   value: string;
   dirty?: boolean;
   error?: string;
   hostHelperPresent?: boolean;
+  hostHelperLoading?: boolean;
   onChange: (value: string) => void;
   onPickFolder?: () => Promise<string | null>;
   onPickFile?: () => Promise<string | null>;
@@ -120,6 +126,7 @@ export function StructuredField({
   dirty,
   error,
   hostHelperPresent = true,
+  hostHelperLoading = false,
   onChange,
   onPickFolder,
   onPickFile,
@@ -326,11 +333,15 @@ export function StructuredField({
                   }
                   onClick={() => void handlePickExe()}
                 >
-                  <FolderOpen size={14} aria-hidden="true" />
-                  <span>{tUi(locale, "cfgBrowserBrowseBtn")}</span>
+                  {picking ? (
+                    <RefreshCw size={14} className="spin" aria-hidden="true" />
+                  ) : (
+                    <FolderOpen size={14} aria-hidden="true" />
+                  )}
+                  <span>{picking ? tUi(locale, "cfgBrowsing") : tUi(locale, "cfgBrowserBrowseBtn")}</span>
                 </button>
               </div>
-              {!hostHelperPresent ? (
+              {!hostHelperPresent && !hostHelperLoading ? (
                 <div className={styles.helperOffHint}>{tUi(locale, "cfgHelperOffBrowser")}</div>
               ) : null}
             </>
@@ -341,7 +352,7 @@ export function StructuredField({
     );
   }
 
-  // 3. Domains & CIDR Networks -> clean aligned list rows (no pill cloud)
+  // 3. Domains & CIDR Networks -> add bar on top + clean aligned list rows (no pill cloud)
   if (field.kind === "domains" || field.kind === "networks") {
     const isNet = field.kind === "networks";
     const addTokens = () => {
@@ -351,6 +362,10 @@ export function StructuredField({
         .filter(Boolean);
       if (tokens.length === 0) return;
 
+      const existingKeys = new Set(
+        items.map((x) => (isNet ? x.trim().toLowerCase() : normalizeDomainToken(x))),
+      );
+      const batchKeys = new Set<string>();
       const accepted: string[] = [];
       for (const raw of tokens) {
         if (isNet) {
@@ -359,6 +374,12 @@ export function StructuredField({
             setLocalErr(err);
             return;
           }
+          const key = raw.toLowerCase();
+          if (existingKeys.has(key) || batchKeys.has(key)) {
+            setLocalErr(tUi(locale, "cfgValDuplicate", { value: raw }));
+            return;
+          }
+          batchKeys.add(key);
           accepted.push(raw);
         } else {
           const norm = normalizeDomainToken(raw);
@@ -366,11 +387,15 @@ export function StructuredField({
             setLocalErr(tUi(locale, "cfgValInvalidDomain", { value: raw }));
             return;
           }
+          if (existingKeys.has(norm) || batchKeys.has(norm)) {
+            setLocalErr(tUi(locale, "cfgValDuplicate", { value: norm }));
+            return;
+          }
+          batchKeys.add(norm);
           accepted.push(norm);
         }
       }
-      const next = Array.from(new Set([...items, ...accepted]));
-      onChange(next.join("\n"));
+      onChange([...items, ...accepted].join("\n"));
       setDraftInput("");
       setLocalErr(null);
     };
@@ -379,6 +404,31 @@ export function StructuredField({
       <div className={styles.field}>
         {renderHeader()}
         <div className={`${styles.structuredBox} ${localErr || error ? styles.structuredBoxInvalid : ""}`}>
+          <div className={styles.addRow}>
+            <input
+              id={inputId}
+              type="text"
+              className={styles.miniInput}
+              placeholder={isNet ? tUi(locale, "cfgNetworksPlaceholder") : tUi(locale, "cfgDomainsPlaceholder")}
+              value={draftInput}
+              spellCheck={false}
+              onChange={(e) => {
+                setDraftInput(e.target.value);
+                setLocalErr(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addTokens();
+                }
+              }}
+            />
+            <button type="button" className={`btn ${styles.addBtn}`} onClick={addTokens}>
+              <Plus size={13} aria-hidden="true" />
+              <span>{tUi(locale, "cfgAddBtn")}</span>
+            </button>
+          </div>
+
           {items.length > 0 ? (
             <div className={styles.compactGrid}>
               {items.map((item, idx) => {
@@ -414,38 +464,13 @@ export function StructuredField({
               {isNet ? tUi(locale, "cfgNetworksEmpty") : tUi(locale, "cfgDomainsEmpty")}
             </div>
           )}
-
-          <div className={styles.addRow}>
-            <input
-              id={inputId}
-              type="text"
-              className={styles.miniInput}
-              placeholder={isNet ? tUi(locale, "cfgNetworksPlaceholder") : tUi(locale, "cfgDomainsPlaceholder")}
-              value={draftInput}
-              spellCheck={false}
-              onChange={(e) => {
-                setDraftInput(e.target.value);
-                setLocalErr(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addTokens();
-                }
-              }}
-            />
-            <button type="button" className={`btn ${styles.addBtn}`} onClick={addTokens}>
-              <Plus size={13} aria-hidden="true" />
-              <span>{tUi(locale, "cfgAddBtn")}</span>
-            </button>
-          </div>
         </div>
         {renderHintAndError()}
       </div>
     );
   }
 
-  // 5. Environment Guard Hosts (host pattern + optional path prefix)
+  // 5. Environment Guard Hosts (host pattern + optional path prefix) — add bar on top
   if (field.kind === "hosts") {
     const addHostRule = () => {
       const h = draftInput.trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "").toLowerCase();
@@ -457,8 +482,11 @@ export function StructuredField({
         setLocalErr(tUi(locale, "cfgValInvalidHostRule", { value: combined }));
         return;
       }
-      const next = Array.from(new Set([...items, combined]));
-      onChange(next.join("\n"));
+      if (items.some((existing) => existing.toLowerCase() === combined.toLowerCase())) {
+        setLocalErr(tUi(locale, "cfgValDuplicate", { value: combined }));
+        return;
+      }
+      onChange([...items, combined].join("\n"));
       setDraftInput("");
       setDraftPath("");
       setLocalErr(null);
@@ -468,36 +496,6 @@ export function StructuredField({
       <div className={styles.field}>
         {renderHeader()}
         <div className={`${styles.structuredBox} ${localErr || error ? styles.structuredBoxInvalid : ""}`}>
-          {items.length > 0 ? (
-            <div className={styles.itemList}>
-              {items.map((rule, idx) => {
-                const slash = rule.indexOf("/");
-                const hostPart = slash === -1 ? rule : rule.slice(0, slash);
-                const pathPart = slash === -1 ? "" : rule.slice(slash);
-                const invalid = !HOST_RE.test(rule);
-                return (
-                  <div key={`${rule}-${idx}`} className={`${styles.itemRow} ${invalid ? styles.itemRowInvalid : ""}`}>
-                    <Globe size={14} className={styles.itemIcon} aria-hidden="true" />
-                    <div className={styles.itemMain}>
-                      <span className={styles.monoText}>{hostPart}</span>
-                      {pathPart ? <span className={styles.pathBadge}>{pathPart}</span> : null}
-                    </div>
-                    <button
-                      type="button"
-                      className={styles.chipRemove}
-                      aria-label={tUi(locale, "cfgRemoveRuleAria", { rule })}
-                      onClick={() => removeIndex(idx)}
-                    >
-                      <X size={13} aria-hidden="true" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className={styles.emptyHint}>{tUi(locale, "cfgHostsEmpty")}</div>
-          )}
-
           <div className={styles.addRowTwo}>
             <input
               id={inputId}
@@ -540,6 +538,36 @@ export function StructuredField({
               <span>{tUi(locale, "cfgAddBtn")}</span>
             </button>
           </div>
+
+          {items.length > 0 ? (
+            <div className={styles.itemList}>
+              {items.map((rule, idx) => {
+                const slash = rule.indexOf("/");
+                const hostPart = slash === -1 ? rule : rule.slice(0, slash);
+                const pathPart = slash === -1 ? "" : rule.slice(slash);
+                const invalid = !HOST_RE.test(rule);
+                return (
+                  <div key={`${rule}-${idx}`} className={`${styles.itemRow} ${invalid ? styles.itemRowInvalid : ""}`}>
+                    <Globe size={14} className={styles.itemIcon} aria-hidden="true" />
+                    <div className={styles.itemMain}>
+                      <span className={styles.monoText}>{hostPart}</span>
+                      {pathPart ? <span className={styles.pathBadge}>{pathPart}</span> : null}
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.chipRemove}
+                      aria-label={tUi(locale, "cfgRemoveRuleAria", { rule })}
+                      onClick={() => removeIndex(idx)}
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className={styles.emptyHint}>{tUi(locale, "cfgHostsEmpty")}</div>
+          )}
         </div>
         {renderHintAndError()}
       </div>
@@ -609,10 +637,19 @@ export function StructuredField({
         }
       }
       const encoded = `${n}=${prj}/${loc}/${cl}`;
+      const others = items.filter((_, i) => i !== editingClusterIdx);
+      if (others.some((line) => line.toLowerCase() === encoded.toLowerCase())) {
+        setClusterDlgErr(tUi(locale, "cfgClusterDlgErrDup"));
+        return;
+      }
+      if (others.some((line) => parseClusterLine(line)?.name.toLowerCase() === n)) {
+        setClusterDlgErr(tUi(locale, "cfgClusterDlgErrDupName", { name: n }));
+        return;
+      }
       const next = [...items];
       if (editingClusterIdx !== null) {
         next[editingClusterIdx] = encoded;
-      } else if (!next.includes(encoded)) {
+      } else {
         next.push(encoded);
       }
       onChange(next.join("\n"));
@@ -866,10 +903,15 @@ export function StructuredField({
     );
   }
 
-  // 7. Certificate pins & Local folders (folders have native Windows "Sfoglia…" via host helper)
+  // 7. Certificate pins & Local folders — add bar on top + duplicate check + spinner on Sfoglia…
   if (field.kind === "list") {
     const isPin = field.path === "shared.level2.pins";
     const isFolder = field.path === "personal.postman_folders" || field.path === "personal.chat_folders";
+    const isDuplicateListValue = (candidate: string) =>
+      isFolder
+        ? items.some((existing) => normalizeFolderKey(existing) === normalizeFolderKey(candidate))
+        : items.some((existing) => existing === candidate);
+
     const addListItem = () => {
       const v = draftInput.trim();
       if (!v) return;
@@ -877,8 +919,11 @@ export function StructuredField({
         setLocalErr(tUi(locale, "cfgValInvalidPin"));
         return;
       }
-      const next = Array.from(new Set([...items, v]));
-      onChange(next.join("\n"));
+      if (isDuplicateListValue(v)) {
+        setLocalErr(tUi(locale, "cfgValDuplicate", { value: v }));
+        return;
+      }
+      onChange([...items, v].join("\n"));
       setDraftInput("");
       setLocalErr(null);
     };
@@ -889,8 +934,11 @@ export function StructuredField({
       try {
         const picked = await onPickFolder();
         if (picked) {
-          const next = Array.from(new Set([...items, picked]));
-          onChange(next.join("\n"));
+          if (isDuplicateListValue(picked)) {
+            setLocalErr(tUi(locale, "cfgValDuplicate", { value: picked }));
+            return;
+          }
+          onChange([...items, picked].join("\n"));
           setLocalErr(null);
         }
       } finally {
@@ -902,37 +950,6 @@ export function StructuredField({
       <div className={styles.field}>
         {renderHeader()}
         <div className={`${styles.structuredBox} ${localErr || error ? styles.structuredBoxInvalid : ""}`}>
-          {items.length > 0 ? (
-            <div className={styles.itemList}>
-              {items.map((item, idx) => (
-                <div key={`${item}-${idx}`} className={styles.itemRow}>
-                  {isPin ? (
-                    <Shield size={14} className={styles.itemIcon} aria-hidden="true" />
-                  ) : (
-                    <Folder size={14} className={styles.itemIcon} aria-hidden="true" />
-                  )}
-                  <div className={styles.itemMain}>
-                    <span className={styles.monoText} title={item}>
-                      {item}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className={styles.chipRemove}
-                    aria-label={tUi(locale, "cfgRemoveItemAria", { item })}
-                    onClick={() => removeIndex(idx)}
-                  >
-                    <X size={13} aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className={styles.emptyHint}>
-              {isPin ? tUi(locale, "cfgPinsEmpty") : tUi(locale, "cfgFoldersEmpty")}
-            </div>
-          )}
-
           <div className={styles.addRow}>
             {isFolder ? (
               <button
@@ -946,8 +963,12 @@ export function StructuredField({
                 }
                 onClick={() => void handlePickFolder()}
               >
-                <FolderOpen size={13} aria-hidden="true" />
-                <span>{tUi(locale, "cfgBrowseBtn")}</span>
+                {picking ? (
+                  <RefreshCw size={13} className="spin" aria-hidden="true" />
+                ) : (
+                  <FolderOpen size={13} aria-hidden="true" />
+                )}
+                <span>{picking ? tUi(locale, "cfgBrowsing") : tUi(locale, "cfgBrowseBtn")}</span>
               </button>
             ) : null}
             <input
@@ -979,9 +1000,40 @@ export function StructuredField({
               <span>{tUi(locale, "cfgAddBtn")}</span>
             </button>
           </div>
-          {isFolder && !hostHelperPresent ? (
+          {isFolder && !hostHelperPresent && !hostHelperLoading ? (
             <div className={styles.helperOffHint}>{tUi(locale, "cfgHelperOffFolder")}</div>
           ) : null}
+
+          {items.length > 0 ? (
+            <div className={styles.itemList}>
+              {items.map((item, idx) => (
+                <div key={`${item}-${idx}`} className={styles.itemRow}>
+                  {isPin ? (
+                    <Shield size={14} className={styles.itemIcon} aria-hidden="true" />
+                  ) : (
+                    <Folder size={14} className={styles.itemIcon} aria-hidden="true" />
+                  )}
+                  <div className={styles.itemMain}>
+                    <span className={styles.monoText} title={item}>
+                      {item}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.chipRemove}
+                    aria-label={tUi(locale, "cfgRemoveItemAria", { item })}
+                    onClick={() => removeIndex(idx)}
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className={styles.emptyHint}>
+              {isPin ? tUi(locale, "cfgPinsEmpty") : tUi(locale, "cfgFoldersEmpty")}
+            </div>
+          )}
         </div>
         {renderHintAndError()}
       </div>
