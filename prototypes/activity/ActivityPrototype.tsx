@@ -38,11 +38,13 @@ import { VariantC } from "./VariantC";
 import { VariantD } from "./VariantD";
 import { VariantE } from "./VariantE";
 import { VariantF } from "./VariantF";
+import { VariantG } from "./VariantG";
 import styles from "./ActivityPrototype.module.css";
 
-type VariantId = "a" | "b" | "c" | "d" | "e" | "f";
+type VariantId = "a" | "b" | "c" | "d" | "e" | "f" | "g";
 
 const VARIANTS: Array<{ id: VariantId; label: string }> = [
+  { id: "g", label: "G · Sintesi scelta (C + D + E)" },
   { id: "d", label: "D · C senza grafico + Ispettore" },
   { id: "e", label: "E · C con KPI + Scheda inline" },
   { id: "f", label: "F · C con sparkline + Pannello giù" },
@@ -66,9 +68,9 @@ function updateSearchParams(patch: Record<string, string>) {
 }
 
 function parseVariant(raw: string | null): VariantId {
-  const v = (raw ?? "d").toLowerCase();
-  if (v === "a" || v === "b" || v === "c" || v === "d" || v === "e" || v === "f") return v;
-  return "d";
+  const v = (raw ?? "g").toLowerCase();
+  if (v === "a" || v === "b" || v === "c" || v === "d" || v === "e" || v === "f" || v === "g") return v;
+  return "g";
 }
 
 function parseScenario(raw: string | null): ScenarioId {
@@ -319,7 +321,19 @@ export function ActivityPrototype({ onOpenConfirmations }: ActivityPrototypeProp
 
       {/* Active prototype variant */}
       <div className={styles.body}>
-        {variant === "d" ? (
+        {variant === "g" ? (
+          <VariantG
+            rows={rows}
+            filters={filters}
+            onFiltersChange={setFilters}
+            paused={paused}
+            onTogglePaused={handleTogglePaused}
+            pendingLiveCount={queuedRows.length}
+            onFlushLive={flushLive}
+            focusRowId={focusRowId}
+            onJump={handleJump}
+          />
+        ) : variant === "d" ? (
           <VariantD
             rows={rows}
             filters={filters}
