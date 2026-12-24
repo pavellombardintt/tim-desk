@@ -626,6 +626,21 @@ export function StructuredField({
         {renderHeader()}
 
         <div className={`${styles.clusterTableWrap} ${error ? styles.structuredBoxInvalid : ""}`}>
+          <div className={styles.clusterToolbar}>
+            <span className={styles.emptyHint}>
+              {tUi(locale, "cfgClustersFootBefore")}
+              <strong>{tUi(locale, "cfgClustersFootStrong")}</strong>.
+            </span>
+            <button
+              type="button"
+              className={`btn primary ${styles.addBtn}`}
+              onClick={() => openClusterModal(null)}
+            >
+              <Plus size={13} aria-hidden="true" />
+              <span>{tUi(locale, "cfgClustersAddBtn")}</span>
+            </button>
+          </div>
+
           {items.length > 0 ? (
             <table className={styles.clusterTable}>
               <thead>
@@ -692,21 +707,6 @@ export function StructuredField({
               <code>{`tim-desk-${placeholderName}`}</code>.
             </div>
           )}
-
-          <div className={styles.clusterFoot}>
-            <span className={styles.emptyHint}>
-              {tUi(locale, "cfgClustersFootBefore")}
-              <strong>{tUi(locale, "cfgClustersFootStrong")}</strong>.
-            </span>
-            <button
-              type="button"
-              className={`btn primary ${styles.addBtn}`}
-              onClick={() => openClusterModal(null)}
-            >
-              <Plus size={13} aria-hidden="true" />
-              <span>{tUi(locale, "cfgClustersAddBtn")}</span>
-            </button>
-          </div>
         </div>
 
         <Dialog.Root open={clusterDlgOpen} onOpenChange={setClusterDlgOpen}>

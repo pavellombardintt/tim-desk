@@ -102,7 +102,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--accent-text) 72%, var(--muted));
   padding: 2px 8px 4px;
 }
 
@@ -129,7 +129,8 @@
 
 .railItem[aria-current="page"] {
   background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
   color: var(--accent-text);
   font-weight: 700;
 }
@@ -252,12 +253,21 @@
 .surfaceCard {
   background: var(--surface);
   border: 1px solid var(--border);
+  border-top: 2.5px solid color-mix(in srgb, var(--accent) 45%, var(--border));
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 18px 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.cardCollaudo {
+  border-top: 3px solid var(--ok);
+}
+
+.cardProduzione {
+  border-top: 3px solid var(--brand-red);
 }
 
 .cardHead {
@@ -314,6 +324,10 @@
   color: var(--muted);
 }
 
+.sectionLabel svg {
+  color: var(--accent-text);
+}
+
 .netGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -323,6 +337,7 @@
 .netCard {
   background: var(--surface);
   border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
   border-radius: var(--radius);
   padding: 16px 18px;
   display: flex;
@@ -333,6 +348,7 @@
 
 .netCardAlert {
   border-color: var(--warn-border);
+  border-left-color: var(--warn);
   background: color-mix(in srgb, var(--warn-bg) 32%, var(--surface));
 }
 
@@ -379,6 +395,44 @@
   color: var(--muted);
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
+}
+
+.colName {
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface-2)) !important;
+}
+
+.colCollaudo {
+  background: color-mix(in srgb, var(--ok) 8%, var(--surface-2)) !important;
+  color: var(--ok) !important;
+}
+
+.colProduzione {
+  background: color-mix(in srgb, var(--brand-red) 8%, var(--surface-2)) !important;
+  color: var(--bad) !important;
+}
+
+.envColHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.envDot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.envDotCollaudo {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
+}
+
+.envDotProduzione {
+  background: var(--brand-red);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-red) 24%, transparent);
 }
 
 .matrixTable tbody th,
@@ -443,6 +497,8 @@
 
 .mobileEnvTag {
   display: none;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -768,6 +824,10 @@
   cursor: pointer;
 }
 
+.clientCardInstalled {
+  border-left: 3px solid var(--ok);
+}
+
 .clientCard:hover {
   background: var(--hover);
 }
@@ -782,6 +842,12 @@
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--muted);
+}
+
+.pillAccent {
+  color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+  background: var(--accent-soft);
 }
 
 .pillOk {
@@ -897,7 +963,7 @@
   }
 
   .mobileEnvTag {
-    display: block;
+    display: inline-flex;
   }
 }
 

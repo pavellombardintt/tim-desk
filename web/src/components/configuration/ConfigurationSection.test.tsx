@@ -576,9 +576,17 @@ describe("ConfigurationSection (Variant B wired to backend)", () => {
     await user.click(screen.getByRole("button", { name: "Resume guided setup" }));
     expect(window.location.hash).toBe("#/guided-setup");
 
-    // Cluster modal parses gcloud command and shows restart banner after save.
+    // Environments pane places Corporate network above Collaudo and Produzione.
+    await user.click(screen.getByRole("button", { name: /Network & environments/ }));
+    const envHeadings = screen.getAllByRole("heading", { level: 3 }).map((el) => el.textContent?.trim());
+    expect(envHeadings).toEqual(["Corporate network", "Collaudo", "Produzione"]);
+
+    // Cluster modal parses gcloud command, button is above the table, and shows restart banner after save.
     await user.click(screen.getByRole("button", { name: /GitLab & kube clusters/ }));
-    await user.click(screen.getByRole("button", { name: "Add cluster" }));
+    const addClusterBtn = screen.getByRole("button", { name: "Add cluster" });
+    const clusterTable = screen.getByRole("table");
+    expect(Boolean(addClusterBtn.compareDocumentPosition(clusterTable) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    await user.click(addClusterBtn);
     const clDlg = screen.getByRole("dialog", { name: "Add GKE cluster" });
     await user.type(
       within(clDlg).getByLabelText(/Quick fill from gcloud/),

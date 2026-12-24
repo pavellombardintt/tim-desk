@@ -170,11 +170,30 @@ export function VariantB({ state }: VariantBProps) {
     }
   };
 
-  const renderSlotCell = (secret: DeskSecretItem, slot: SecretSlot | undefined, envLabel: string) => {
+  const renderEnvDot = (env: "collaudo" | "produzione" | null | undefined) => {
+    if (env === "collaudo") {
+      return <span className={`${styles.envDot} ${styles.envDotCollaudo}`} aria-hidden="true" />;
+    }
+    if (env === "produzione") {
+      return <span className={`${styles.envDot} ${styles.envDotProduzione}`} aria-hidden="true" />;
+    }
+    return null;
+  };
+
+  const renderSlotCell = (
+    secret: DeskSecretItem,
+    slot: SecretSlot | undefined,
+    envLabel: string,
+    columnEnv?: "collaudo" | "produzione",
+  ) => {
+    const mobileDot = renderEnvDot(columnEnv ?? slot?.environment);
     if (!slot) {
       return (
         <div className={styles.slotWidget}>
-          <span className={styles.mobileEnvTag}>{envLabel}</span>
+          <span className={styles.mobileEnvTag}>
+            {mobileDot}
+            <span>{envLabel}</span>
+          </span>
           <span className={styles.naCell}>{tUi(locale, "cfgSecretNotExpected")}</span>
         </div>
       );
@@ -188,7 +207,10 @@ export function VariantB({ state }: VariantBProps) {
     if (!slot.set) {
       return (
         <div className={styles.slotWidget}>
-          <span className={styles.mobileEnvTag}>{envLabel}</span>
+          <span className={styles.mobileEnvTag}>
+            {mobileDot}
+            <span>{envLabel}</span>
+          </span>
           <div className={`${styles.emptySlotBox} ${slot.missing ? styles.emptySlotBoxMissing : ""}`}>
             <div>
               {slot.missing ? (
@@ -217,7 +239,10 @@ export function VariantB({ state }: VariantBProps) {
 
     return (
       <div className={styles.slotWidget}>
-        <span className={styles.mobileEnvTag}>{envLabel}</span>
+        <span className={styles.mobileEnvTag}>
+          {mobileDot}
+          <span>{envLabel}</span>
+        </span>
 
         <div className={styles.slotMetaRow}>
           {slot.lastRejected ? (
@@ -332,7 +357,9 @@ export function VariantB({ state }: VariantBProps) {
                         <code className={styles.monoName}>{s.name}</code>
                         <div className={styles.secPurpose}>{s.purpose}</div>
                       </div>
-                      <span className={styles.pill}>{tUi(locale, "cfgSecretNetworkPill")}</span>
+                      <span className={`${styles.pill} ${styles.pillAccent}`}>
+                        {tUi(locale, "cfgSecretNetworkPill")}
+                      </span>
                     </div>
                     {renderSlotCell(s, slot, tUi(locale, "cfgSecretNetworkEnvLabel"))}
                   </article>
@@ -376,14 +403,20 @@ export function VariantB({ state }: VariantBProps) {
               <table className={styles.matrixTable}>
                 <thead>
                   <tr>
-                    <th scope="col" style={{ width: "28%" }}>
+                    <th scope="col" className={styles.colName} style={{ width: "28%" }}>
                       {tUi(locale, "cfgSecretsColName")}
                     </th>
-                    <th scope="col" style={{ width: "36%" }}>
-                      {tUi(locale, "cfgSecretsColCollaudo")}
+                    <th scope="col" className={styles.colCollaudo} style={{ width: "36%" }}>
+                      <span className={styles.envColHead}>
+                        <span className={`${styles.envDot} ${styles.envDotCollaudo}`} aria-hidden="true" />
+                        <span>{tUi(locale, "cfgSecretsColCollaudo")}</span>
+                      </span>
                     </th>
-                    <th scope="col" style={{ width: "36%" }}>
-                      {tUi(locale, "cfgSecretsColProduzione")}
+                    <th scope="col" className={styles.colProduzione} style={{ width: "36%" }}>
+                      <span className={styles.envColHead}>
+                        <span className={`${styles.envDot} ${styles.envDotProduzione}`} aria-hidden="true" />
+                        <span>{tUi(locale, "cfgSecretsColProduzione")}</span>
+                      </span>
                     </th>
                   </tr>
                 </thead>
@@ -411,8 +444,8 @@ export function VariantB({ state }: VariantBProps) {
                             </button>
                           </div>
                         </th>
-                        <td>{renderSlotCell(s, col, tUi(locale, "cfgSecretsColCollaudo"))}</td>
-                        <td>{renderSlotCell(s, prod, tUi(locale, "cfgSecretsColProduzione"))}</td>
+                        <td>{renderSlotCell(s, col, tUi(locale, "cfgSecretsColCollaudo"), "collaudo")}</td>
+                        <td>{renderSlotCell(s, prod, tUi(locale, "cfgSecretsColProduzione"), "produzione")}</td>
                       </tr>
                     );
                   })}
@@ -427,11 +460,20 @@ export function VariantB({ state }: VariantBProps) {
 
   const renderGroupCard = (group: ConfigGroup, spanFull = false) => {
     const fields = FIELDS.filter((f) => f.group === group);
+    const accentClass =
+      group === "collaudo"
+        ? styles.cardCollaudo
+        : group === "produzione"
+          ? styles.cardProduzione
+          : "";
     return (
-      <section key={group} className={`${styles.surfaceCard} ${spanFull ? styles.cardSpanFull : ""}`}>
+      <section key={group} className={`${styles.surfaceCard} ${accentClass} ${spanFull ? styles.cardSpanFull : ""}`}>
         <div className={styles.cardHead}>
           <div>
-            <h3 className={styles.subTitle}>{groupLabel(locale, group)}</h3>
+            <h3 className={styles.subTitle}>
+              {group === "collaudo" || group === "produzione" ? renderEnvDot(group) : null}
+              <span>{groupLabel(locale, group)}</span>
+            </h3>
             <p className={styles.paneSub}>{groupDescription(locale, group)}</p>
           </div>
         </div>
@@ -825,9 +867,9 @@ export function VariantB({ state }: VariantBProps) {
               </div>
             </div>
             <div className={styles.cardsGrid}>
+              {renderGroupCard("corporate_network", true)}
               {renderGroupCard("collaudo")}
               {renderGroupCard("produzione")}
-              {renderGroupCard("corporate_network", true)}
             </div>
           </>
         ) : null}
@@ -946,7 +988,10 @@ export function VariantB({ state }: VariantBProps) {
               <section className={styles.surfaceCard}>
                 <div className={styles.clientsGrid}>
                   {state.clients.map((c) => (
-                    <label key={c.name} className={styles.clientCard}>
+                    <label
+                      key={c.name}
+                      className={`${styles.clientCard} ${c.installed ? styles.clientCardInstalled : ""}`}
+                    >
                       <input
                         type="checkbox"
                         checked={Boolean(state.selectedClients[c.name])}

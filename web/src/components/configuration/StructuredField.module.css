@@ -206,9 +206,9 @@
 }
 
 .segBtnActive {
-  background: var(--surface);
-  border-color: var(--border);
-  color: var(--text);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+  color: var(--accent-text);
   box-shadow: var(--shadow);
 }
 
@@ -263,7 +263,7 @@
 }
 
 .itemIcon {
-  color: var(--muted);
+  color: color-mix(in srgb, var(--accent-text) 82%, var(--muted));
   flex-shrink: 0;
 }
 
@@ -362,6 +362,17 @@
   overflow: hidden;
 }
 
+.clusterToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface-2));
+  border-bottom: 1px solid var(--border);
+}
+
 .clusterTable {
   width: 100%;
   border-collapse: collapse;
@@ -395,16 +406,6 @@
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-}
-
-.clusterFoot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  background: var(--surface-2);
-  border-top: 1px solid var(--border);
 }
 
 /* Below global ConfirmDialog at z-index 60/61 */
