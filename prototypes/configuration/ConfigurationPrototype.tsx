@@ -70,6 +70,20 @@ export function ConfigurationPrototype({ onOpenConfirmations }: ConfigurationPro
 
   const state = useConfigPrototypeState(scenario, resetToken);
 
+  const personalThemePref = state.draft["personal.theme"] ?? "";
+  useEffect(() => {
+    if (personalThemePref === "light" || personalThemePref === "dark") {
+      setLocalTheme(personalThemePref);
+    } else if (personalThemePref === "") {
+      const q = readSearchParam("theme");
+      if (q === "light" || q === "dark") {
+        setLocalTheme(q);
+      } else {
+        setLocalTheme(theme);
+      }
+    }
+  }, [personalThemePref, theme]);
+
   useEffect(() => {
     document.documentElement.dataset.theme = localTheme;
   }, [localTheme]);

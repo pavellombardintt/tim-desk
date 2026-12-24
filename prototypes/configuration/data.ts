@@ -224,6 +224,13 @@ export const FIELDS: readonly ConfigFieldDef[] = [
     label: "Lingua",
     kind: "language",
   },
+  {
+    path: "personal.theme",
+    part: "personal",
+    group: "personal",
+    label: "Tema",
+    kind: "theme",
+  },
 ];
 
 const CLUSTER_RE = /^[a-z0-9][a-z0-9-]*=[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*$/;
@@ -233,7 +240,7 @@ const CIDR_RE = /^(\d{1,3}\.){3}\d{1,3}(\/(\d|[12]\d|3[0-2]))?$/;
 
 export function validateField(field: ConfigFieldDef, rawValue: string): string | null {
   const trimmed = rawValue.trim();
-  if (field.kind === "text" || field.kind === "language") {
+  if (field.kind === "text" || field.kind === "language" || field.kind === "theme") {
     return null;
   }
   const lines = rawValue
@@ -351,6 +358,7 @@ const BASE_VALUES: Record<string, string> = {
   "personal.chat_model": "claude-sonnet-4.5",
   "personal.browser": "msedge.exe",
   "personal.language": "it",
+  "personal.theme": "",
 };
 
 const BASE_CLIENTS = [
@@ -714,6 +722,7 @@ export const SCENARIOS: Record<ScenarioKey, ScenarioData> = {
       "personal.chat_model": "",
       "personal.browser": "",
       "personal.language": "",
+      "personal.theme": "",
     },
     secrets: [
       {

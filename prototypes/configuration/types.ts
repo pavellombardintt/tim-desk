@@ -15,7 +15,7 @@ export type ConfigGroup =
   | "clients"
   | "personal";
 
-export type FieldKind = "text" | "language" | "list" | "domains" | "networks" | "clusters" | "hosts";
+export type FieldKind = "text" | "language" | "theme" | "list" | "domains" | "networks" | "clusters" | "hosts";
 
 export interface ConfigFieldDef {
   path: string;

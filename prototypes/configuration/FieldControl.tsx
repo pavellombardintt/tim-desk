@@ -63,6 +63,17 @@ export function FieldControl({ field, value, dirty, error, onChange, idPrefix = 
           <option value="it">Italiano</option>
           <option value="en">English</option>
         </select>
+      ) : field.kind === "theme" ? (
+        <select
+          id={inputId}
+          className={styles.select}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          <option value="">Sistema</option>
+          <option value="light">Chiaro</option>
+          <option value="dark">Scuro</option>
+        </select>
       ) : field.kind === "text" ? (
         <input
           id={inputId}

@@ -7,11 +7,14 @@ import {
   FolderOpen,
   Globe,
   HelpCircle,
+  Monitor,
+  Moon,
   Network,
   Pencil,
   Plus,
   Server,
   Shield,
+  Sun,
   Terminal,
   Trash2,
   X,
@@ -203,6 +206,45 @@ export function StructuredField({
           <option value="it">Italiano</option>
           <option value="en">English</option>
         </select>
+        {renderHintAndError()}
+      </div>
+    );
+  }
+
+  // 1b. Theme 3-way segmented control (Sistema / Chiaro / Scuro)
+  if (field.kind === "theme") {
+    const themeOptions = [
+      { value: "", label: "Sistema", Icon: Monitor },
+      { value: "light", label: "Chiaro", Icon: Sun },
+      { value: "dark", label: "Scuro", Icon: Moon },
+    ] as const;
+
+    return (
+      <div className={styles.field}>
+        {renderHeader()}
+        <div
+          id={inputId}
+          className={`${styles.segmented} ${styles.segmentedThree}`}
+          role="radiogroup"
+          aria-label="Tema della pagina"
+        >
+          {themeOptions.map(({ value: optVal, label, Icon }) => {
+            const active = value === optVal;
+            return (
+              <button
+                key={optVal || "system"}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                className={`${styles.segBtn} ${active ? styles.segBtnActive : ""}`}
+                onClick={() => onChange(optVal)}
+              >
+                <Icon size={14} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
         {renderHintAndError()}
       </div>
     );

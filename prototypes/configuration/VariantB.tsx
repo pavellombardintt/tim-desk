@@ -311,7 +311,7 @@ export function VariantB({ state }: VariantBProps) {
           <>
             <h3 className={styles.sectionLabel}>
               <Lock size={13} aria-hidden="true" />
-              <span>Segreti di rete (valore unico)</span>
+              <span>Segreti di rete</span>
             </h3>
             <div className={styles.netGrid}>
               {netList.map((s) => {
@@ -800,7 +800,66 @@ export function VariantB({ state }: VariantBProps) {
                 <p className={styles.paneSub}>Impostazioni locali di questo PC.</p>
               </div>
             </div>
-            {renderGroupCard("personal")}
+            <div className={styles.cardsGrid}>
+              <section className={styles.surfaceCard}>
+                <div className={styles.cardHead}>
+                  <div>
+                    <h3 className={styles.subTitle}>Profilo e interfaccia</h3>
+                    <p className={styles.paneSub}>Matricola, lingua, tema e browser della pagina.</p>
+                  </div>
+                </div>
+                <div className={styles.twoColFields}>
+                  {(["personal.matricola", "personal.language", "personal.theme", "personal.browser"] as const).map(
+                    (path) => {
+                      const f = FIELDS.find((x) => x.path === path);
+                      if (!f) return null;
+                      const full = path === "personal.theme" || path === "personal.browser";
+                      return (
+                        <div key={f.path} className={full ? styles.fullWidth : ""}>
+                          <StructuredField
+                            field={f}
+                            value={state.draft[f.path] ?? ""}
+                            dirty={(state.draft[f.path] ?? "") !== (state.savedValues[f.path] ?? "")}
+                            error={state.fieldErrors[f.path]}
+                            hostHelperPresent={state.hostHelperPresent}
+                            onChange={(val) => state.updateDraft(f.path, val)}
+                            idPrefix="vb"
+                          />
+                        </div>
+                      );
+                    },
+                  )}
+                </div>
+              </section>
+
+              <section className={styles.surfaceCard}>
+                <div className={styles.cardHead}>
+                  <div>
+                    <h3 className={styles.subTitle}>Cartelle locali</h3>
+                    <p className={styles.paneSub}>Cartelle lette da Chiamate e dalla chat su questo PC.</p>
+                  </div>
+                </div>
+                <div className={styles.twoColFields}>
+                  {(["personal.postman_folders", "personal.chat_folders"] as const).map((path) => {
+                    const f = FIELDS.find((x) => x.path === path);
+                    if (!f) return null;
+                    return (
+                      <div key={f.path} className={styles.fullWidth}>
+                        <StructuredField
+                          field={f}
+                          value={state.draft[f.path] ?? ""}
+                          dirty={(state.draft[f.path] ?? "") !== (state.savedValues[f.path] ?? "")}
+                          error={state.fieldErrors[f.path]}
+                          hostHelperPresent={state.hostHelperPresent}
+                          onChange={(val) => state.updateDraft(f.path, val)}
+                          idPrefix="vb"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
           </>
         ) : null}
 
