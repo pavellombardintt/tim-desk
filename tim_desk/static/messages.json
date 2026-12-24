@@ -43,6 +43,7 @@
     "field.personal.chat_model": "Modello della chat",
     "field.personal.browser": "Browser della pagina",
     "field.personal.language": "Lingua",
+    "field.personal.theme": "Tema",
     "config_field_full": "{group} · {label}",
 
     "setup_step.benvenuto": "Benvenuto",
@@ -96,6 +97,7 @@
     "config_invalid_domain": "{field}: {value} non è un dominio (per esempio gitlab.esempio.it o .esempio.it)",
     "config_invalid_host": "{field}: {value} non è un host (per esempio api.esempio.it, wf-*-evo.esempio.it, .esempio.it o api.esempio.it/cbe/wf/)",
     "config_invalid_language": "{field}: lingua non valida ({value}); usa it, en o vuoto",
+    "config_invalid_theme": "{field}: tema non valido ({value}); usa light, dark o vuoto",
 
     "secret_missing_ref": "Segreto {name}",
     "secret_set": "Segreto {name} impostato",
@@ -338,6 +340,7 @@
     "field.personal.chat_model": "Chat model",
     "field.personal.browser": "Page browser",
     "field.personal.language": "Language",
+    "field.personal.theme": "Theme",
     "config_field_full": "{group} · {label}",
 
     "setup_step.benvenuto": "Welcome",
@@ -391,6 +394,7 @@
     "config_invalid_domain": "{field}: {value} is not a domain (for example gitlab.example.it or .example.it)",
     "config_invalid_host": "{field}: {value} is not a host (for example api.example.it, wf-*-evo.example.it, .example.it or api.example.it/cbe/wf/)",
     "config_invalid_language": "{field}: invalid language ({value}); use it, en or empty",
+    "config_invalid_theme": "{field}: invalid theme ({value}); use light, dark or empty",
 
     "secret_missing_ref": "Secret {name}",
     "secret_set": "Secret {name} set",

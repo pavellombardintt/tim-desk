@@ -13,10 +13,15 @@ import type {
   LightState,
   StatusLightView,
   Theme,
+  ThemePreference,
   TransactionUnderReview,
 } from "./types";
 
 const DeskContext = createContext<DeskContextValue | null>(null);
+
+function normalizeThemePreference(raw: unknown): ThemePreference {
+  return raw === "light" || raw === "dark" ? raw : "";
+}
 
 function detectSystemTheme(): Theme {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -166,7 +171,11 @@ export function DeskProvider({
   initialValue,
 }: DeskProviderProps) {
   const [locale, setLocale] = useState<Locale>(() => initialLocale ?? resolveLanguage(""));
-  const [theme, setTheme] = useState<Theme>(() => initialTheme ?? detectSystemTheme());
+  const [systemTheme, setSystemTheme] = useState<Theme>(() => initialTheme ?? detectSystemTheme());
+  const [themePreference, setThemePreferenceState] = useState<ThemePreference>(
+    () => initialValue?.themePreference ?? "",
+  );
+  const theme: Theme = themePreference === "light" || themePreference === "dark" ? themePreference : systemTheme;
   const [containerState, setContainerState] = useState<"connecting" | "up" | "down">(
     initialValue?.containerState ?? (disableLive ? "up" : "connecting"),
   );
@@ -205,12 +214,12 @@ export function DeskProvider({
     };
   }, []);
 
-  // Follow system light/dark preference automatically unless overridden by props.
+  // Follow system light/dark preference automatically unless overridden by props or personal.theme.
   useEffect(() => {
     if (initialTheme !== undefined || typeof window.matchMedia !== "function") return;
     const mql = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = (e: MediaQueryListEvent) => setTheme(e.matches ? "dark" : "light");
-    setTheme(mql.matches ? "dark" : "light");
+    const onChange = (e: MediaQueryListEvent) => setSystemTheme(e.matches ? "dark" : "light");
+    setSystemTheme(mql.matches ? "dark" : "light");
     mql.addEventListener("change", onChange);
     return () => mql.removeEventListener("change", onChange);
   }, [initialTheme]);
@@ -245,6 +254,7 @@ export function DeskProvider({
       if (cfgRes.ok) {
         const cfg = (await cfgRes.json()) as ConfigSnapshot;
         setLocale(resolveLanguage(cfg.personal?.language));
+        setThemePreferenceState(normalizeThemePreference(cfg.personal?.theme));
       }
       if (connRes.ok) {
         setConnection((await connRes.json()) as ConnectionSnapshot);
@@ -408,10 +418,21 @@ export function DeskProvider({
     [initialValue?.statusLights, locale, containerState, connection, deskStartedAt, serverNow],
   );
 
+  const applyLocale = useCallback((nextLocale: Locale) => {
+    setLocale(nextLocale);
+  }, []);
+
+  const setThemePreference = useCallback((pref: ThemePreference) => {
+    setThemePreferenceState(normalizeThemePreference(pref));
+  }, []);
+
   const value: DeskContextValue = {
     locale,
     setLanguage: initialValue?.setLanguage ?? setLanguage,
+    applyLocale: initialValue?.applyLocale ?? applyLocale,
     theme,
+    themePreference,
+    setThemePreference: initialValue?.setThemePreference ?? setThemePreference,
     containerState,
     connection,
     statusLights,

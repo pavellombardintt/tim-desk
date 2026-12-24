@@ -14,6 +14,7 @@ import {
 } from "./ChatPanel";
 import { ConfirmationsNotice } from "./ConfirmationsNotice";
 import { ConfirmationsPanel } from "./ConfirmationsPanel";
+import { ConfigurationSection } from "./configuration/ConfigurationSection";
 import { Header } from "./Header";
 import { SectionPlaceholder } from "./SectionPlaceholder";
 import { SIDE_COLLAPSED, SIDE_DEFAULT, Sidebar } from "./Sidebar";
@@ -126,18 +127,27 @@ export function Shell() {
       />
 
       <div className={styles.column}>
-        <Header onOpenConfirmations={openConfirmations} />
+        {section === "configuration" ? (
+          <ConfigurationSection
+            onOpenConfirmations={openConfirmations}
+            chatBottomOpen={chatDockActive && chatPos === "bottom"}
+          />
+        ) : (
+          <>
+            <Header onOpenConfirmations={openConfirmations} />
 
-        <main className={`${styles.main} ${chatDockActive && chatPos === "bottom" ? styles.mainChatBottom : ""}`}>
-          <div className={styles.content}>
-            <ConfirmationsNotice onOpen={openConfirmations} />
-            {section === "chat" ? (
-              <ChatSection onOpenInPanel={openChatInPanel} />
-            ) : (
-              <SectionPlaceholder section={section} />
-            )}
-          </div>
-        </main>
+            <main className={`${styles.main} ${chatDockActive && chatPos === "bottom" ? styles.mainChatBottom : ""}`}>
+              <div className={styles.content}>
+                <ConfirmationsNotice onOpen={openConfirmations} />
+                {section === "chat" ? (
+                  <ChatSection onOpenInPanel={openChatInPanel} />
+                ) : (
+                  <SectionPlaceholder section={section} />
+                )}
+              </div>
+            </main>
+          </>
+        )}
 
         {chatDockActive && chatPos === "bottom" ? (
           <ChatPanel

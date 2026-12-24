@@ -32,6 +32,7 @@ PERSONAL = {
     "chat_model": "un-modello",
     "browser": "chrome.exe",
     "language": "en",
+    "theme": "dark",
 }
 
 
@@ -48,6 +49,7 @@ async def test_a_first_start_has_an_empty_configuration(desk):
     }
     assert r.json()["personal"] == {
         "matricola": "", "postman_folders": [], "chat_folders": [], "chat_model": "", "browser": "", "language": "",
+        "theme": "",
     }  # fmt: skip
 
 
@@ -178,4 +180,25 @@ async def test_an_import_that_is_not_a_shared_configuration_is_refused(desk):
     assert r.status_code == 400
     assert r.json()["error"] == msg("config_not_shared_export")
     assert config["personal"]["matricola"] == ""
+
+
+async def test_personal_theme_defaults_empty_accepts_light_and_dark_and_rejects_others(desk):
+    async with desk.unlocked_browser() as browser:
+        initial = (await browser.get("/api/config")).json()
+        to_dark = await browser.put("/api/config", json={"personal": {"theme": "DARK"}}, headers=POST)
+        after_dark = (await browser.get("/api/config")).json()
+        to_light = await browser.put("/api/config", json={"personal": {"theme": "light"}}, headers=POST)
+        after_light = (await browser.get("/api/config")).json()
+        to_system = await browser.put("/api/config", json={"personal": {"theme": ""}}, headers=POST)
+        after_system = (await browser.get("/api/config")).json()
+        bad = await browser.put("/api/config", json={"personal": {"theme": "sepia"}}, headers=POST)
+
+    assert initial["personal"]["theme"] == ""
+    assert to_dark.status_code == 200 and after_dark["personal"]["theme"] == "dark"
+    assert to_light.status_code == 200 and after_light["personal"]["theme"] == "light"
+    assert to_system.status_code == 200 and after_system["personal"]["theme"] == ""
+    assert bad.status_code == 400
+    assert bad.json()["error"] == msg(
+        "config_invalid_theme", field=FIELDS_BY_PATH["personal.theme"].message, value="sepia"
+    )
 

@@ -55,7 +55,48 @@ function DeskClients([string]$arguments) {
     [pscustomobject]@{ Code = $p.ExitCode; Output = ($out + $err.Result).Trim() }
 }
 
+# Native Windows folder or executable picker in an STA child process with no console window.
+function PickPath([string]$kind) {
+    $dialogSetup = if ($kind -eq 'pick-folder') {
+        '$dlg = New-Object System.Windows.Forms.FolderBrowserDialog; ' +
+        '$dlg.ShowNewFolderButton = $true; ' +
+        '$pick = { $dlg.SelectedPath }'
+    } else {
+        '$dlg = New-Object System.Windows.Forms.OpenFileDialog; ' +
+        '$dlg.Filter = "Executables (*.exe)|*.exe|All files (*.*)|*.*"; ' +
+        '$dlg.CheckFileExists = $true; $dlg.Multiselect = $false; ' +
+        '$pick = { $dlg.FileName }'
+    }
+    $dialogScript = '[Console]::OutputEncoding = [Text.Encoding]::UTF8; ' +
+        'Add-Type -AssemblyName System.Windows.Forms; ' +
+        '[System.Windows.Forms.Application]::EnableVisualStyles(); ' +
+        '$owner = New-Object System.Windows.Forms.Form; $owner.TopMost = $true; ' +
+        "$dialogSetup; " +
+        '$res = $dlg.ShowDialog($owner); $owner.Dispose(); ' +
+        'if ($res -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write((& $pick)) }'
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($dialogScript))
+    $psi = New-Object Diagnostics.ProcessStartInfo $powershell
+    $psi.Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -EncodedCommand $encoded"
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+    $p = [Diagnostics.Process]::Start($psi)
+    $err = $p.StandardError.ReadToEndAsync()
+    $out = $p.StandardOutput.ReadToEnd()
+    $p.WaitForExit()
+    $selected = $out.Trim()
+    $errText = $err.Result.Trim()
+    $path = if ($p.ExitCode -eq 0 -and $selected) { $selected } else { $null }
+    @{ ok = ($p.ExitCode -eq 0); path = $path; output = $errText } | ConvertTo-Json -Depth 2 -Compress
+}
+
 function Run($job) {
+    if ($job.action -eq 'pick-folder' -or $job.action -eq 'pick-file') {
+        return PickPath $job.action
+    }
     # The names come from the Desk, which takes only [a-z0-9-]+.
     $names = ($job.clients | ForEach-Object { "'$_'" }) -join ','
     $run = switch ($job.action) {

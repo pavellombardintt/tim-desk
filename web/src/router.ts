@@ -1,4 +1,4 @@
-export type SectionId =
+export type NavSectionId =
   | "connection"
   | "calls"
   | "transaction"
@@ -6,12 +6,14 @@ export type SectionId =
   | "activity"
   | "configuration";
 
+export type SectionId = NavSectionId | "guided-setup";
+
 export interface RouteState {
   section: SectionId;
   confirmationId: number | null;
 }
 
-export const NAV_SECTIONS: readonly SectionId[] = [
+export const NAV_SECTIONS: readonly NavSectionId[] = [
   "connection",
   "calls",
   "transaction",
@@ -27,9 +29,10 @@ export const OLD_PAGE_HASH: Record<Exclude<SectionId, "chat">, string> = {
   transaction: "/#/transaction",
   activity: "/#/registro",
   configuration: "/#/configurazione",
+  "guided-setup": "/#/benvenuto",
 };
 
-const VALID_SECTIONS = new Set<string>(NAV_SECTIONS);
+const VALID_SECTIONS = new Set<string>([...NAV_SECTIONS, "guided-setup"]);
 
 export function parseHash(hash: string): RouteState {
   const clean = hash.replace(/^#\/?/, "").trim();

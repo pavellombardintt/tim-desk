@@ -43,6 +43,7 @@ export interface ParameterizedMessages {
   config_invalid_domain: { field: MessageParamValue; value: MessageParamValue };
   config_invalid_host: { field: MessageParamValue; value: MessageParamValue };
   config_invalid_language: { field: MessageParamValue; value: MessageParamValue };
+  config_invalid_theme: { field: MessageParamValue; value: MessageParamValue };
   secret_missing_ref: { name: MessageParamValue };
   secret_set: { name: MessageParamValue };
   secret_set_env: { name: MessageParamValue; environment: MessageParamValue };

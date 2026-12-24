@@ -12,7 +12,10 @@ interface SectionPlaceholderProps {
 
 export function SectionPlaceholder({ section }: SectionPlaceholderProps) {
   const { locale } = useDesk();
-  const title = t(locale, `section.${section}`);
+  const title =
+    section === "guided-setup"
+      ? t(locale, "section.guided_setup")
+      : t(locale, `section.${section}`);
   const oldHref = OLD_PAGE_HASH[section];
 
   return (

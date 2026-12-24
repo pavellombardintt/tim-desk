@@ -20,6 +20,12 @@ CONFIG_DIR = os.environ.get("TIM_DESK_CONFIG_DIR", "/config")
 ENVIRONMENTS = ("collaudo", "produzione")
 # Supported page languages; empty means not yet chosen (the browser picks Italian if its language is Italian, else English).
 LANGUAGES = ("", "it", "en")
+# Supported page themes; empty follows the system light/dark preference.
+THEMES = ("", "light", "dark")
+_CHOICE_KINDS = {
+    "language": (LANGUAGES, "config_invalid_language"),
+    "theme": (THEMES, "config_invalid_theme"),
+}
 # A Kubernetes cluster of the user lane: name=project/location/cluster, as `gcloud container clusters get-credentials`
 # takes them. The name makes the kube context tim-desk-<name>.
 _CLUSTER = re.compile(r"([a-z0-9][a-z0-9-]*)=([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)")
@@ -89,6 +95,8 @@ FIELDS = [
     Field(("personal", "browser"), "personal", "text"),
     # The user's language choice ("it", "en"), or empty before the first choice (the browser decides).
     Field(("personal", "language"), "personal", "language"),
+    # The user's theme choice ("light", "dark"), or empty to follow the system preference.
+    Field(("personal", "theme"), "personal", "theme"),
 ]
 FIELDS_BY_PATH = {f.dotted: f for f in FIELDS}
 
@@ -116,12 +124,13 @@ def _clean(field, value):
         if not isinstance(value, str):
             raise ConfigError("config_expect_text", field=field.message)
         return value.strip()
-    if field.kind == "language":
+    if field.kind in _CHOICE_KINDS:
         if not isinstance(value, str):
             raise ConfigError("config_expect_text", field=field.message)
+        allowed, err_code = _CHOICE_KINDS[field.kind]
         cleaned = value.strip().lower()
-        if cleaned not in LANGUAGES:
-            raise ConfigError("config_invalid_language", field=field.message, value=cleaned)
+        if cleaned not in allowed:
+            raise ConfigError(err_code, field=field.message, value=cleaned)
         return cleaned
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         raise ConfigError("config_expect_list", field=field.message)
@@ -216,7 +225,7 @@ def belongs(host, level):
 
 
 def _empty(field):
-    return "" if field.kind in ("text", "language") else []
+    return "" if field.kind in ("text", "language", "theme") else []
 
 
 class Configuration:

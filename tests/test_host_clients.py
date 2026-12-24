@@ -108,3 +108,49 @@ async def test_on_stop_the_helpers_wait_and_the_open_pages_stream_end_at_once(de
 
     assert answered.status_code == 204
     assert end is None
+
+
+async def test_pick_folder_and_pick_file_go_through_the_helper_and_return_selected_path_or_none(desk):
+    answers = {
+        "pick-folder": {"ok": True, "path": "C:\\Users\\demo\\Postman\\collections", "output": ""},
+        "pick-file": {"ok": True, "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "output": ""},
+    }
+    outcome = lambda job: answers.get(job["action"], {"ok": True, "output": ""})  # noqa: E731
+    async with desk.unlocked_browser() as browser, _helper(desk, outcome) as jobs:
+        await _clients(browser)
+        folder = await browser.post("/api/clients/pick-folder", json={}, headers=POST)
+        exe = await browser.post("/api/clients/pick-file", json={}, headers=POST)
+
+    assert folder.status_code == 200
+    assert folder.json() == {"ok": True, "path": "C:\\Users\\demo\\Postman\\collections", "output": ""}
+    assert exe.status_code == 200
+    assert exe.json() == {
+        "ok": True,
+        "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "output": "",
+    }
+    assert [j["action"] for j in jobs] == ["list", "pick-folder", "pick-file"]
+
+
+async def test_pick_cancelled_returns_none_path_and_offline_helper_returns_503(desk):
+    async with desk.unlocked_browser() as browser:
+        offline = await browser.post("/api/clients/pick-folder", json={}, headers=POST)
+    assert offline.status_code == 503
+    assert offline.json()["error"] == msg("host_no_helper")
+
+    cancelled = lambda job: {"ok": True, "path": None, "output": ""}  # noqa: E731
+    async with desk.unlocked_browser() as browser, _helper(desk, cancelled):
+        await _clients(browser)
+        r = await browser.post("/api/clients/pick-file", json={}, headers=POST)
+
+    assert r.status_code == 200
+    assert r.json() == {"ok": True, "path": None, "output": ""}
+
+
+async def test_pick_requires_page_key_cookie(desk):
+    async with desk.new_browser() as stranger:
+        r_folder = await stranger.post("/api/clients/pick-folder", json={}, headers=POST)
+        r_file = await stranger.post("/api/clients/pick-file", json={}, headers=POST)
+
+    assert r_folder.status_code == 403
+    assert r_file.status_code == 403

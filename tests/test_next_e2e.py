@@ -238,3 +238,127 @@ async def test_next_shell_e2e_live_status_lights_confirmations_language_and_them
 
             await context.close()
             await browser.close()
+
+
+async def test_next_configuration_section_e2e(tmp_path):
+    assert (WEB_DIST / "index.html").is_file(), "Run `npm run build` in web/ before running e2e tests"
+
+    async with _live_desk(tmp_path) as (_d, origin, secrets_dir):
+        key = read_page_key(secrets_dir)
+        helper_jobs = []
+
+        async def run_fake_helper():
+            catalog = [
+                {
+                    "name": "git",
+                    "label": "Proxy git per GitLab TIM",
+                    "description": "Configura git",
+                    "installed": True,
+                    "can_add": True,
+                },
+                {
+                    "name": "browser-edge",
+                    "label": "Profilo TIM Desk di Edge",
+                    "description": "Profilo Edge",
+                    "installed": True,
+                    "can_add": True,
+                },
+            ]
+            async with httpx.AsyncClient(base_url=origin, trust_env=False, timeout=30) as host:
+                headers = {"Authorization": f"Bearer {key}"}
+                while True:
+                    r = await host.get("/host/work", headers=headers)
+                    if r.status_code == 204:
+                        continue
+                    job = r.json()
+                    helper_jobs.append(job)
+                    if job["action"] == "pick-folder":
+                        payload = {"ok": True, "path": "C:\\Users\\e2e\\Postman\\picked", "output": ""}
+                    elif job["action"] == "pick-file":
+                        payload = {"ok": True, "path": "C:\\Program Files\\Chrome\\chrome.exe", "output": ""}
+                    else:
+                        payload = {"ok": True, "output": f"[OK] {job['action']}", "clients": catalog}
+                    await host.post(f"/host/work/{job['id']}", json=payload, headers=headers)
+
+        helper_task = asyncio.create_task(run_fake_helper())
+        try:
+            async with httpx.AsyncClient(base_url=origin, trust_env=False) as client:
+                link = (await client.get("/login/link", headers={"Authorization": f"Bearer {key}"})).json()["url"]
+                await client.get(link.removeprefix(origin))
+                headers = {"Origin": origin}
+                assert (
+                    await client.put("/api/secrets/PSK_1_LIVELLO", json={"value": "psk-e2e-val"}, headers=headers)
+                ).status_code == 200
+                assert (
+                    await client.put(
+                        "/api/secrets/KIBANA_API_KEY",
+                        json={"environment": "collaudo", "value": "evo-kibana-e2e"},
+                        headers=headers,
+                    )
+                ).status_code == 200
+                browser_link = (
+                    await client.get("/login/link", headers={"Authorization": f"Bearer {key}"})
+                ).json()["url"]
+
+            async with async_playwright() as pw:
+                browser = await pw.chromium.launch()
+                context = await browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="light")
+                page = await context.new_page()
+
+                await page.goto(browser_link)
+                await page.goto(f"{origin}/next#/configuration")
+                await expect(page.get_by_test_id("section-configuration")).to_be_visible()
+                await expect(page.get_by_role("heading", name="Configurazione", level=1)).to_be_visible()
+
+                # 1. Reveal a secret through /api/secrets/{name}/reveal, then hide it again.
+                await page.get_by_role("button", name="Mostra valore di KIBANA_API_KEY (collaudo)").click()
+                await expect(page.get_by_text("evo-kibana-e2e")).to_be_visible()
+                await page.get_by_role("button", name="Nascondi valore di KIBANA_API_KEY (collaudo)").click()
+                await expect(page.get_by_text("evo-kibana-e2e")).to_have_count(0)
+
+                # 2. Switch to Personal -> live dark theme preview + native Sfoglia folder picker -> Save -> restart banner + reload persistence.
+                await page.get_by_role("button", name="Configurazione personale").click()
+                await page.get_by_role("radiogroup", name="Tema della pagina").get_by_role("radio", name="Scuro").click()
+                await expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+
+                await page.get_by_role("button", name="Sfoglia…").first.click()
+                await expect(page.get_by_text("C:\\Users\\e2e\\Postman\\picked")).to_be_visible()
+
+                await page.get_by_role("button", name="Salva configurazione").click()
+                await expect(page.get_by_test_id("restart-banner")).to_be_visible()
+                await expect(page.get_by_test_id("restart-banner")).to_contain_text("Cartelle Postman")
+
+                await page.reload()
+                await expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+
+                # 3. Symmetrical Export modal opens with both cards and bordered Cancel button.
+                await page.get_by_role("button", name="Esporta").click()
+                exp_dlg = page.get_by_role("dialog", name="Esporta configurazione condivisa")
+                await expect(exp_dlg).to_be_visible()
+                await expect(exp_dlg.get_by_text("Cosa contiene il file:")).to_be_visible()
+                await expect(exp_dlg.get_by_text("Cosa resta escluso:")).to_be_visible()
+                await exp_dlg.get_by_role("button", name="Annulla").click()
+
+                # 4. Switch language to English via top-bar globe menu and verify English copy.
+                await page.get_by_test_id("language-trigger").click()
+                await page.get_by_role("menuitemradio", name="English").click()
+                await expect(page.locator("html")).to_have_attribute("lang", "en")
+                await expect(page.get_by_role("heading", name="Configuration", level=1)).to_be_visible()
+                await expect(page.get_by_role("heading", name="Desk secrets", level=2)).to_be_visible()
+
+                # 5. Page key regenerate with danger ConfirmDialog keeps this browser connected.
+                await page.get_by_role("button", name="Page key").click()
+                await page.get_by_role("button", name="Regenerate page key").click()
+                pk_dlg = page.get_by_role("dialog", name="Regenerate the page key?")
+                await expect(pk_dlg).to_be_visible()
+                await pk_dlg.get_by_role("button", name="Regenerate").click()
+                await expect(page.get_by_text("other browsers lost access")).to_be_visible()
+
+                await context.close()
+                await browser.close()
+
+            assert any(j["action"] == "pick-folder" for j in helper_jobs)
+        finally:
+            helper_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await helper_task

@@ -12,7 +12,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 
 import { t } from "../i18n";
 import { tUi } from "../i18n/ui";
-import { NAV_SECTIONS, sectionHash, type SectionId } from "../router";
+import { NAV_SECTIONS, sectionHash, type NavSectionId, type SectionId } from "../router";
 import { useDesk } from "../state/DeskContext";
 import { StatusIcon } from "./StatusIcon";
 import styles from "./Sidebar.module.css";
@@ -22,7 +22,7 @@ export const SIDE_MAX = 360;
 export const SIDE_DEFAULT = 248;
 export const SIDE_COLLAPSED = 76;
 
-const SECTION_ICON: Record<SectionId, LucideIcon> = {
+const SECTION_ICON: Record<NavSectionId, LucideIcon> = {
   connection: Plug,
   calls: Send,
   transaction: Route,

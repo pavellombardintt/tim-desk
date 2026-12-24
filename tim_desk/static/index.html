@@ -1122,7 +1122,7 @@ async function saveConfig() {
   const body = {};
   for (const f of S.config.fields) {
     const v = S.draft[f.path] ?? "";
-    setPath(body, f.path, f.kind === "text" || f.kind === "language" ? v : v.split("\n"));
+    setPath(body, f.path, f.kind === "text" || f.kind === "language" || f.kind === "theme" ? v : v.split("\n"));
   }
   S.cfgErr = S.cfgMsg = null;
   try {
@@ -1155,6 +1155,8 @@ function fieldHtml(f) {
   const id = `f-${f.path}`, raw = S.draft[f.path] ?? "", v = esc(raw), req = f.mandatory ? ` <span class="warn small">obbligatorio</span>` : "";
   const input = f.kind === "language"
     ? `<select id="${id}" onchange="S.draft['${f.path}']=this.value"><option value="" ${raw === "" ? "selected" : ""}>Automatica (browser)</option><option value="it" ${raw === "it" ? "selected" : ""}>Italiano</option><option value="en" ${raw === "en" ? "selected" : ""}>English</option></select>`
+    : f.kind === "theme"
+    ? `<select id="${id}" onchange="S.draft['${f.path}']=this.value"><option value="" ${raw === "" ? "selected" : ""}>Sistema</option><option value="light" ${raw === "light" ? "selected" : ""}>Chiaro</option><option value="dark" ${raw === "dark" ? "selected" : ""}>Scuro</option></select>`
     : f.kind === "text" ? `<input id="${id}" data-path="${f.path}" value="${v}" placeholder="${TEXT_PLACEHOLDER[f.path] || ""}" autocomplete="off">`
     : `<textarea id="${id}" data-path="${f.path}" rows="3" placeholder="${PLACEHOLDER[f.kind] || "uno per riga"}">${v}</textarea>`;
   const help = LEVEL_HELP[f.kind] ? `<span class="small faint">${LEVEL_HELP[f.kind]}</span>` : "";

@@ -1,6 +1,7 @@
 import type { CodedMessage, Locale } from "../i18n";
 
 export type Theme = "light" | "dark";
+export type ThemePreference = "" | Theme;
 export type EnvironmentName = "collaudo" | "produzione";
 
 export type RawLevelState = "down" | "connecting" | "up" | "expired";
@@ -85,6 +86,7 @@ export interface ConfigSnapshot {
   shared: Record<string, unknown>;
   personal: {
     language?: string;
+    theme?: string;
     [key: string]: unknown;
   };
 }
@@ -100,7 +102,10 @@ export interface StatusLightView {
 export interface DeskContextValue {
   locale: Locale;
   setLanguage: (locale: Locale) => Promise<void>;
+  applyLocale: (locale: Locale) => void;
   theme: Theme;
+  themePreference: ThemePreference;
+  setThemePreference: (pref: ThemePreference) => void;
   containerState: "connecting" | "up" | "down";
   connection: ConnectionSnapshot | null;
   statusLights: StatusLightView[];

@@ -15,7 +15,8 @@ POLL_WAIT = 25  # a helper's poll waits this long for a job before answering "no
 JOB_TIMEOUT = 180  # kube asks gcloud, through the Desk, for each cluster
 SEEN_FOR = 60  # a helper that polled this recently is there
 OUTPUT_LIMIT = 20_000
-ACTIONS = ("list", "add", "remove")
+PICK_ACTIONS = ("pick-folder", "pick-file")
+ACTIONS = ("list", "add", "remove", *PICK_ACTIONS)
 NO_HELPER = msg("host_no_helper")
 _NAME = re.compile(r"[a-z0-9-]+")
 _CLIENT_KEYS = {"name": str, "label": str, "description": str, "installed": bool, "can_add": bool}
@@ -53,18 +54,18 @@ class HostClients:
     # ---- the page's side ----
 
     async def run(self, action, clients=()):
-        """Runs one job on the host; returns {ok, output, clients}."""
+        """Runs one job on the host; returns {ok, output, clients} or {ok, path, output} for pick jobs."""
         if action not in ACTIONS:
             raise HostInputError("host_unknown_action", action=action)
-        clients = list(clients)
-        if action != "list" and (not clients or not all(isinstance(c, str) and _NAME.fullmatch(c) for c in clients)):
+        clients = [] if action in ("list", *PICK_ACTIONS) else list(clients)
+        if action in ("add", "remove") and (not clients or not all(isinstance(c, str) and _NAME.fullmatch(c) for c in clients)):
             raise HostInputError("host_pick_client")
         if not self.present():
             raise HostError(NO_HELPER)
         async with self._lock:
             job = {"id": next(self._ids), "action": action, "clients": clients}
             done = asyncio.get_running_loop().create_future()
-            self._waiting[job["id"]] = done
+            self._waiting[job["id"]] = (done, action)
             self._pending.append(job)
             self._arrived.set()
             try:
@@ -109,18 +110,26 @@ class HostClients:
 
     def finish(self, job_id, result):
         """The helper's answer to a job; False when no one waits for it any more."""
-        done = self._waiting.get(job_id)
-        if done is None or done.done():
+        entry = self._waiting.get(job_id)
+        if entry is None:
             return False
-        done.set_result(_clean(result))
+        done, action = entry
+        if done.done():
+            return False
+        done.set_result(_clean(result, action))
         return True
 
 
-def _clean(result):
+def _clean(result, action):
+    output = str(result.get("output") or "")[-OUTPUT_LIMIT:]
+    if action in PICK_ACTIONS:
+        raw_path = result.get("path")
+        path = raw_path.strip() if isinstance(raw_path, str) and raw_path.strip() else None
+        return {"ok": result.get("ok") is True, "path": path, "output": output}
     clients = result.get("clients") if isinstance(result.get("clients"), list) else []
     return {
         "ok": result.get("ok") is True,
-        "output": str(result.get("output") or "")[-OUTPUT_LIMIT:],
+        "output": output,
         "clients": [
             {k: c.get(k) if isinstance(c.get(k), t) else t() for k, t in _CLIENT_KEYS.items()}
             for c in clients if isinstance(c, dict)
