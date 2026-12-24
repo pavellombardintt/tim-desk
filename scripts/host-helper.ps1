@@ -55,14 +55,21 @@ function DeskClients([string]$arguments) {
     [pscustomobject]@{ Code = $p.ExitCode; Output = ($out + $err.Result).Trim() }
 }
 
-# Native Windows folder (modern IFileOpenDialog) or executable picker in an STA child process with no console window.
-function PickPath([string]$kind) {
-    $csharp = @'
+# Precompile the native Windows folder (IFileOpenDialog) and executable picker once at startup so clicking Browse
+# opens immediately in-process on an STA thread with no child powershell.exe or csc.exe overhead.
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System;
+using System.Drawing;
 using System.Runtime.InteropServices;
-public static class DeskFolderPicker {
+using System.Threading;
+using System.Windows.Forms;
+
+public static class DeskPathPicker {
     [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")]
     private class FileOpenDialog {}
+
     [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IFileOpenDialog {
         [PreserveSig] int Show(IntPtr parent);
@@ -75,76 +82,81 @@ public static class DeskFolderPicker {
         void SetOkButtonLabel(); void SetFileNameLabel();
         void GetResult(out IShellItem ppsi);
     }
+
     [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IShellItem {
         void BindToHandler(); void GetParent();
         void GetDisplayName(uint sigdnName, [MarshalAs(UnmanagedType.LPWStr)] out string ppszName);
     }
+
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
-    public static void Focus(IntPtr hWnd) { SetForegroundWindow(hWnd); }
-    public static string Pick(IntPtr owner, string title) {
-        var dlg = (IFileOpenDialog)new FileOpenDialog();
-        uint opts; dlg.GetOptions(out opts);
-        dlg.SetOptions(opts | 0x20u | 0x40u | 0x800u);
-        if (!string.IsNullOrEmpty(title)) dlg.SetTitle(title);
-        int hr = dlg.Show(owner);
-        if (hr != 0) return null;
-        IShellItem item; dlg.GetResult(out item);
-        string path; item.GetDisplayName(0x80058000u, out path);
-        return path;
+
+    public static string Pick(bool folder, out string error) {
+        string result = null;
+        string err = "";
+        var thread = new Thread(() => {
+            Form owner = null;
+            try {
+                Application.EnableVisualStyles();
+                owner = new Form {
+                    ShowInTaskbar = false,
+                    FormBorderStyle = FormBorderStyle.None,
+                    StartPosition = FormStartPosition.Manual,
+                    Location = new Point(-32000, -32000),
+                    Size = new Size(1, 1),
+                    TopMost = true,
+                };
+                owner.Show();
+                owner.Activate();
+                SetForegroundWindow(owner.Handle);
+
+                if (folder) {
+                    var dlg = (IFileOpenDialog)new FileOpenDialog();
+                    uint opts;
+                    dlg.GetOptions(out opts);
+                    dlg.SetOptions(opts | 0x20u | 0x40u | 0x800u);
+                    dlg.SetTitle("TIM Desk");
+                    if (dlg.Show(owner.Handle) == 0) {
+                        IShellItem item;
+                        dlg.GetResult(out item);
+                        string path;
+                        item.GetDisplayName(0x80058000u, out path);
+                        result = path;
+                    }
+                } else {
+                    using (var dlg = new OpenFileDialog()) {
+                        dlg.Filter = "Executables (*.exe)|*.exe|All files (*.*)|*.*";
+                        dlg.CheckFileExists = true;
+                        dlg.Multiselect = false;
+                        if (dlg.ShowDialog(owner) == DialogResult.OK) {
+                            result = dlg.FileName;
+                        }
+                    }
+                }
+            } catch (Exception ex) {
+                err = ex.Message;
+            } finally {
+                if (owner != null) {
+                    owner.Close();
+                    owner.Dispose();
+                }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        error = err;
+        return result;
     }
 }
 '@
-    $pickCall = if ($kind -eq 'pick-folder') {
-        '$chosen = [DeskFolderPicker]::Pick($owner.Handle, "TIM Desk")'
-    } else {
-        '$dlg = New-Object System.Windows.Forms.OpenFileDialog; ' +
-        '$dlg.Filter = "Executables (*.exe)|*.exe|All files (*.*)|*.*"; ' +
-        '$dlg.CheckFileExists = $true; $dlg.Multiselect = $false; ' +
-        '$chosen = if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { $dlg.FileName } else { $null }'
-    }
-    $dialogScript = @"
-`$ProgressPreference = 'SilentlyContinue'
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-Add-Type -TypeDefinition @'
-$csharp
-'@
-[System.Windows.Forms.Application]::EnableVisualStyles()
-`$owner = New-Object System.Windows.Forms.Form
-`$owner.ShowInTaskbar = `$false
-`$owner.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
-`$owner.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
-`$owner.Location = New-Object System.Drawing.Point(-32000, -32000)
-`$owner.Size = New-Object System.Drawing.Size(1, 1)
-`$owner.TopMost = `$true
-`$owner.Show()
-`$owner.Activate()
-[DeskFolderPicker]::Focus(`$owner.Handle)
-$pickCall
-`$owner.Close()
-`$owner.Dispose()
-if (`$chosen) { [Console]::Out.Write(`$chosen) }
-"@
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($dialogScript))
-    $psi = New-Object Diagnostics.ProcessStartInfo $powershell
-    $psi.Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand $encoded"
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
-    $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
-    $p = [Diagnostics.Process]::Start($psi)
-    $err = $p.StandardError.ReadToEndAsync()
-    $out = $p.StandardOutput.ReadToEnd()
-    $p.WaitForExit()
-    $selected = $out.Trim()
-    $errText = $err.Result.Trim()
-    $path = if ($p.ExitCode -eq 0 -and $selected) { $selected } else { $null }
-    @{ ok = ($p.ExitCode -eq 0); path = $path; output = $errText } | ConvertTo-Json -Depth 2 -Compress
+
+function PickPath([string]$kind) {
+    $err = ''
+    $selected = [DeskPathPicker]::Pick(($kind -eq 'pick-folder'), [ref]$err)
+    $path = if ($selected -and $selected.Trim()) { $selected.Trim() } else { $null }
+    @{ ok = (-not $err); path = $path; output = $err } | ConvertTo-Json -Depth 2 -Compress
 }
 
 function Run($job) {
