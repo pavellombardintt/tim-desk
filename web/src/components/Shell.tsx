@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { t } from "../i18n";
 import { tUi } from "../i18n/ui";
@@ -15,6 +15,7 @@ import {
 import { ConfirmationsNotice } from "./ConfirmationsNotice";
 import { ConfirmationsPanel } from "./ConfirmationsPanel";
 import { ConfigurationSection } from "./configuration/ConfigurationSection";
+import { GuidedSetupSection } from "./guided-setup/GuidedSetupSection";
 import { Header } from "./Header";
 import { SectionPlaceholder } from "./SectionPlaceholder";
 import { SIDE_COLLAPSED, SIDE_DEFAULT, Sidebar } from "./Sidebar";
@@ -23,12 +24,13 @@ import styles from "./Shell.module.css";
 const NARROW_BREAKPOINT = 1200;
 
 export function Shell() {
-  const { locale, locked, toastMessage } = useDesk();
+  const { locale, locked, setup, toastMessage } = useDesk();
 
   const initialRoute = parseHash(typeof window !== "undefined" ? window.location.hash : "");
   const [section, setSection] = useState<SectionId>(initialRoute.section);
   const [cfOpen, setCfOpen] = useState(initialRoute.confirmationId !== null);
   const [cfFocusId, setCfFocusId] = useState<number | null>(initialRoute.confirmationId);
+  const autoOpenedSetupRef = useRef(false);
 
   const [sideWidth, setSideWidth] = useState(SIDE_DEFAULT);
   const [collapsed, setCollapsed] = useState(() =>
@@ -79,6 +81,15 @@ export function Shell() {
     }
   }, []);
 
+  // Automatically open Guided setup on first start or when mandatory data goes missing, unless the user explicitly landed on Configuration.
+  useEffect(() => {
+    if (!setup || autoOpenedSetupRef.current) return;
+    autoOpenedSetupRef.current = true;
+    if (setup.open && section !== "configuration" && section !== "guided-setup") {
+      navigate("guided-setup");
+    }
+  }, [setup, section, navigate]);
+
   const openConfirmations = useCallback(() => {
     setCfFocusId(null);
     setCfOpen(true);
@@ -100,6 +111,20 @@ export function Shell() {
         <h1>{tUi(locale, "pageLockedTitle")}</h1>
         <p>{t(locale, "page_locked")}</p>
       </main>
+    );
+  }
+
+  if (section === "guided-setup") {
+    return (
+      <>
+        <GuidedSetupSection
+          onExitToConfiguration={() => navigate("configuration")}
+          onComplete={() => navigate("connection")}
+        />
+        <div className={styles.toast} role="status" aria-live="polite">
+          {toastMessage}
+        </div>
+      </>
     );
   }
 

@@ -55,7 +55,7 @@ async def test_next_returns_503_when_build_directory_is_missing(desk, tmp_path, 
 
 
 @contextlib.asynccontextmanager
-async def _live_desk(tmp_path):
+async def _live_desk(tmp_path, *, fresh=False):
     """Starts the real Desk page app on an ephemeral loopback port wired to the existing Python fakes."""
     levels, upstreams, network, clock, runtime = (
         FakeLevels(),
@@ -65,31 +65,35 @@ async def _live_desk(tmp_path):
         FakeRuntime(),
     )
     upstreams.add("ordini.prod.example.test", lambda r: httpx.Response(200, json={"ok": True}))
+    upstreams.add("kibana-evo.example.test", lambda r: httpx.Response(200, json={"status": {"overall": {"level": "available"}}}))
     config_dir = tmp_path / "config"
     config_dir.mkdir()
-    config_doc = {
-        "shared": {
-            "level1": {
-                "gateway": "vpn1.example.test",
-                "group": "TIM",
-                "user_domain": "tim.it",
-                "domains": [".example.test"],
-                "networks": [],
+    if not fresh:
+        config_doc = {
+            "shared": {
+                "level1": {
+                    "gateway": "vpn1.example.test",
+                    "group": "TIM",
+                    "user_domain": "tim.it",
+                    "domains": [".example.test"],
+                    "networks": [],
+                },
+                "level2": {
+                    "server": "vpn2.example.test",
+                    "pins": ["pin-sha256:test"],
+                    "domains": [],
+                    "networks": [],
+                },
+                "environments": {
+                    "collaudo": {"hosts": ["api.collaudo.example.test"], "kibana": ""},
+                    "produzione": {"hosts": ["ordini.prod.example.test"], "kibana": ""},
+                },
             },
-            "level2": {
-                "server": "vpn2.example.test",
-                "pins": ["pin-sha256:test"],
-                "domains": [],
-                "networks": [],
-            },
-            "environments": {
-                "collaudo": {"hosts": ["api.collaudo.example.test"], "kibana": ""},
-                "produzione": {"hosts": ["ordini.prod.example.test"], "kibana": ""},
-            },
-        },
-        "personal": {"matricola": "u123456", "language": "it"},
-    }
-    (config_dir / "config.json").write_text(json.dumps(config_doc), encoding="utf-8")
+            "personal": {"matricola": "u123456", "language": "it", "guided_setup_completed": 1_800_000_000},
+        }
+        (config_dir / "config.json").write_text(json.dumps(config_doc), encoding="utf-8")
+    else:
+        levels.server_pin = "pin-sha256:fresh-e2e="
 
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
@@ -368,3 +372,117 @@ async def test_next_configuration_section_e2e(tmp_path):
             helper_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await helper_task
+
+
+async def test_next_guided_setup_e2e(tmp_path):
+    assert (WEB_DIST / "index.html").is_file(), "Run `npm run build` in web/ before running e2e tests"
+
+    async with _live_desk(tmp_path, fresh=True) as (_d, origin, secrets_dir):
+        key = read_page_key(secrets_dir)
+        async with httpx.AsyncClient(base_url=origin, trust_env=False) as client:
+            browser_link = (await client.get("/login/link", headers={"Authorization": f"Bearer {key}"})).json()["url"]
+
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch()
+            context = await browser.new_context(
+                viewport={"width": 1440, "height": 900},
+                color_scheme="light",
+                locale="it-IT",
+            )
+            page = await context.new_page()
+
+            await page.goto(browser_link)
+            await page.goto(f"{origin}/next")
+
+            # 1. Fresh Desk opens Guided setup automatically as a dedicated full-page surface.
+            surface = page.get_by_test_id("guided-setup")
+            await expect(surface).to_be_visible()
+            await expect(page).to_have_url(f"{origin}/next#/guided-setup")
+            await expect(page.get_by_role("navigation", name="Sezioni")).to_have_count(0)
+            await expect(surface.get_by_role("heading", name="Benvenuto in TIM Desk", level=1)).to_be_visible()
+            await expect(surface.get_by_label("Stato della rete")).to_have_count(0)
+
+            # 2. Shared configuration: 2-part manual entry.
+            await surface.get_by_role("button", name="Inizia").click()
+            await surface.get_by_role("button", name="Compila a mano").click()
+            await surface.locator("#gs-l1-gateway").fill("vpn1.example.test")
+            await surface.locator("#gs-l1-group").fill("TIM")
+            await surface.get_by_role("button", name="Avanti (2° livello)").click()
+
+            await surface.locator("#gs-l2-server").fill("vpn2.example.test")
+            await surface.get_by_role("button", name="Salva e continua").click()
+
+            # 3. Matricola with X012345 placeholder.
+            await expect(surface.get_by_role("heading", name="Matricola", level=1)).to_be_visible()
+            await expect(surface.locator("#gs-matricola")).to_have_attribute("placeholder", "X012345")
+            await surface.locator("#gs-matricola").fill("X012345")
+            await surface.get_by_role("button", name="Continua").click()
+
+            # 4. 1st level PSK.
+            await expect(surface.get_by_role("heading", name="PSK del 1° livello", level=1)).to_be_visible()
+            await surface.locator("#gs-psk").fill("psk-fresh-e2e")
+            await surface.get_by_role("button", name="Continua").click()
+
+            # 5. 1st level free check + OTP login (maxlength=6) + contextual Stato strip.
+            await expect(surface.get_by_role("heading", name="1° livello", level=1)).to_be_visible()
+            await expect(surface.get_by_label("Stato della rete")).to_be_visible()
+            await surface.get_by_role("button", name="Verifica gateway").click()
+            await expect(surface.locator("#gs-otp-l1")).to_have_attribute("maxlength", "6")
+            await surface.locator("#gs-otp-l1").fill("123456")
+            await surface.get_by_role("button", name="Collega").click()
+            await expect(surface.get_by_text("1° livello attivo e verificato")).to_be_visible()
+            await surface.get_by_role("button", name="Continua").click()
+
+            # 6. 2nd level free check + certificate PIN confirmation + password & OTP login.
+            await expect(surface.get_by_role("heading", name="2° livello", level=1)).to_be_visible()
+            await surface.get_by_role("button", name="Verifica server").click()
+            await expect(surface.get_by_text("pin-sha256:fresh-e2e=")).to_be_visible()
+            await surface.get_by_role("button", name="Conferma il certificato").click()
+            await expect(surface.locator("#gs-otp-l2")).to_have_attribute("maxlength", "6")
+            await surface.locator("#gs-l2-password").fill("pw2-fresh-e2e")
+            await surface.locator("#gs-otp-l2").fill("654321")
+            await surface.get_by_role("button", name="Collega").click()
+            await expect(surface.get_by_text("2° livello attivo e verificato")).to_be_visible()
+            await surface.get_by_role("button", name="Continua").click()
+
+            # 7. Optional steps: skip gcloud, verify Kibana collaudo via FakeUpstreams, skip rest.
+            await expect(surface.get_by_role("heading", name="gcloud", level=1)).to_be_visible()
+            await expect(surface.get_by_text("Passi obbligatori completati:")).to_be_visible()
+            await surface.get_by_role("button", name="Salta", exact=True).click()
+
+            await expect(surface.get_by_role("heading", name="Kibana collaudo", level=1)).to_be_visible()
+            await surface.locator("#gs-kibana-host-collaudo").fill("https://kibana-evo.example.test")
+            await surface.locator("#gs-kibana-secret-collaudo").fill("evo-key-e2e")
+            await surface.get_by_role("button", name="Prova connessione e continua").click()
+
+            await expect(surface.get_by_role("heading", name="Kibana produzione", level=1)).to_be_visible()
+            await surface.get_by_role("button", name="Salta", exact=True).click()
+            await expect(surface.get_by_role("heading", name="Client", level=1)).to_be_visible()
+            await surface.get_by_role("button", name="Salta", exact=True).click()
+
+            # 8. Summary in dark theme + English switch -> POST /api/setup/complete -> /next#/connection with both levels up.
+            await expect(surface.get_by_role("heading", name="Riepilogo", level=1)).to_be_visible()
+            await page.emulate_media(color_scheme="dark")
+            await expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+
+            await surface.get_by_test_id("language-trigger").click()
+            await page.get_by_role("menuitemradio", name="English").click()
+            await expect(surface.get_by_role("heading", name="Summary", level=1)).to_be_visible()
+
+            await surface.get_by_role("button", name="Go to Connection").click()
+            await expect(page).to_have_url(f"{origin}/next#/connection")
+            await expect(page.get_by_test_id("shell")).to_be_visible()
+            await expect(page.locator('[data-light="level1"]')).to_have_attribute("data-s", "up")
+            await expect(page.locator('[data-light="level2"]')).to_have_attribute("data-s", "up")
+
+            # 9. Reloading /next now stays on the main shell, and Configuration can reopen Guided setup on demand.
+            await page.goto(f"{origin}/next")
+            await expect(page.get_by_test_id("shell")).to_be_visible()
+            await page.get_by_role("link", name="Configuration").click()
+            await expect(page.get_by_test_id("section-configuration")).to_be_visible()
+            await page.get_by_role("button", name="Guided setup").click()
+            await page.get_by_role("button", name="Run guided setup again").click()
+            await expect(page.get_by_test_id("guided-setup")).to_be_visible()
+
+            await context.close()
+            await browser.close()

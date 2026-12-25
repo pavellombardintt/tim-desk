@@ -19,7 +19,7 @@ export interface LevelInfo {
 export interface ConnectStep {
   name: "psk" | "otp1" | "level2" | "gcloud";
   url?: string;
-  password_needed?: boolean;
+  password?: boolean;
 }
 
 export interface ConnectionSnapshot {
@@ -31,9 +31,29 @@ export interface ConnectionSnapshot {
   step: ConnectStep | null;
   error: CodedMessage | null;
   pac: {
+    at?: number | null;
     state?: string;
     error?: CodedMessage | null;
   } | null;
+}
+
+export interface SetupStepSnapshot {
+  name: string;
+  mandatory: boolean;
+  skippable: boolean;
+  state: "todo" | "done" | "redo";
+  free_check?: boolean;
+  server_pin?: string | null;
+  pin_trusted?: boolean;
+  saved_pins?: string[];
+}
+
+export interface SetupStatusSnapshot {
+  open: boolean;
+  completed: number | null;
+  resume: string;
+  missing: Array<CodedMessage | string>;
+  steps: SetupStepSnapshot[];
 }
 
 export interface ConfirmationRequestDetails {
@@ -109,6 +129,9 @@ export interface DeskContextValue {
   saveThemePreference: (pref: ThemePreference) => Promise<void>;
   containerState: "connecting" | "up" | "down";
   connection: ConnectionSnapshot | null;
+  setConnectionSnapshot: (next: ConnectionSnapshot) => void;
+  setup: SetupStatusSnapshot | null;
+  setSetupSnapshot: (next: SetupStatusSnapshot) => void;
   statusLights: StatusLightView[];
   pendingConfirmations: ConfirmationItem[];
   decidedConfirmations: ConfirmationItem[];

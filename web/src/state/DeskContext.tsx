@@ -11,6 +11,7 @@ import type {
   DeskContextValue,
   LightKey,
   LightState,
+  SetupStatusSnapshot,
   StatusLightView,
   Theme,
   ThemePreference,
@@ -180,6 +181,7 @@ export function DeskProvider({
     initialValue?.containerState ?? (disableLive ? "up" : "connecting"),
   );
   const [connection, setConnection] = useState<ConnectionSnapshot | null>(initialValue?.connection ?? null);
+  const [setup, setSetup] = useState<SetupStatusSnapshot | null>(initialValue?.setup ?? null);
   const [deskStartedAt, setDeskStartedAt] = useState<number | null>(null);
   const [pendingConfirmations, setPendingConfirmations] = useState<ConfirmationItem[]>(
     initialValue?.pendingConfirmations ?? [],
@@ -239,14 +241,15 @@ export function DeskProvider({
 
   const loadSnapshot = useCallback(async () => {
     try {
-      const [cfgRes, connRes, cfRes, txRes, actRes] = await Promise.all([
+      const [cfgRes, connRes, cfRes, txRes, actRes, setupRes] = await Promise.all([
         fetch("/api/config"),
         fetch("/api/connection"),
         fetch("/api/confirmations"),
         fetch("/api/transaction"),
         fetch("/api/activity"),
+        fetch("/api/setup"),
       ]);
-      if ([cfgRes, connRes, cfRes, txRes, actRes].some((r) => r.status === 401 || r.status === 403)) {
+      if ([cfgRes, connRes, cfRes, txRes, actRes, setupRes].some((r) => r.status === 401 || r.status === 403)) {
         setLocked(true);
         setContainerState("down");
         return;
@@ -273,6 +276,9 @@ export function DeskProvider({
         const act = (await actRes.json()) as { rows: ActivityRow[] };
         const started = act.rows.find((r) => r.kind === "desk" && r.message?.code === "desk_started");
         if (started) setDeskStartedAt(started.at);
+      }
+      if (setupRes.ok) {
+        setSetup((await setupRes.json()) as SetupStatusSnapshot);
       }
       setLocked(false);
     } catch {
@@ -457,6 +463,9 @@ export function DeskProvider({
     saveThemePreference: initialValue?.saveThemePreference ?? saveThemePreference,
     containerState,
     connection,
+    setConnectionSnapshot: initialValue?.setConnectionSnapshot ?? setConnection,
+    setup,
+    setSetupSnapshot: initialValue?.setSetupSnapshot ?? setSetup,
     statusLights,
     pendingConfirmations,
     decidedConfirmations,
