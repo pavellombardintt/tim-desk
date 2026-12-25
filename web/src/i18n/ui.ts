@@ -401,6 +401,7 @@ const UI_STRINGS = {
     // Guided setup (Variant D 1:1 Italian copy)
     gsBrandSub: "· Configurazione guidata",
     gsConfigureManually: "Configura a mano",
+    gsExit: "Esci",
     gsPhaseBarAria: "Fasi della configurazione guidata",
     gsPhasePreparation: "Preparazione",
     gsPhaseNetwork: "Rete TIM",
@@ -1088,6 +1089,7 @@ const UI_STRINGS = {
     // Guided setup (Variant D matching English copy)
     gsBrandSub: "· Guided setup",
     gsConfigureManually: "Configure manually",
+    gsExit: "Exit",
     gsPhaseBarAria: "Guided setup phases",
     gsPhasePreparation: "Preparation",
     gsPhaseNetwork: "TIM network",

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 
 import { t } from "../i18n";
 import { tUi } from "../i18n/ui";
-import { parseHash, sectionHash, type SectionId } from "../router";
+import { parseHash, sectionHash, type NavSectionId, type SectionId } from "../router";
 import { useDesk } from "../state/DeskContext";
 import {
   CHAT_DEFAULT_H,
@@ -31,6 +31,15 @@ export function Shell() {
   const [cfOpen, setCfOpen] = useState(initialRoute.confirmationId !== null);
   const [cfFocusId, setCfFocusId] = useState<number | null>(initialRoute.confirmationId);
   const autoOpenedSetupRef = useRef(false);
+  const previousSectionRef = useRef<NavSectionId>(
+    initialRoute.section === "guided-setup" ? "connection" : initialRoute.section,
+  );
+
+  useEffect(() => {
+    if (section !== "guided-setup") {
+      previousSectionRef.current = section;
+    }
+  }, [section]);
 
   const [sideWidth, setSideWidth] = useState(SIDE_DEFAULT);
   const [collapsed, setCollapsed] = useState(() =>
@@ -119,6 +128,7 @@ export function Shell() {
       <>
         <GuidedSetupSection
           onExitToConfiguration={() => navigate("configuration")}
+          onExit={() => navigate(previousSectionRef.current)}
           onComplete={() => navigate("connection")}
         />
         <div className={styles.toast} role="status" aria-live="polite">

@@ -60,6 +60,7 @@ interface RawConfigDoc {
 
 export interface GuidedSetupController {
   activeStep: StepId;
+  canExit: boolean;
   missingReason: string[];
   busy: boolean;
   busyMessage: string | null;
@@ -123,6 +124,7 @@ export interface GuidedSetupController {
   runHostClients: (action: "add" | "remove") => void;
   refreshHostClients: () => void;
   exitToConfiguration: () => void;
+  exitGuidedSetup: () => void;
   getStepSummary: (step: StepId) => string;
 }
 
@@ -228,11 +230,13 @@ function splitLines(text: string): string[] {
 
 interface UseGuidedSetupOptions {
   onExitToConfiguration: () => void;
+  onExit: () => void;
   onComplete: () => void;
 }
 
 export function useGuidedSetupState({
   onExitToConfiguration,
+  onExit,
   onComplete,
 }: UseGuidedSetupOptions): GuidedSetupController {
   const {
@@ -483,6 +487,8 @@ export function useGuidedSetupState({
     if (!setupDoc || setupDoc.completed === null || setupDoc.missing.length === 0) return [];
     return setupDoc.missing.map((m) => formatMessage(locale, m));
   }, [setupDoc, locale]);
+
+  const canExit = Boolean(setupDoc && !setupDoc.open);
 
   const helperMessage = useMemo(
     () => (rawHelperMessage ? formatMessage(locale, rawHelperMessage) : ""),
@@ -1272,6 +1278,7 @@ export function useGuidedSetupState({
 
   return {
     activeStep,
+    canExit,
     missingReason,
     busy,
     busyMessage,
@@ -1325,6 +1332,7 @@ export function useGuidedSetupState({
     runHostClients,
     refreshHostClients,
     exitToConfiguration: onExitToConfiguration,
+    exitGuidedSetup: onExit,
     getStepSummary,
   };
 }

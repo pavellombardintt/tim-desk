@@ -11,12 +11,14 @@ import {
   MinusCircle,
   Settings2,
   SkipForward,
+  X,
   XCircle,
 } from "lucide-react";
 
 import type { Locale } from "../../i18n";
 import { tUi } from "../../i18n/ui";
 import { useDesk } from "../../state/DeskContext";
+import { ThemeMenu } from "../ThemeMenu";
 import { PHASES, STEPS, phaseLabel, stepIndex, stepLabel } from "./data";
 import { StepBody, getPrimaryActionLabel } from "./StepContent";
 import type { GuidedSetupController } from "./useGuidedSetupState";
@@ -57,10 +59,19 @@ export function VariantD({ ctrl }: { ctrl: GuidedSetupController }) {
         </div>
 
         <div className={styles.topRight}>
-          <button type="button" className="btn quiet" onClick={ctrl.exitToConfiguration}>
-            <Settings2 size={15} aria-hidden="true" />
-            <span>{tUi(locale, "gsConfigureManually")}</span>
-          </button>
+          {ctrl.canExit ? (
+            <button type="button" className="btn quiet" onClick={ctrl.exitGuidedSetup}>
+              <X size={15} aria-hidden="true" />
+              <span>{tUi(locale, "gsExit")}</span>
+            </button>
+          ) : (
+            <button type="button" className="btn quiet" onClick={ctrl.exitToConfiguration}>
+              <Settings2 size={15} aria-hidden="true" />
+              <span>{tUi(locale, "gsConfigureManually")}</span>
+            </button>
+          )}
+
+          <ThemeMenu />
 
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>

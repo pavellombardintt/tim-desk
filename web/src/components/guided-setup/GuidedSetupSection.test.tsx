@@ -366,7 +366,19 @@ describe("Guided setup surface lifecycle & Variant D", () => {
     expect(within(phaseBar).getByText("Riepilogo")).toBeInTheDocument();
     expect(screen.queryByLabelText("Stato della rete")).not.toBeInTheDocument();
 
-    // Real IT/EN language switcher in the slim top bar updates copy and persists via PUT /api/config.
+    // Real IT/EN language switcher and ThemeMenu in the slim top bar update UI and persist via PUT /api/config.
+    await user.click(within(surface).getByTestId("theme-trigger"));
+    await user.click(screen.getByRole("menuitemradio", { name: "Scuro" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(
+      calls.some(
+        (c) =>
+          c.method === "PUT" &&
+          c.url === "/api/config" &&
+          (c.body as { personal?: { theme?: string } })?.personal?.theme === "dark",
+      ),
+    ).toBe(true);
+
     await user.click(within(surface).getByTestId("language-trigger"));
     await user.click(screen.getByRole("menuitemradio", { name: "English" }));
     await waitFor(() => {
@@ -889,5 +901,50 @@ describe("Guided setup surface lifecycle & Variant D", () => {
     await user.click(within(clientRow!).getByRole("button", { name: "Apri" }));
     expect(within(surface).getByRole("heading", { name: "Client", level: 1 })).toBeInTheDocument();
     expect(within(surface).getByText(/aiutante di TIM Desk/)).toBeInTheDocument();
+  });
+
+  it("shows an Exit button when reopening an already-completed Guided setup from Configuration and returns there", async () => {
+    window.location.hash = "#/configuration";
+    const backend = makeFreshBackend();
+    backend.setup.completed = 1_800_000_000;
+    backend.setup.open = false;
+    backend.setup.resume = "riepilogo";
+    backend.config.shared.level1 = {
+      gateway: "vpn.tim.example.it",
+      group: "TIM_L1",
+      user_domain: "",
+      domains: [],
+      networks: [],
+    };
+    backend.config.shared.level2 = {
+      server: "10.120.4.12",
+      pins: ["pin-sha256:ok"],
+      domains: [],
+      networks: [],
+    };
+    backend.config.personal.matricola = "X012345";
+    backend.secrets[0]!.values[0]!.set = true;
+    backend.secrets[1]!.values[0]!.set = true;
+    recomputeSetupFromState(backend);
+    backend.setup.steps.find((s) => s.name === "level1")!.state = "done";
+    backend.setup.steps.find((s) => s.name === "level2")!.state = "done";
+
+    installMockFetch(backend);
+    const user = userEvent.setup();
+
+    render(<App initialLocale="it" initialTheme="light" />);
+    await screen.findByTestId("section-configuration");
+
+    // Reopen Guided setup via "Rifai la configurazione guidata".
+    await user.click(screen.getByRole("button", { name: "Configurazione guidata" }));
+    await user.click(screen.getByRole("button", { name: "Rifai la configurazione guidata" }));
+
+    const surface = await screen.findByTestId("guided-setup");
+    expect(within(surface).getByRole("button", { name: "Esci" })).toBeInTheDocument();
+    expect(within(surface).queryByRole("button", { name: "Configura a mano" })).not.toBeInTheDocument();
+
+    await user.click(within(surface).getByRole("button", { name: "Esci" }));
+    expect(window.location.hash).toBe("#/configuration");
+    await screen.findByTestId("section-configuration");
   });
 });

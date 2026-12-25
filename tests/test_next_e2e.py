@@ -475,14 +475,21 @@ async def test_next_guided_setup_e2e(tmp_path):
             await expect(page.locator('[data-light="level1"]')).to_have_attribute("data-s", "up")
             await expect(page.locator('[data-light="level2"]')).to_have_attribute("data-s", "up")
 
-            # 9. Reloading /next now stays on the main shell, and Configuration can reopen Guided setup on demand.
+            # 9. Reloading /next now stays on the main shell; Configuration can reopen Guided setup and Exit returns there.
             await page.goto(f"{origin}/next")
             await expect(page.get_by_test_id("shell")).to_be_visible()
             await page.get_by_role("link", name="Configuration").click()
             await expect(page.get_by_test_id("section-configuration")).to_be_visible()
             await page.get_by_role("button", name="Guided setup").click()
             await page.get_by_role("button", name="Run guided setup again").click()
-            await expect(page.get_by_test_id("guided-setup")).to_be_visible()
+            reopened = page.get_by_test_id("guided-setup")
+            await expect(reopened).to_be_visible()
+            await reopened.get_by_test_id("theme-trigger").click()
+            await page.get_by_role("menuitemradio", name="Light").click()
+            await expect(page.locator("html")).to_have_attribute("data-theme", "light")
+            await reopened.get_by_role("button", name="Exit").click()
+            await expect(page).to_have_url(f"{origin}/next#/configuration")
+            await expect(page.get_by_test_id("section-configuration")).to_be_visible()
 
             await context.close()
             await browser.close()
