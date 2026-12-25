@@ -461,7 +461,7 @@ describe("Guided setup surface lifecycle & Variant D", () => {
       },
     };
     await user.upload(fileInput, new File([JSON.stringify(partialDoc)], "partial.json", { type: "application/json" }));
-    await user.click(within(surface).getByRole("button", { name: "Importa e continua" }));
+    await user.click(await within(surface).findByRole("button", { name: "Importa e continua" }));
     expect(await within(surface).findByText("Parte 2 di 2")).toBeInTheDocument();
     const partialErr = within(surface).getByRole("alert");
     expect(partialErr).toHaveTextContent("Manca ancora: 2° livello · Server");
@@ -908,7 +908,8 @@ describe("Guided setup surface lifecycle & Variant D", () => {
     const backend = makeFreshBackend();
     backend.setup.completed = 1_800_000_000;
     backend.setup.open = false;
-    backend.setup.resume = "riepilogo";
+    // With VPN levels down, backend reports resume="level1", yet reopening should start at Welcome and never yank the user to level1.
+    backend.setup.resume = "level1";
     backend.config.shared.level1 = {
       gateway: "vpn.tim.example.it",
       group: "TIM_L1",
@@ -926,10 +927,23 @@ describe("Guided setup surface lifecycle & Variant D", () => {
     backend.secrets[0]!.values[0]!.set = true;
     backend.secrets[1]!.values[0]!.set = true;
     recomputeSetupFromState(backend);
-    backend.setup.steps.find((s) => s.name === "level1")!.state = "done";
-    backend.setup.steps.find((s) => s.name === "level2")!.state = "done";
 
-    installMockFetch(backend);
+    const clientResolvers: Array<() => void> = [];
+    const { fetchMock } = installMockFetch(backend);
+    const baseFetch = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (
+        url === "/api/clients" &&
+        (init?.method ?? "GET").toUpperCase() === "GET" &&
+        window.location.hash === "#/guided-setup"
+      ) {
+        await new Promise<void>((resolve) => {
+          clientResolvers.push(resolve);
+        });
+      }
+      return baseFetch(input, init);
+    });
     const user = userEvent.setup();
 
     render(<App initialLocale="it" initialTheme="light" />);
@@ -940,8 +954,17 @@ describe("Guided setup surface lifecycle & Variant D", () => {
     await user.click(screen.getByRole("button", { name: "Rifai la configurazione guidata" }));
 
     const surface = await screen.findByTestId("guided-setup");
+    expect(within(surface).getByRole("heading", { name: "Benvenuto in TIM Desk", level: 1 })).toBeInTheDocument();
     expect(within(surface).getByRole("button", { name: "Esci" })).toBeInTheDocument();
     expect(within(surface).queryByRole("button", { name: "Configura a mano" })).not.toBeInTheDocument();
+
+    // Navigate to Riepilogo while /api/clients is still pending, then let /api/clients resolve.
+    await user.click(within(surface).getByRole("button", { name: /Riepilogo/ }));
+    expect(within(surface).getByRole("heading", { name: "Riepilogo", level: 1 })).toBeInTheDocument();
+    expect(clientResolvers.length).toBeGreaterThan(0);
+    for (const resolve of clientResolvers.splice(0)) resolve();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(surface).getByRole("heading", { name: "Riepilogo", level: 1 })).toBeInTheDocument();
 
     await user.click(within(surface).getByRole("button", { name: "Esci" }));
     expect(window.location.hash).toBe("#/configuration");

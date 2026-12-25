@@ -250,7 +250,7 @@ export function useGuidedSetupState({
 
   const [setupDoc, setSetupDoc] = useState<SetupStatusSnapshot | null>(contextSetup);
   const [activeStep, setActiveStep] = useState<StepId>(() =>
-    contextSetup && isStepId(contextSetup.resume) ? contextSetup.resume : "benvenuto",
+    contextSetup && contextSetup.open && isStepId(contextSetup.resume) ? contextSetup.resume : "benvenuto",
   );
   const initializedStepRef = useRef(false);
 
@@ -372,17 +372,19 @@ export function useGuidedSetupState({
 
   useEffect(() => {
     let active = true;
+    // Host clients check runs PowerShell on the host and can take seconds: keep it off the initial step selection path.
+    void fetchClients();
     const loadAll = async () => {
       const [cfg, , setupRes] = await Promise.all([
         fetchConfig(),
         fetchSecrets(),
         fetchSetup(),
         fetchConnection(),
-        fetchClients(),
       ]);
       if (!active || !setupRes || initializedStepRef.current) return;
       initializedStepRef.current = true;
-      const resumeStep: StepId = isStepId(setupRes.resume) ? setupRes.resume : "benvenuto";
+      const resumeStep: StepId =
+        setupRes.open && isStepId(setupRes.resume) ? setupRes.resume : "benvenuto";
       setActiveStep(resumeStep);
       const sharedStep = setupRes.steps.find((s) => s.name === "condivisa");
       if (
@@ -496,12 +498,14 @@ export function useGuidedSetupState({
   );
 
   const goToStep = useCallback((step: StepId) => {
+    initializedStepRef.current = true;
     setError(null);
     setOtpDraft("");
     setActiveStep(step);
   }, []);
 
   const setSharedMode = useCallback((mode: SharedMode) => {
+    initializedStepRef.current = true;
     setError(null);
     setSharedModeState(mode);
     if (mode !== "import-preview") {
@@ -578,6 +582,7 @@ export function useGuidedSetupState({
   }, []);
 
   const goBack = useCallback(() => {
+    initializedStepRef.current = true;
     setError(null);
     if (activeStep === "condivisa" && sharedMode === "manual-2") {
       setSharedModeState("manual-1");
@@ -734,6 +739,7 @@ export function useGuidedSetupState({
 
   const continueCurrentStep = useCallback(() => {
     if (busy) return;
+    initializedStepRef.current = true;
     setError(null);
     const next = nextStepId(activeStep);
 
@@ -1088,6 +1094,7 @@ export function useGuidedSetupState({
 
   const skipCurrentStep = useCallback(() => {
     if (busy) return;
+    initializedStepRef.current = true;
     setError(null);
     const next = nextStepId(activeStep);
     if (activeStep === "gcloud" && connection?.step?.name === "gcloud") {
@@ -1104,6 +1111,7 @@ export function useGuidedSetupState({
 
   const skipAllOptional = useCallback(() => {
     if (busy) return;
+    initializedStepRef.current = true;
     setError(null);
     const finishSkip = () => {
       setSkipped((prev) => {
