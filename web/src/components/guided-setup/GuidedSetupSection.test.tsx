@@ -358,12 +358,18 @@ describe("Guided setup surface lifecycle & Variant D", () => {
     expect(within(surface).getByRole("heading", { name: "Benvenuto in TIM Desk", level: 1 })).toBeInTheDocument();
     expect(within(surface).getByText(/Scollega FortiClient prima di iniziare/)).toBeInTheDocument();
 
-    // 4-phase progress bar is shown; live Stato strip stays hidden on Benvenuto.
-    const phaseBar = within(surface).getByRole("navigation", { name: "Fasi della configurazione guidata" });
+    // Read-only 4-phase progress bar + inline current-phase substeps are shown; live Stato strip stays hidden on Benvenuto.
+    const phaseBar = within(surface).getByTestId("phase-bar");
     expect(within(phaseBar).getByText("Preparazione")).toBeInTheDocument();
     expect(within(phaseBar).getByText("Rete TIM")).toBeInTheDocument();
     expect(within(phaseBar).getByText("Strumenti facoltativi")).toBeInTheDocument();
     expect(within(phaseBar).getByText("Riepilogo")).toBeInTheDocument();
+    expect(within(phaseBar).queryAllByRole("button")).toHaveLength(0);
+    const substeps = within(surface).getByTestId("phase-substeps");
+    expect(within(substeps).getByText("Benvenuto")).toBeInTheDocument();
+    expect(within(substeps).getByText("Configurazione condivisa")).toBeInTheDocument();
+    expect(within(substeps).getByText("Matricola")).toBeInTheDocument();
+    expect(within(substeps).getByText("PSK del 1° livello")).toBeInTheDocument();
     expect(screen.queryByLabelText("Stato della rete")).not.toBeInTheDocument();
 
     // Real IT/EN language switcher and ThemeMenu in the slim top bar update UI and persist via PUT /api/config.
@@ -706,14 +712,18 @@ describe("Guided setup surface lifecycle & Variant D", () => {
     expect(within(surface).getByText("pin-sha256:rotated-pin")).toBeInTheDocument();
     expect(within(surface).getByText("pin-sha256:old-pin")).toBeInTheDocument();
 
-    // Jump button goes to Shared configuration, then return to 2nd level via phase dropdown.
+    // Jump button goes to Shared configuration, then step forward back to 2nd level.
     await user.click(within(surface).getByRole("button", { name: "Controlla Configurazione condivisa" }));
     expect(within(surface).getByRole("heading", { name: "Configurazione condivisa", level: 1 })).toBeInTheDocument();
     // Stato strip stays visible even on Shared configuration because 1st level is up.
     expect(within(surface).getByLabelText("Stato della rete")).toBeInTheDocument();
 
-    await user.click(within(surface).getByRole("button", { name: /Rete TIM/ }));
-    await user.click(await screen.findByRole("menuitem", { name: /2° livello/ }));
+    // Advance through already-completed steps back to 2nd level.
+    await user.click(within(surface).getByRole("button", { name: "Continua" }));
+    await user.click(within(surface).getByRole("button", { name: "Continua" }));
+    await user.click(within(surface).getByRole("button", { name: "Continua" }));
+    await user.click(within(surface).getByRole("button", { name: "Continua" }));
+    expect(await within(surface).findByRole("heading", { name: "2° livello", level: 1 })).toBeInTheDocument();
 
     // Confirming the rotated PIN saves it via PUT /api/config and unlocks password + OTP (maxLength=6).
     await user.click(within(surface).getByRole("button", { name: "Conferma il certificato" }));
@@ -846,8 +856,12 @@ describe("Guided setup surface lifecycle & Variant D", () => {
 
     await user.click(within(surface).getByRole("button", { name: "Continua" }));
 
-    // Summary (Riepilogo): shows reassurance and Go to Connection calls POST /api/setup/complete -> #/connection.
+    // Summary (Riepilogo): turns green in the top phase bar once all mandatory steps are done.
     expect(await within(surface).findByRole("heading", { name: "Riepilogo", level: 1 })).toBeInTheDocument();
+    expect(within(surface).getByTestId("phase-bar").querySelector('[data-phase="chiusura"]')).toHaveAttribute(
+      "data-state",
+      "done",
+    );
     expect(within(surface).getByText("I livelli restano attivi:")).toBeInTheDocument();
     expect(within(surface).getByText("Più tardi in Configurazione")).toBeInTheDocument();
 
@@ -958,13 +972,13 @@ describe("Guided setup surface lifecycle & Variant D", () => {
     expect(within(surface).getByRole("button", { name: "Esci" })).toBeInTheDocument();
     expect(within(surface).queryByRole("button", { name: "Configura a mano" })).not.toBeInTheDocument();
 
-    // Navigate to Riepilogo while /api/clients is still pending, then let /api/clients resolve.
-    await user.click(within(surface).getByRole("button", { name: /Riepilogo/ }));
-    expect(within(surface).getByRole("heading", { name: "Riepilogo", level: 1 })).toBeInTheDocument();
+    // Navigate to Shared configuration while /api/clients is still pending, then let /api/clients resolve.
+    await user.click(within(surface).getByRole("button", { name: "Inizia" }));
+    expect(within(surface).getByRole("heading", { name: "Configurazione condivisa", level: 1 })).toBeInTheDocument();
     expect(clientResolvers.length).toBeGreaterThan(0);
     for (const resolve of clientResolvers.splice(0)) resolve();
     await new Promise((r) => setTimeout(r, 20));
-    expect(within(surface).getByRole("heading", { name: "Riepilogo", level: 1 })).toBeInTheDocument();
+    expect(within(surface).getByRole("heading", { name: "Configurazione condivisa", level: 1 })).toBeInTheDocument();
 
     await user.click(within(surface).getByRole("button", { name: "Esci" }));
     expect(window.location.hash).toBe("#/configuration");

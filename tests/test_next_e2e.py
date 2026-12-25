@@ -401,6 +401,11 @@ async def test_next_guided_setup_e2e(tmp_path):
             await expect(page.get_by_role("navigation", name="Sezioni")).to_have_count(0)
             await expect(surface.get_by_role("heading", name="Benvenuto in TIM Desk", level=1)).to_be_visible()
             await expect(surface.get_by_label("Stato della rete")).to_have_count(0)
+            await expect(surface.get_by_test_id("phase-substeps")).to_be_visible()
+            # Phase labels (including "Strumenti facoltativi") fit without horizontal truncation.
+            opt_phase = surface.locator('[data-phase="facoltativi"]')
+            overflow = await opt_phase.evaluate("el => el.scrollWidth > el.clientWidth")
+            assert not overflow
 
             # 2. Shared configuration: 2-part manual entry.
             await surface.get_by_role("button", name="Inizia").click()
@@ -462,6 +467,7 @@ async def test_next_guided_setup_e2e(tmp_path):
 
             # 8. Summary in dark theme + English switch -> POST /api/setup/complete -> /next#/connection with both levels up.
             await expect(surface.get_by_role("heading", name="Riepilogo", level=1)).to_be_visible()
+            await expect(surface.locator('[data-phase="chiusura"]')).to_have_attribute("data-state", "done")
             await page.emulate_media(color_scheme="dark")
             await expect(page.locator("html")).to_have_attribute("data-theme", "dark")
 

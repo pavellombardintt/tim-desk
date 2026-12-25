@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Circle,
   Globe,
   MinusCircle,
@@ -14,6 +15,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { Fragment } from "react";
 
 import type { Locale } from "../../i18n";
 import { tUi } from "../../i18n/ui";
@@ -31,7 +33,6 @@ export function VariantD({ ctrl }: { ctrl: GuidedSetupController }) {
   const currentPhase = PHASES.find((p) => p.id === currentMeta.phase) ?? PHASES[0]!;
   const idx = stepIndex(ctrl.activeStep);
   const primaryLabel = getPrimaryActionLabel(ctrl.activeStep, ctrl, locale);
-  const isWide = ctrl.activeStep === "client" || ctrl.activeStep === "riepilogo";
 
   const showLiveStatus =
     idx >= stepIndex("level1") ||
@@ -120,127 +121,122 @@ export function VariantD({ ctrl }: { ctrl: GuidedSetupController }) {
         </div>
       </header>
 
-      <main className={`${styles.canvas} ${isWide ? styles.canvasWide : ""}`}>
-        <nav className={styles.phaseBar} aria-label={tUi(locale, "gsPhaseBarAria")}>
-          {PHASES.map((phase, pIdx) => {
-            const group = STEPS.filter((s) => s.phase === phase.id);
-            const doneCount = group.filter((s) => ctrl.stepStates[s.id] === "done").length;
-            const allDone = doneCount === group.length;
-            const isActive = phase.id === currentPhase.id;
-            const pct = Math.round((doneCount / group.length) * 100);
+      <main className={styles.canvas}>
+        <div className={styles.progressWrap}>
+          <div
+            className={styles.phaseBar}
+            role="group"
+            aria-label={tUi(locale, "gsPhaseBarAria")}
+            data-testid="phase-bar"
+          >
+            {PHASES.map((phase, pIdx) => {
+              const group = STEPS.filter((s) => s.phase === phase.id);
+              const doneCount = group.filter((s) => ctrl.stepStates[s.id] === "done").length;
+              const isSummaryReady =
+                phase.id === "chiusura" && ctrl.activeStep === "riepilogo" && ctrl.allMandatoryDone;
+              const allDone = isSummaryReady || doneCount === group.length;
+              const isActive = phase.id === currentPhase.id;
+              const cardClass = allDone
+                ? styles.phaseCardDone
+                : isActive
+                  ? styles.phaseCardActive
+                  : "";
+              const numClass = allDone
+                ? styles.phaseNumDone
+                : isActive
+                  ? styles.phaseNumActive
+                  : "";
 
-            if (group.length === 1) {
               return (
-                <button
+                <div
                   key={phase.id}
-                  type="button"
-                  className={`${styles.phaseBtn} ${isActive ? styles.phaseBtnActive : ""} ${
-                    allDone && !isActive ? styles.phaseBtnDone : ""
-                  }`}
+                  className={`${styles.phaseCard} ${cardClass}`}
                   aria-current={isActive ? "step" : undefined}
-                  onClick={() => ctrl.goToStep(group[0]!.id)}
+                  data-phase={phase.id}
+                  data-state={allDone ? "done" : isActive ? "active" : "todo"}
                 >
                   <div className={styles.phaseHead}>
                     <span className={styles.phaseTitle}>
-                      <span
-                        className={`${styles.phaseNum} ${
-                          allDone ? styles.phaseNumDone : isActive ? styles.phaseNumActive : ""
-                        }`}
-                        aria-hidden="true"
-                      >
+                      <span className={`${styles.phaseNum} ${numClass}`} aria-hidden="true">
                         {allDone ? <Check size={11} /> : pIdx + 1}
                       </span>
                       <span>{phaseLabel(locale, phase)}</span>
                     </span>
-                  </div>
-                  <div className={styles.phaseTrack} aria-hidden="true">
-                    <div
-                      className={`${styles.phaseFill} ${allDone ? styles.phaseFillDone : ""}`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                </button>
-              );
-            }
-
-            return (
-              <DropdownMenu.Root key={phase.id}>
-                <DropdownMenu.Trigger asChild>
-                  <button
-                    type="button"
-                    className={`${styles.phaseBtn} ${isActive ? styles.phaseBtnActive : ""} ${
-                      allDone && !isActive ? styles.phaseBtnDone : ""
-                    }`}
-                    aria-current={isActive ? "step" : undefined}
-                  >
-                    <div className={styles.phaseHead}>
-                      <span className={styles.phaseTitle}>
-                        <span
-                          className={`${styles.phaseNum} ${
-                            allDone ? styles.phaseNumDone : isActive ? styles.phaseNumActive : ""
-                          }`}
-                          aria-hidden="true"
-                        >
-                          {allDone ? <Check size={11} /> : pIdx + 1}
-                        </span>
-                        <span>{phaseLabel(locale, phase)}</span>
+                    {group.length > 1 ? (
+                      <span className={`${styles.phaseCount} ${allDone ? styles.phaseCountDone : ""}`}>
+                        {doneCount}/{group.length}
                       </span>
-                      <ChevronDown
-                        size={13}
-                        style={{ color: "var(--muted)", flex: "none" }}
-                        aria-hidden="true"
-                      />
-                    </div>
-                    <div className={styles.phaseTrack} aria-hidden="true">
-                      <div
-                        className={`${styles.phaseFill} ${allDone ? styles.phaseFillDone : ""}`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </button>
-                </DropdownMenu.Trigger>
-
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content className={styles.phaseMenu} sideOffset={6} align="start">
+                    ) : null}
+                  </div>
+                  <div
+                    className={styles.phaseSegments}
+                    style={{ gridTemplateColumns: `repeat(${group.length}, minmax(0, 1fr))` }}
+                    aria-hidden="true"
+                  >
                     {group.map((s) => {
-                      const st = ctrl.stepStates[s.id];
-                      const active = s.id === ctrl.activeStep;
-                      return (
-                        <DropdownMenu.Item
-                          key={s.id}
-                          className={`${styles.phaseMenuItem} ${
-                            active ? styles.phaseMenuCurrent : ""
-                          }`}
-                          onSelect={() => ctrl.goToStep(s.id)}
-                        >
-                          {st === "done" ? (
-                            <CheckCircle2 size={14} style={{ color: "var(--ok)" }} aria-hidden="true" />
-                          ) : st === "redo" ? (
-                            <AlertTriangle size={14} style={{ color: "var(--warn)" }} aria-hidden="true" />
-                          ) : st === "skipped" ? (
-                            <MinusCircle size={14} style={{ color: "var(--muted)" }} aria-hidden="true" />
-                          ) : (
-                            <Circle size={13} style={{ color: "var(--muted)" }} aria-hidden="true" />
-                          )}
-                          <span>{stepLabel(locale, s)}</span>
-                          <span className={styles.phaseMenuMeta}>
-                            {st === "done"
-                              ? tUi(locale, "gsMetaDone")
-                              : st === "redo"
-                                ? tUi(locale, "gsMetaRedo")
-                                : st === "skipped"
-                                  ? tUi(locale, "gsMetaSkipped")
-                                  : ""}
-                          </span>
-                        </DropdownMenu.Item>
-                      );
+                      const st = isSummaryReady ? "done" : ctrl.stepStates[s.id];
+                      const activeStepSeg = s.id === ctrl.activeStep;
+                      const segClass =
+                        st === "done"
+                          ? styles.phaseSegDone
+                          : st === "redo"
+                            ? styles.phaseSegRedo
+                            : activeStepSeg
+                              ? styles.phaseSegActive
+                              : st === "skipped"
+                                ? styles.phaseSegSkipped
+                                : "";
+                      return <span key={s.id} className={`${styles.phaseSeg} ${segClass}`} />;
                     })}
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
-            );
-          })}
-        </nav>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {phaseStepsOfCurrent.length > 1 ? (
+            <ol
+              className={styles.subStepBar}
+              aria-label={tUi(locale, "gsSubStepsAria", { phase: phaseLabel(locale, currentPhase) })}
+              data-testid="phase-substeps"
+            >
+              {phaseStepsOfCurrent.map((s, sIdx) => {
+                const st = ctrl.stepStates[s.id];
+                const active = s.id === ctrl.activeStep;
+                const itemClass = active
+                  ? styles.subStepActive
+                  : st === "redo"
+                    ? styles.subStepRedo
+                    : st === "done"
+                      ? styles.subStepDone
+                      : "";
+                return (
+                  <Fragment key={s.id}>
+                    {sIdx > 0 ? (
+                      <ChevronRight size={13} className={styles.subStepSep} aria-hidden="true" />
+                    ) : null}
+                    <li className={`${styles.subStepItem} ${itemClass}`} aria-current={active ? "step" : undefined}>
+                      {st === "done" ? (
+                        <CheckCircle2 size={13} style={{ color: "var(--ok)", flex: "none" }} aria-hidden="true" />
+                      ) : st === "redo" ? (
+                        <AlertTriangle size={13} style={{ color: "var(--warn)", flex: "none" }} aria-hidden="true" />
+                      ) : st === "skipped" ? (
+                        <MinusCircle size={13} style={{ color: "var(--muted)", flex: "none" }} aria-hidden="true" />
+                      ) : (
+                        <Circle
+                          size={12}
+                          style={{ color: active ? "var(--accent-text)" : "var(--muted)", flex: "none" }}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>{stepLabel(locale, s)}</span>
+                    </li>
+                  </Fragment>
+                );
+              })}
+            </ol>
+          ) : null}
+        </div>
 
         {ctrl.missingReason.length > 0 ? (
           <div className={styles.missingBanner} role="status">

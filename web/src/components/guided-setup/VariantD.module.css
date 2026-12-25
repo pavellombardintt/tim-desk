@@ -102,7 +102,7 @@
 
 .canvas {
   width: 100%;
-  max-width: 740px;
+  max-width: 860px;
   margin: 0 auto;
   padding: 28px 20px 36px;
   display: flex;
@@ -110,61 +110,68 @@
   gap: 18px;
 }
 
-.canvasWide {
-  max-width: 840px;
+/* Single calm 4-phase progress indicator (read-only) */
+.progressWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-/* Single calm 4-phase stepper */
 .phaseBar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 
-.phaseBtn {
+.phaseCard {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   padding: 9px 12px;
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 120ms ease, background 120ms ease;
+  transition: border-color 140ms ease, background 140ms ease;
 }
 
-.phaseBtn:hover {
-  background: var(--hover);
-}
-
-.phaseBtnActive {
+.phaseCardActive {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
 
-.phaseBtnDone {
-  border-color: color-mix(in srgb, var(--ok) 35%, var(--border));
+.phaseCardDone {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+  background: color-mix(in srgb, var(--ok) 9%, var(--surface));
 }
 
 .phaseHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
 }
 
 .phaseTitle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   font-size: 12.5px;
   font-weight: 650;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.phaseCount {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.phaseCountDone {
+  color: var(--ok);
 }
 
 .phaseNum {
@@ -188,63 +195,82 @@
 }
 
 .phaseNumDone {
-  background: color-mix(in srgb, var(--ok) 16%, var(--surface));
-  border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+  background: color-mix(in srgb, var(--ok) 18%, var(--surface));
+  border-color: color-mix(in srgb, var(--ok) 50%, var(--border));
   color: var(--ok);
 }
 
-.phaseTrack {
-  height: 3px;
+.phaseSegments {
+  display: grid;
+  gap: 4px;
+  height: 4px;
+}
+
+.phaseSeg {
   border-radius: 999px;
   background: var(--border);
-  overflow: hidden;
+  transition: background 180ms ease;
 }
 
-.phaseFill {
-  height: 100%;
-  background: var(--accent);
-  transition: width 200ms ease;
-}
-
-.phaseFillDone {
+.phaseSegDone {
   background: var(--ok);
 }
 
-.phaseMenu {
-  width: 248px;
-  padding: 6px;
-  border-radius: var(--radius-lg);
+.phaseSegActive {
+  background: var(--accent);
+}
+
+.phaseSegRedo {
+  background: var(--warn);
+}
+
+.phaseSegSkipped {
+  background: var(--border-strong);
+}
+
+/* Inline read-only list of steps in the current phase */
+.subStepBar {
+  list-style: none;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface);
-  box-shadow: var(--shadow-lg);
-  z-index: 40;
-}
-
-.phaseMenuItem {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  font-size: 13px;
-  cursor: pointer;
-  outline: none;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.phaseMenuItem[data-highlighted] {
-  background: var(--hover);
+.subStepItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--pill-r);
+  font-size: 12.5px;
+  color: var(--muted);
 }
 
-.phaseMenuCurrent {
+.subStepDone {
+  color: var(--text);
+}
+
+.subStepActive {
   background: var(--accent-soft);
   color: var(--accent-text);
   font-weight: 650;
 }
 
-.phaseMenuMeta {
-  margin-left: auto;
-  font-size: 11.5px;
-  color: var(--muted);
+.subStepRedo {
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.subStepSep {
+  color: var(--border-strong);
+  flex: none;
 }
 
 .missingBanner {
